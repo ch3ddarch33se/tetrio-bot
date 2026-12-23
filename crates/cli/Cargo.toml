@@ -1,0 +1,13 @@
+[package]
+name = "tb-cli"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.94"
+description = "Tetrio Bot command-line tools (bench, ...)"
+license = "MIT"
+
+[dependencies]
+tb-engine = { path = "../engine" }
+tb-bot = { path = "../bot" }
+serde_json = "1"
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

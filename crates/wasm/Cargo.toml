@@ -1,0 +1,18 @@
+[package]
+name = "tb-wasm"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.94"
+description = "WebAssembly JSON API of the Tetrio Bot engine and bot for the browser arena"
+license = "MIT"
+
+[lib]
+name = "tb_wasm"
+# cdylib: arena/tb.wasm; rlib: native tests and examples drive the same API.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+tb-engine = { path = "../engine" }
+tb-bot = { path = "../bot" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

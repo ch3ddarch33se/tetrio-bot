@@ -1,0 +1,14 @@
+[package]
+name = "tb-engine"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.94"
+description = "TETR.IO-rules Tetris engine (port of the triangle.js v4.2.8 rules)"
+license = "MIT"
+
+[lib]
+name = "tb_engine"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }

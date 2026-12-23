@@ -1,0 +1,144 @@
+start k=0 threads=1 minutes=Some(120.0) iterations=None root=/tmp/tune/root settings={"preset":"40l","players":1,"nodes":8000,"pps":3.0,"games":64,"max_pieces":1000,"a":1.0,"c":1.0,"stability":10.0,"validate_every":null,"validate_games":100,"confirm_games":400,"seed":1}
+iteration 1 a_k 0.23609 c_k 1.00000 score +0.5000 step 0.9067 43.8 s
+iteration 2 a_k 0.22404 c_k 0.93239 score -0.1406 step 0.2420 43.3 s
+iteration 3 a_k 0.21350 c_k 0.89497 score -0.6094 step 0.9993 43.2 s
+iteration 4 a_k 0.20419 c_k 0.86934 score +0.4375 step 0.6862 42.5 s
+iteration 5 a_k 0.19588 c_k 0.84997 score +0.2031 step 0.3056 41.4 s
+iteration 6 a_k 0.18842 c_k 0.83446 score +0.1406 step 0.2035 41.7 s
+iteration 7 a_k 0.18166 c_k 0.82157 score -0.4531 step 0.6323 109.7 s
+  validation after iteration 7 (periodic): 100 games, win rate 0.6100 [0.5120, 0.6998], Elo +77.7 [+8.4, +147.1]
+iteration 8 a_k 0.17552 c_k 0.81057 score -0.0625 step 0.0843 41.2 s
+iteration 9 a_k 0.16990 c_k 0.80098 score -0.0938 step 0.1223 41.2 s
+iteration 10 a_k 0.16473 c_k 0.79250 score -0.3750 step 0.4712 42.8 s
+iteration 11 a_k 0.15996 c_k 0.78491 score -0.2812 step 0.3426 42.1 s
+iteration 12 a_k 0.15555 c_k 0.77804 score -0.1875 step 0.2221 41.2 s
+iteration 13 a_k 0.15144 c_k 0.77178 score +0.2031 step 0.2363 106.8 s
+  validation after iteration 13 (periodic): 100 games, win rate 0.5450 [0.4475, 0.6391], Elo +31.4 [-36.6, +99.3]
+iteration 14 a_k 0.14761 c_k 0.76602 score -0.0312 step 0.0354 43.3 s
+iteration 15 a_k 0.14403 c_k 0.76070 score -0.2031 step 0.2247 42.3 s
+iteration 16 a_k 0.14066 c_k 0.75576 score +0.2969 step 0.3208 41.6 s
+iteration 17 a_k 0.13751 c_k 0.75115 score +0.3594 step 0.3796 42.7 s
+iteration 18 a_k 0.13453 c_k 0.74682 score +0.0781 step 0.0807 48.5 s
+iteration 19 a_k 0.13172 c_k 0.74276 score +0.0938 step 0.0948 146.2 s
+  validation after iteration 19 (periodic): 100 games, win rate 0.6400 [0.5424, 0.7273], Elo +100.0 [+29.5, +170.4]
+iteration 20 a_k 0.12905 c_k 0.73892 score -0.0312 step 0.0310 52.1 s
+iteration 21 a_k 0.12653 c_k 0.73529 score -0.1094 step 0.1063 49.0 s
+iteration 22 a_k 0.12414 c_k 0.73184 score -0.1562 step 0.1490 55.7 s
+iteration 23 a_k 0.12186 c_k 0.72856 score +0.0000 step 0.0000 48.7 s
+iteration 24 a_k 0.11969 c_k 0.72544 score +0.1094 step 0.1006 48.8 s
+iteration 25 a_k 0.11762 c_k 0.72245 score -0.2344 step 0.2117 121.3 s
+  validation after iteration 25 (periodic): 100 games, win rate 0.6200 [0.5221, 0.7090], Elo +85.0 [+15.4, +154.7]
+iteration 26 a_k 0.11564 c_k 0.71959 score -0.0625 step 0.0555 51.1 s
+iteration 27 a_k 0.11375 c_k 0.71686 score -0.1406 step 0.1229 49.7 s
+iteration 28 a_k 0.11194 c_k 0.71423 score -0.1875 step 0.1612 55.7 s
+iteration 29 a_k 0.11020 c_k 0.71170 score -0.2344 step 0.1984 54.8 s
+iteration 30 a_k 0.10853 c_k 0.70927 score -0.2500 step 0.2084 61.9 s
+iteration 31 a_k 0.10693 c_k 0.70692 score -0.3438 step 0.2823 57.2 s
+iteration 32 a_k 0.10539 c_k 0.70466 score +0.1562 step 0.1265 151.2 s
+  validation after iteration 32 (periodic): 100 games, win rate 0.5500 [0.4524, 0.6439], Elo +34.9 [-33.1, +102.9]
+iteration 33 a_k 0.10391 c_k 0.70247 score -0.0312 step 0.0249 59.7 s
+iteration 34 a_k 0.10248 c_k 0.70036 score +0.1875 step 0.1476 54.1 s
+iteration 35 a_k 0.10110 c_k 0.69831 score +0.2344 step 0.1820 49.7 s
+iteration 36 a_k 0.09977 c_k 0.69633 score +0.1094 step 0.0838 57.5 s
+iteration 37 a_k 0.09849 c_k 0.69440 score -0.2656 step 0.2010 50.3 s
+iteration 38 a_k 0.09725 c_k 0.69254 score -0.0156 step 0.0117 122.8 s
+  validation after iteration 38 (periodic): 100 games, win rate 0.5650 [0.4672, 0.6580], Elo +45.4 [-22.8, +113.7]
+iteration 39 a_k 0.09605 c_k 0.69072 score -0.0156 step 0.0115 42.9 s
+iteration 40 a_k 0.09489 c_k 0.68896 score -0.2812 step 0.2050 46.7 s
+iteration 41 a_k 0.09377 c_k 0.68724 score +0.0938 step 0.0675 52.6 s
+iteration 42 a_k 0.09268 c_k 0.68557 score +0.0625 step 0.0445 49.0 s
+iteration 43 a_k 0.09162 c_k 0.68394 score -0.0781 step 0.0550 52.2 s
+iteration 44 a_k 0.09059 c_k 0.68236 score +0.0156 step 0.0109 123.1 s
+  validation after iteration 44 (periodic): 100 games, win rate 0.6200 [0.5221, 0.7090], Elo +85.0 [+15.4, +154.7]
+iteration 45 a_k 0.08960 c_k 0.68081 score +0.2812 step 0.1936 50.1 s
+iteration 46 a_k 0.08863 c_k 0.67930 score -0.1250 step 0.0851 56.5 s
+iteration 47 a_k 0.08769 c_k 0.67783 score +0.2344 step 0.1579 48.6 s
+iteration 48 a_k 0.08678 c_k 0.67639 score -0.0938 step 0.0625 48.5 s
+iteration 49 a_k 0.08589 c_k 0.67498 score +0.0000 step 0.0000 48.0 s
+iteration 50 a_k 0.08503 c_k 0.67360 score +0.2188 step 0.1429 112.4 s
+  validation after iteration 50 (periodic): 100 games, win rate 0.6400 [0.5424, 0.7273], Elo +100.0 [+29.5, +170.4]
+iteration 51 a_k 0.08418 c_k 0.67226 score -0.1406 step 0.0909 44.7 s
+iteration 52 a_k 0.08336 c_k 0.67094 score +0.0781 step 0.0500 44.8 s
+iteration 53 a_k 0.08257 c_k 0.66965 score +0.0625 step 0.0396 44.0 s
+iteration 54 a_k 0.08179 c_k 0.66839 score -0.1250 step 0.0785 43.6 s
+iteration 55 a_k 0.08103 c_k 0.66715 score -0.2500 step 0.1556 47.5 s
+iteration 56 a_k 0.08029 c_k 0.66594 score -0.1719 step 0.1060 46.8 s
+iteration 57 a_k 0.07956 c_k 0.66475 score -0.0781 step 0.0477 114.1 s
+  validation after iteration 57 (periodic): 100 games, win rate 0.5500 [0.4524, 0.6439], Elo +34.9 [-33.1, +102.9]
+iteration 58 a_k 0.07886 c_k 0.66358 score -0.0781 step 0.0473 44.2 s
+iteration 59 a_k 0.07817 c_k 0.66244 score -0.2031 step 0.1220 43.9 s
+iteration 60 a_k 0.07749 c_k 0.66131 score +0.0312 step 0.0186 46.6 s
+iteration 61 a_k 0.07683 c_k 0.66021 score -0.0625 step 0.0369 45.4 s
+iteration 62 a_k 0.07619 c_k 0.65913 score -0.0312 step 0.0183 44.2 s
+iteration 63 a_k 0.07556 c_k 0.65806 score +0.0625 step 0.0363 108.3 s
+  validation after iteration 63 (periodic): 100 games, win rate 0.5850 [0.4870, 0.6767], Elo +59.6 [-9.0, +128.3]
+iteration 64 a_k 0.07494 c_k 0.65702 score -0.0156 step 0.0090 45.4 s
+iteration 65 a_k 0.07434 c_k 0.65599 score -0.0312 step 0.0178 48.2 s
+iteration 66 a_k 0.07375 c_k 0.65498 score +0.0156 step 0.0089 53.6 s
+iteration 67 a_k 0.07317 c_k 0.65398 score -0.1406 step 0.0790 44.8 s
+iteration 68 a_k 0.07260 c_k 0.65301 score +0.2344 step 0.1307 45.8 s
+iteration 69 a_k 0.07205 c_k 0.65204 score +0.3125 step 0.1729 113.8 s
+  validation after iteration 69 (periodic): 100 games, win rate 0.5850 [0.4870, 0.6767], Elo +59.6 [-9.0, +128.3]
+iteration 70 a_k 0.07151 c_k 0.65110 score -0.1250 step 0.0687 40.9 s
+iteration 71 a_k 0.07097 c_k 0.65016 score -0.1562 step 0.0852 42.9 s
+iteration 72 a_k 0.07045 c_k 0.64925 score -0.0312 step 0.0169 41.6 s
+iteration 73 a_k 0.06994 c_k 0.64834 score -0.0781 step 0.0420 40.4 s
+iteration 74 a_k 0.06944 c_k 0.64745 score -0.0625 step 0.0333 42.3 s
+iteration 75 a_k 0.06894 c_k 0.64657 score -0.0938 step 0.0496 105.7 s
+  validation after iteration 75 (periodic): 100 games, win rate 0.5750 [0.4771, 0.6673], Elo +52.5 [-15.9, +120.9]
+iteration 76 a_k 0.06846 c_k 0.64571 score -0.1094 step 0.0575 41.6 s
+iteration 77 a_k 0.06798 c_k 0.64486 score +0.1875 step 0.0979 45.4 s
+iteration 78 a_k 0.06752 c_k 0.64402 score +0.0625 step 0.0324 43.7 s
+iteration 79 a_k 0.06706 c_k 0.64319 score -0.1094 step 0.0563 45.6 s
+iteration 80 a_k 0.06661 c_k 0.64237 score +0.0781 step 0.0400 43.9 s
+iteration 81 a_k 0.06617 c_k 0.64157 score -0.1406 step 0.0715 44.0 s
+iteration 82 a_k 0.06574 c_k 0.64077 score -0.0625 step 0.0316 112.0 s
+  validation after iteration 82 (periodic): 100 games, win rate 0.6350 [0.5373, 0.7227], Elo +96.2 [+25.9, +166.4]
+iteration 83 a_k 0.06531 c_k 0.63999 score -0.2031 step 0.1019 42.1 s
+iteration 84 a_k 0.06489 c_k 0.63922 score -0.0469 step 0.0234 40.3 s
+iteration 85 a_k 0.06448 c_k 0.63845 score +0.0000 step 0.0000 42.0 s
+iteration 86 a_k 0.06407 c_k 0.63770 score -0.0469 step 0.0231 40.5 s
+iteration 87 a_k 0.06367 c_k 0.63695 score +0.0000 step 0.0000 40.9 s
+iteration 88 a_k 0.06328 c_k 0.63622 score -0.1250 step 0.0608 104.9 s
+  validation after iteration 88 (periodic): 100 games, win rate 0.6050 [0.5070, 0.6952], Elo +74.1 [+4.9, +143.3]
+iteration 89 a_k 0.06290 c_k 0.63549 score -0.0938 step 0.0453 42.4 s
+iteration 90 a_k 0.06252 c_k 0.63478 score +0.2031 step 0.0975 41.2 s
+iteration 91 a_k 0.06214 c_k 0.63407 score +0.2500 step 0.1193 40.9 s
+iteration 92 a_k 0.06178 c_k 0.63337 score +0.1250 step 0.0593 40.5 s
+iteration 93 a_k 0.06141 c_k 0.63268 score -0.0781 step 0.0369 41.4 s
+iteration 94 a_k 0.06106 c_k 0.63200 score -0.1094 step 0.0513 105.6 s
+  validation after iteration 94 (periodic): 100 games, win rate 0.5900 [0.4920, 0.6813], Elo +63.2 [-5.6, +132.0]
+iteration 95 a_k 0.06071 c_k 0.63132 score -0.2812 step 0.1311 41.0 s
+iteration 96 a_k 0.06036 c_k 0.63065 score +0.0938 step 0.0435 39.9 s
+iteration 97 a_k 0.06002 c_k 0.62999 score -0.0156 step 0.0072 40.8 s
+iteration 98 a_k 0.05969 c_k 0.62934 score +0.0938 step 0.0430 40.2 s
+iteration 99 a_k 0.05936 c_k 0.62870 score -0.0312 step 0.0142 40.7 s
+iteration 100 a_k 0.05903 c_k 0.62806 score -0.1250 step 0.0567 105.6 s
+  validation after iteration 100 (periodic): 100 games, win rate 0.6500 [0.5525, 0.7364], Elo +107.5 [+36.6, +178.4]
+iteration 101 a_k 0.05871 c_k 0.62743 score +0.0625 step 0.0282 41.1 s
+iteration 102 a_k 0.05839 c_k 0.62680 score -0.1094 step 0.0491 40.5 s
+iteration 103 a_k 0.05808 c_k 0.62619 score +0.0156 step 0.0070 40.3 s
+iteration 104 a_k 0.05778 c_k 0.62558 score -0.0156 step 0.0069 41.1 s
+iteration 105 a_k 0.05747 c_k 0.62497 score +0.0781 step 0.0345 40.9 s
+iteration 106 a_k 0.05717 c_k 0.62437 score +0.2500 step 0.1098 40.9 s
+iteration 107 a_k 0.05688 c_k 0.62378 score +0.0000 step 0.0000 105.5 s
+  validation after iteration 107 (periodic): 100 games, win rate 0.6250 [0.5271, 0.7136], Elo +88.7 [+18.9, +158.6]
+iteration 108 a_k 0.05659 c_k 0.62320 score -0.0938 step 0.0407 39.5 s
+iteration 109 a_k 0.05630 c_k 0.62262 score +0.0000 step 0.0000 40.5 s
+iteration 110 a_k 0.05602 c_k 0.62204 score -0.0938 step 0.0403 40.7 s
+iteration 111 a_k 0.05574 c_k 0.62147 score -0.2500 step 0.1070 39.9 s
+iteration 112 a_k 0.05546 c_k 0.62091 score -0.0625 step 0.0266 40.6 s
+iteration 113 a_k 0.05519 c_k 0.62035 score +0.0312 step 0.0132 106.3 s
+  validation after iteration 113 (periodic): 100 games, win rate 0.5450 [0.4475, 0.6391], Elo +31.4 [-36.6, +99.3]
+iteration 114 a_k 0.05492 c_k 0.61980 score +0.2031 step 0.0857 40.6 s
+iteration 115 a_k 0.05466 c_k 0.61925 score +0.0156 step 0.0066 41.2 s
+iteration 116 a_k 0.05440 c_k 0.61871 score +0.0156 step 0.0065 40.8 s
+iteration 117 a_k 0.05414 c_k 0.61818 score +0.0469 step 0.0195 40.4 s
+iteration 118 a_k 0.05388 c_k 0.61765 score -0.0469 step 0.0194 40.5 s
+iteration 119 a_k 0.05363 c_k 0.61712 score +0.2031 step 0.0837 106.0 s
+  validation after iteration 119 (periodic): 100 games, win rate 0.5850 [0.4870, 0.6767], Elo +59.6 [-9.0, +128.3]
+iteration 120 a_k 0.05338 c_k 0.61660 score -0.0469 step 0.0192 41.2 s
+iteration 121 a_k 0.05314 c_k 0.61608 score -0.1875 step 0.0765 40.3 s
+iteration 122 a_k 0.05289 c_k 0.61557 score +0.1250 step 0.0508 41.0 s
+  validation after iteration 122 (final): 400 games, win rate 0.6312 [0.5829, 0.6771], Elo +93.4 [+58.2, +128.6]
+40l stopped after 122 iterations (wall-clock cap (120 min)); 10108 games; final 400 0.631 [0.583, 0.677] Elo +93; wrote /tmp/tune/root/weights.json [40l], TUNING.md, tuning/40l.svg

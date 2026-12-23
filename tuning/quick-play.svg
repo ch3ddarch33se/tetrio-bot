@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="410" viewBox="0 0 760 410" font-family="sans-serif" font-size="12">
+<rect width="760" height="410" fill="white"/>
+<text x="60" y="20" font-size="15">quick-play tuning</text><text x="60" y="40">validation win rate against the start weights (95% Wilson interval); batch score θ+ vs θ−, moving average over 5</text>
+<line x1="60" y1="340" x2="700" y2="340" stroke="#ddd"/><text x="54" y="344" text-anchor="end">0.00</text><text x="706" y="344">-1</text>
+<line x1="60" y1="269" x2="700" y2="269" stroke="#ddd"/><text x="54" y="273" text-anchor="end">0.25</text><text x="706" y="273">-0.5</text>
+<line x1="60" y1="198" x2="700" y2="198" stroke="#ddd"/><text x="54" y="202" text-anchor="end">0.50</text><text x="706" y="202">0</text>
+<line x1="60" y1="127" x2="700" y2="127" stroke="#ddd"/><text x="54" y="131" text-anchor="end">0.75</text><text x="706" y="131">0.5</text>
+<line x1="60" y1="56" x2="700" y2="56" stroke="#ddd"/><text x="54" y="60" text-anchor="end">1.00</text><text x="706" y="60">1</text>
+<line x1="60" y1="112.79999999999998" x2="700" y2="112.79999999999998" stroke="#c33" stroke-dasharray="6 4"/><text x="696" y="108.79999999999998" fill="#c33" text-anchor="end">stop: a 400-game confirmation at 0.80 (or +250 Elo)</text>
+<rect x="60" y="56" width="640" height="284" fill="none" stroke="#333"/>
+<text x="60" y="356" text-anchor="middle">0</text>
+<text x="188" y="356" text-anchor="middle">10</text>
+<text x="316" y="356" text-anchor="middle">20</text>
+<text x="444" y="356" text-anchor="middle">30</text>
+<text x="572" y="356" text-anchor="middle">40</text>
+<text x="700" y="356" text-anchor="middle">50</text>
+<text x="380" y="372" text-anchor="middle">iteration</text><text x="14" y="198" transform="rotate(-90 14 198)" text-anchor="middle" fill="#1f5fbf">win rate</text><text x="746" y="198" transform="rotate(90 746 198)" text-anchor="middle" fill="#888">batch score</text>
+<polyline points="72.8,91.5 85.6,109.2 98.4,150.7 111.2,162.5 124.0,187.3 136.8,231.7 149.6,249.5 162.4,221.1 175.2,203.3 188.0,178.5 200.8,178.5 213.6,169.6 226.4,199.8 239.2,221.1 252.0,228.2 264.8,183.8 277.6,196.2 290.4,174.9 303.2,176.7 316.0,169.6 328.8,194.5 341.6,162.5 354.4,169.6 367.2,143.0 380.0,171.4 392.8,159.0 405.6,190.9 418.4,215.8 431.2,245.9 444.0,240.6 456.8,265.4 469.6,251.2 482.4,254.8 495.2,240.6 508.0,199.8 520.8,192.7 533.6,222.9 546.4,208.7 559.2,229.9 572.0,260.1 584.8,269.0 597.6,224.6 610.4,208.7 623.2,167.8 636.0,162.5 648.8,128.8 661.6,164.3 674.4,160.7 687.2,198.0 700.0,214.0" fill="none" stroke="#888" stroke-width="1.5"/>
+<line x1="700.0" y1="92.3" x2="700.0" y2="64.3" stroke="#1f5fbf"/><circle cx="700.0" cy="73.8" r="3.5" fill="#1f5fbf"><title>iteration 50: 100 games: win rate 0.938 [0.872, 0.971], Elo +470 [+333, +608], mean placement 1.62</title></circle>
+<line x1="700.0" y1="81.7" x2="700.0" y2="68.1" stroke="#d0701a"/><circle cx="700.0" cy="73.8" r="3.5" fill="#d0701a"><title>iteration 50: 400 games: win rate 0.938 [0.909, 0.957], Elo +470 [+401, +540], mean placement 1.62</title></circle>
+<line x1="700.0" y1="84.4" x2="700.0" y2="70.0" stroke="#d0701a"/><circle cx="700.0" cy="76.1" r="3.5" fill="#d0701a"><title>iteration 50: 400 games: win rate 0.929 [0.900, 0.951], Elo +448 [+382, +514], mean placement 1.64</title></circle>
+<text x="60" y="398" fill="#1f5fbf">● periodic validation</text><text x="230" y="398" fill="#d0701a">● confirmation / final (400 games)</text><text x="480" y="398" fill="#888">— batch score (θ+ vs θ−)</text>
+</svg>

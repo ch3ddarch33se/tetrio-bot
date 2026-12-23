@@ -1,0 +1,55 @@
+start k=0 threads=2 minutes=Some(360.0) iterations=None root=/tmp/tune/root settings={"preset":"quick-play","players":4,"nodes":8000,"pps":3.0,"games":8,"max_pieces":1000,"a":1.0,"c":1.0,"stability":15.0,"validate_every":null,"validate_games":100,"confirm_games":400,"seed":1}
+iteration 1 a_k 0.18842 c_k 1.00000 score +0.7500 step 1.0854 76.3 s
+iteration 2 a_k 0.18166 c_k 0.93239 score +0.5000 step 0.6977 75.2 s
+iteration 3 a_k 0.17552 c_k 0.89497 score -0.2500 step 0.3370 74.3 s
+iteration 4 a_k 0.16990 c_k 0.86934 score +0.0000 step 0.0000 76.9 s
+iteration 5 a_k 0.16473 c_k 0.84997 score -0.6250 step 0.7908 74.3 s
+iteration 6 a_k 0.15996 c_k 0.83446 score -0.8125 step 0.9983 75.6 s
+iteration 7 a_k 0.15555 c_k 0.82157 score -0.1250 step 0.1493 76.0 s
+iteration 8 a_k 0.15144 c_k 0.81057 score +0.7500 step 0.8724 75.2 s
+iteration 9 a_k 0.14761 c_k 0.80098 score +0.6250 step 0.7086 75.0 s
+iteration 10 a_k 0.14403 c_k 0.79250 score +0.2500 step 0.2766 78.5 s
+iteration 11 a_k 0.14066 c_k 0.78491 score -0.8125 step 0.8779 77.2 s
+iteration 12 a_k 0.13751 c_k 0.77804 score +0.1875 step 0.1980 97.0 s
+iteration 13 a_k 0.13453 c_k 0.77178 score -0.3125 step 0.3229 103.4 s
+iteration 14 a_k 0.13172 c_k 0.76602 score -0.1250 step 0.1265 94.9 s
+iteration 15 a_k 0.12905 c_k 0.76070 score +0.0000 step 0.0000 98.1 s
+iteration 16 a_k 0.12653 c_k 0.75576 score +0.7500 step 0.7228 87.8 s
+iteration 17 a_k 0.12414 c_k 0.75115 score -0.2500 step 0.2363 86.6 s
+iteration 18 a_k 0.12186 c_k 0.74682 score +0.4375 step 0.4095 94.2 s
+iteration 19 a_k 0.11969 c_k 0.74276 score -0.1875 step 0.1724 97.0 s
+iteration 20 a_k 0.11762 c_k 0.73892 score +0.2500 step 0.2259 112.5 s
+iteration 21 a_k 0.11564 c_k 0.73529 score -0.1250 step 0.1110 101.9 s
+iteration 22 a_k 0.11375 c_k 0.73184 score +0.8750 step 0.7645 114.2 s
+iteration 23 a_k 0.11194 c_k 0.72856 score +0.1875 step 0.1612 106.5 s
+iteration 24 a_k 0.11020 c_k 0.72544 score +0.7500 step 0.6348 100.2 s
+iteration 25 a_k 0.10853 c_k 0.72245 score -0.7500 step 0.6252 89.2 s
+iteration 26 a_k 0.10693 c_k 0.71959 score +0.3125 step 0.2567 92.7 s
+iteration 27 a_k 0.10539 c_k 0.71686 score -0.2500 step 0.2024 88.4 s
+iteration 28 a_k 0.10391 c_k 0.71423 score -0.6875 step 0.5487 95.3 s
+iteration 29 a_k 0.10248 c_k 0.71170 score -0.3125 step 0.2460 96.4 s
+iteration 30 a_k 0.10110 c_k 0.70927 score -0.5625 step 0.4368 89.8 s
+iteration 31 a_k 0.09977 c_k 0.70692 score -0.5625 step 0.4311 100.5 s
+iteration 32 a_k 0.09849 c_k 0.70466 score +0.2500 step 0.1891 90.8 s
+iteration 33 a_k 0.09725 c_k 0.70247 score -0.8125 step 0.6069 85.5 s
+iteration 34 a_k 0.09605 c_k 0.70036 score +0.1875 step 0.1383 86.2 s
+iteration 35 a_k 0.09489 c_k 0.69831 score +0.8750 step 0.6378 85.1 s
+iteration 36 a_k 0.09377 c_k 0.69633 score -0.3125 step 0.2251 85.9 s
+iteration 37 a_k 0.09268 c_k 0.69440 score -0.8125 step 0.5784 89.4 s
+iteration 38 a_k 0.09162 c_k 0.69254 score -0.3125 step 0.2199 86.0 s
+iteration 39 a_k 0.09059 c_k 0.69072 score -0.5625 step 0.3914 85.6 s
+iteration 40 a_k 0.08960 c_k 0.68896 score -0.1875 step 0.1290 89.3 s
+iteration 41 a_k 0.08863 c_k 0.68724 score -0.6250 step 0.4255 86.1 s
+iteration 42 a_k 0.08769 c_k 0.68557 score +0.7500 step 0.5052 80.7 s
+iteration 43 a_k 0.08678 c_k 0.68394 score +0.2500 step 0.1666 88.8 s
+iteration 44 a_k 0.08589 c_k 0.68236 score +0.8750 step 0.5773 100.0 s
+iteration 45 a_k 0.08503 c_k 0.68081 score +0.0000 step 0.0000 89.4 s
+iteration 46 a_k 0.08418 c_k 0.67930 score +0.5625 step 0.3637 87.8 s
+iteration 47 a_k 0.08336 c_k 0.67783 score -0.5000 step 0.3202 83.4 s
+iteration 48 a_k 0.08257 c_k 0.67639 score +0.3750 step 0.2378 81.4 s
+iteration 49 a_k 0.08179 c_k 0.67498 score -0.4375 step 0.2748 84.3 s
+iteration 50 a_k 0.08103 c_k 0.67360 score -0.5625 step 0.3501 5001.4 s
+  validation after iteration 50 (periodic): 100 games, win rate 0.9375 [0.8720, 0.9706], Elo +470.4 [+333.4, +607.5], mean placement 1.625
+  validation after iteration 50 (confirmation): 400 games, win rate 0.9375 [0.9094, 0.9573], Elo +470.4 [+400.6, +540.3], mean placement 1.625
+  validation after iteration 50 (final): 400 games, win rate 0.9294 [0.9000, 0.9506], Elo +447.7 [+381.6, +513.7], mean placement 1.641
+quick-play stopped after 50 iterations (criterion met: confirmation of 400 games at win rate 0.938, Elo +470 (stop at a win rate of 0.8 or +250 Elo)); 1300 games; final 400 0.929 [0.900, 0.951] Elo +448; wrote /tmp/tune/root/weights.json [quick-play], TUNING.md, tuning/quick-play.svg

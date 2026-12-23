@@ -1,0 +1,12 @@
+{
+  "name": "refgen",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "gen": "bun run src/main.ts",
+    "check": "bun run src/check.ts"
+  },
+  "dependencies": {
+    "@haelp/teto": "4.2.8"
+  }
+}

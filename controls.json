@@ -1,0 +1,42 @@
+{
+  "keys": {
+    "moveLeft": [
+      "ArrowLeft"
+    ],
+    "moveRight": [
+      "ArrowRight"
+    ],
+    "softDrop": [
+      "ArrowDown"
+    ],
+    "hardDrop": [
+      "Space"
+    ],
+    "rotateCW": [
+      "ArrowUp",
+      "KeyX"
+    ],
+    "rotateCCW": [
+      "ControlLeft",
+      "KeyZ"
+    ],
+    "rotate180": [
+      "KeyA"
+    ],
+    "hold": [
+      "ShiftLeft",
+      "KeyC"
+    ]
+  },
+  "handling": {
+    "das": 10.0,
+    "arr": 2.0,
+    "sdf": 6.0,
+    "dcd": 2.0,
+    "safelock": true,
+    "cancel": false,
+    "may20g": true,
+    "irs": "tap",
+    "ihs": "tap"
+  }
+}

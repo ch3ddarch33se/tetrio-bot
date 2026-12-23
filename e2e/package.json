@@ -1,0 +1,13 @@
+{
+  "name": "tb-arena-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "pretest": "sh ../arena/build.sh && cargo build --release -p tb-cli --bin arena && cargo run -q -p tb-wasm --example i5_script -- .generated/i5.json",
+    "test": "node --test wasm-api.test.mjs arena-loop.test.mjs && playwright test",
+    "test:wasm": "node --test wasm-api.test.mjs arena-loop.test.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}

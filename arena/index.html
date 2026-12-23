@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tetrio Bot Arena</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <span class="brand">TB <b>arena</b></span>
+  <nav id="tabs" class="tabs" role="tablist" aria-label="Modes"></nav>
+  <span class="grow"></span>
+  <button id="open-controls" type="button" class="ghost">Controls</button>
+</header>
+
+<form id="settings" class="settings" autocomplete="off">
+  <div id="mode-settings" class="mode-settings"></div>
+  <label class="field-inline">Rules <select id="preset"></select></label>
+  <button id="edit-rules" type="button">Edit rules</button>
+  <label class="field-inline">Seed <input id="seed" inputmode="numeric" placeholder="random" spellcheck="false" size="11"></label>
+  <span class="sep"></span>
+  <span class="actions">
+    <button id="start" type="button" class="primary">Start</button>
+    <button id="pause" type="button">Pause</button>
+    <button id="reset" type="button">Reset</button>
+    <label id="turbo-field" class="field-inline" title="run bot-only matches as fast as they compute"><input id="turbo" type="checkbox"> Turbo</label>
+  </span>
+  <span id="result" class="result" aria-live="polite"></span>
+  <span id="status" class="status" aria-live="polite"></span>
+</form>
+
+<div id="banners" class="banners"></div>
+
+<main id="stage" class="stage">
+  <section id="focus" class="focus" aria-label="Focused board"></section>
+  <section id="others" class="others" aria-label="Other boards"></section>
+</main>
+
+<footer id="help" class="help"></footer>
+
+<dialog id="editor" class="panel editor" aria-labelledby="editor-title">
+  <header class="panel-head">
+    <h2 id="editor-title">Rules</h2>
+    <label class="field-inline">Load preset <select id="editor-preset"></select></label>
+    <span class="grow"></span>
+    <button type="button" data-close class="ghost" aria-label="Close">✕</button>
+  </header>
+  <div class="editor-body">
+    <div id="editor-form" class="editor-form"></div>
+    <div class="editor-side">
+      <label class="stack">Raw JSON
+        <textarea id="editor-json" spellcheck="false" wrap="off"></textarea>
+      </label>
+      <details id="tetrio" class="tetrio">
+        <summary>Import TETR.IO room config</summary>
+        <p class="hint">Paste the room's <code>options</code> object (or load it from a file) and convert it to rules.</p>
+        <textarea id="tetrio-json" spellcheck="false" rows="5" placeholder='{"boardwidth": 10, "garbagespeed": 20}'></textarea>
+        <div class="row">
+          <input id="tetrio-file" type="file" accept=".json,application/json">
+          <button id="tetrio-convert" type="button">Convert</button>
+        </div>
+        <ul id="tetrio-messages" class="messages"></ul>
+      </details>
+    </div>
+  </div>
+  <ul id="editor-errors" class="messages errors" aria-live="polite"></ul>
+  <footer class="panel-foot">
+    <label class="file-button">Import… <input id="editor-file" type="file" accept=".json,application/json"></label>
+    <button id="editor-export" type="button">Export</button>
+    <span class="grow"></span>
+    <button type="button" data-close>Cancel</button>
+    <button id="editor-apply" type="button" class="primary">Apply</button>
+  </footer>
+</dialog>
+
+<dialog id="controls" class="panel controls-panel" aria-labelledby="controls-title">
+  <header class="panel-head">
+    <h2 id="controls-title">Controls</h2>
+    <span id="controls-source" class="hint"></span>
+    <span class="grow"></span>
+    <button type="button" data-close class="ghost" aria-label="Close">✕</button>
+  </header>
+  <div class="controls-body">
+    <section>
+      <h3>Keys</h3>
+      <table id="controls-keys" class="binds"></table>
+    </section>
+    <section>
+      <h3>Handling</h3>
+      <div id="controls-handling" class="handling"></div>
+    </section>
+  </div>
+  <ul id="controls-errors" class="messages errors" aria-live="polite"></ul>
+  <footer class="panel-foot">
+    <label class="file-button">Load file… <input id="controls-file" type="file" accept=".json,application/json"></label>
+    <button id="controls-export" type="button">Export</button>
+    <button id="controls-defaults" type="button">Defaults</button>
+    <span class="grow hint">Keys apply at once, handling from the next game.</span>
+    <button type="button" data-close>Cancel</button>
+    <button id="controls-apply" type="button" class="primary">Apply</button>
+  </footer>
+</dialog>
+</body>
+</html>
