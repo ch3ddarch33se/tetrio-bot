@@ -357,8 +357,8 @@ impl World {
         b.observe(&self.m, seat, frame)
     }
 
-    /// `show_keys`: bot seat `seat`'s next move drawn key by key (`bots::BotSeat::show_keys`). Returns the piece's cells
-    /// after each key.
+    /// `show_keys`: bot seat `seat`'s next move drawn key by key (`bots::BotSeat::show_keys`). Returns the cells of
+    /// the piece after each key.
     pub fn show_keys(
         &mut self,
         seat: usize,

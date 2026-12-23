@@ -81,7 +81,7 @@ let game = null;
 
 // ---- errors: every uncaught error, unhandled rejection and engine failure is kept and shown -------------------------
 
-/** Best-of-N bookkeeping (Duel, Human vs bot): wins per seat; `over` once the series is decided (always for a single game). */
+/** Best-of-N bookkeeping (Duel, Human vs bot): wins per seat; `over` once it is decided (always for a single game). */
 const series = { firstTo: 1, wins: [0, 0], game: 1, over: true };
 
 const arena = {
@@ -337,7 +337,7 @@ async function main() {
   };
   /** The level menu: a training level by the rank it plays like and its PPS; against you those come first. */
   const levelOptions = () => {
-    const label = (l) => (rankOf(l) ? `Rank ${rankOf(l)} · ${bots.profiles[l].pps} PPS` : l);
+    const label = (l) => (rankOf(l) ? `Rank ${rankOf(l)} · ${Number(bots.profiles[l].pps.toFixed(2))} PPS` : l);
     const first = mode === 'human' ? levels.filter(rankOf) : [];
     return [...first, ...levels.filter((l) => !first.includes(l))].map((l) => [l, label(l)]);
   };
@@ -621,7 +621,9 @@ async function main() {
   let round = null;
   /** You are out of a Quick Play round and the bot still climbs: you can end it (`nextRound`). */
   const canEndRound = () =>
-    mode === 'human' && ['running', 'paused'].includes(game.state) && climbingOn(game.snapshot, rules, game.human) === 'you';
+    mode === 'human' &&
+    ['running', 'paused'].includes(game.state) &&
+    climbingOn(game.snapshot, rules, game.human) === 'you';
 
   /** Human vs bot: the goal (or the height still to beat), the last round, the series score, the Start button. */
   function updateVersus() {
@@ -728,8 +730,8 @@ async function main() {
     if (newGame((game.seed + 1) >>> 0, true) && !document.querySelector('dialog[open]')) play(true);
   }
 
-  /** Start and R in Human vs bot: on to the next round of the series, or a new series; in the middle of a series' round,
-   *  that round again (Reset starts a new series). A Quick Play round in which only the bot still climbs ends first,
+  /** Start and R in Human vs bot: on to the next round of the series, or a new series; in the middle of a round of a
+   *  series, that round again (Reset starts a new series). A Quick Play round in which only the bot still climbs ends first,
    *  for whoever is higher now. */
   function nextRound() {
     if (canEndRound()) game.finish();

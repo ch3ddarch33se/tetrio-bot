@@ -2,8 +2,8 @@
 // garbage meter, B2B / combo / surge counters, clear text, stats, objective or the Quick Play HUD: altitude, floor,
 // climb speed) and a responsive grid of small boards for the other seats (meter, B2B / surge, APM / PPS, the height,
 // score or lines left, KO / rank overlays; hold and queue when there is room). A small board can carry a note of what
-// its bot let go on purpose (`notes`; over it or beside it, moving nothing). Every board: targeting badges (→ its targets, ◎ targeted by n; the
-// boards the focused seat targets are outlined), "KILL n" while a bot's last search planned a lethal spike of n
+// its bot let go on purpose (`notes`; over it or beside it, moving nothing). Every board: targeting badges (→ its
+// targets, ◎ targeted by n; the boards the focused seat targets are outlined), "KILL n" while a bot's last search planned a lethal spike of n
 // lines, and a pulsing red frame while the garbage coming in is lethal. Quick Play unclearable rows (`U`) are drawn dark and hatched, the
 // cells of a closed wound row that will open (`W`) as garbage with a red mark and the clears left. Pieces (the
 // five-cell I5 included) are drawn from the engine's own shapes (`info.pieces`): their spawn cells under the match's
@@ -226,7 +226,7 @@ class View {
       this.ssurge = el('span', 'surge');
       this.letGo = el('span', 'let-go');
       this.letGo.title = 'made on purpose';
-      this.foot.append(this.alt, this.apm, this.pps, this.letGo, this.sb2b, this.ssurge);
+      this.foot.append(this.alt, this.apm, this.pps, this.sb2b, this.ssurge);
     }
     this.el.append(head, row);
     if (!big) this.el.append(this.foot);
@@ -337,7 +337,9 @@ class View {
       // beside the board under the hold slot, or over the top of the board when that column is not drawn
       this.note.classList.toggle('over', !sides);
       this.note.style.top = `${(this.y0 + (sides ? this.slotH : 0)) / dpr + 6}px`;
-      this.note.style.width = sides ? `${this.slotW / dpr + 6}px` : '';
+      this.note.style.width = this.letGo.style.width = sides ? `${this.slotW / dpr + 6}px` : '';
+      // the count: at the foot of that column, or with the other numbers below the board
+      (sides ? this.note.parentElement : this.foot).append(this.letGo);
       this.el.style.fontSize = `${smallFont(cs)}px`;
       this.foot.hidden = cs < FOOT_MIN_CS;
       this.el.classList.toggle('narrow', cs < 12);
@@ -533,8 +535,9 @@ class View {
     if (!this.big) {
       setText(this.alt, this.#standing(seat));
       const m = seat.missed;
-      setText(this.letGo, m && this.sides ? `${m.count} mistake${m.count === 1 ? '' : 's'}` : '');
-      this.#showNote(notes && m && !out && !snap.finished && snap.frame - m.frame <= NOTE_FRAMES ? missedText(m.what) : null);
+      setText(this.letGo, m ? `${m.count} mistake${m.count === 1 ? '' : 's'}` : '');
+      const fresh = m && snap.frame - m.frame <= NOTE_FRAMES;
+      this.#showNote(notes && fresh && !out && !snap.finished ? missedText(m.what) : null);
       setText(this.apm, `${st.apm.toFixed(1)} APM`);
       setText(this.pps, `${st.pps.toFixed(2)} PPS`);
       setText(this.sb2b, seat.b2b >= 2 && !out ? `B2B×${seat.b2b - 1}` : '');
@@ -670,7 +673,9 @@ class View {
       const by = seat.ko_by === null ? '' : `by ${snap.seats[seat.ko_by].name ?? `Seat ${seat.ko_by + 1}`}`;
       const rank = seat.rank ? `#${seat.rank}` : '';
       // Quick Play is ranked by height, once nobody can climb past the others any more
-      if (seat.zenith) return { cls: 'ko', t: 'KO', v: metres(seat.zenith.altitude), s: [rank, by].filter(Boolean).join(' ') };
+      if (seat.zenith) {
+        return { cls: 'ko', t: 'KO', v: metres(seat.zenith.altitude), s: [rank, by].filter(Boolean).join(' ') };
+      }
       return { cls: 'ko', t: 'KO', v: rank, s: by };
     }
     if (!solo && snap.finished) {
@@ -775,7 +780,8 @@ export class Renderer {
     const targets = snap.seats.length > 2 ? (snap.seats[this.#focusSeat]?.targets ?? []) : [];
     for (const v of this.#views) {
       const stage = v.big ? this.#overlay : null;
-      if (v.draw(snap.seats[v.index], snap, this.#rules, stage, now, targets.includes(v.index), this.notes)) animating = true;
+      const targeted = targets.includes(v.index);
+      if (v.draw(snap.seats[v.index], snap, this.#rules, stage, now, targeted, this.notes)) animating = true;
     }
     // Finish short animations (lock flash) even when no new frame comes.
     if (animating && !this.#raf) {

@@ -499,10 +499,20 @@ crate is named.
   ROYALE; the option defaults to off) and no server-side "dynamic garbage" scaling (unknown); `b2bcharging` 1 without
   at / base keeps the custom-room values of `RuleConfig::default()`, at 4 / base 3 (`B2bCharging::default()`, the
   OptionsList, has base 0); all-clear sends / dupes follow the room-preset decision (2.3).
-- **Ranks.** DECISION: seats that leave play in one step are handled in seat order. A top out takes the worst free
-  rank (so of two simultaneous deaths the higher seat index places better); clearing an objective, or being the last
-  seat alive in a versus match, takes the best free rank; if every remaining seat dies in the same step the highest
-  index gets rank 1. A solo Match ranks only by objective: `winner()` is None for a solo seat that topped out.
+- **Ranks** (`Match::rank`, `Decider`). DECISION: a match is ranked by what its game is about.
+  - Everything else than the next two: by the order the seats leave play. A top out takes the worst free rank (of two
+    in one step the higher seat index places better: seats are handled in seat order); clearing the objective, or
+    being the last seat in play, takes the best free rank; if every remaining seat dies in one step the highest index
+    gets rank 1. A race for lines so ends with the first to finish.
+  - Quick Play: by altitude (2.9).
+  - A timed objective (Blitz): the seats that play until time is up rank by score, above every seat that topped out
+    before. Equal scores share a rank and nobody wins (`winner()` = the only seat of rank 1). The rows a human's piece
+    has been soft-dropped when time is up count (they are in the score the client shows; `World::step`).
+  - Two and more seats: the match ends when one is left to play and nothing can change the order any more, in the solo
+    modes (40 Lines, Blitz against a bot) as in the versus ones. A single seat ranks only by its objective:
+    `winner()` is None if it topped out.
+  Tests: versus.rs (`quick_play_*`, `equal_quick_play_climbs`, `a_blitz_*`, `equal_blitz_scores_…`, `a_line_race_…`);
+  tb-wasm display.rs `rows_dropped_before_time_is_up_count_for_the_ranking`.
 - **Attacks to the dead.** DECISION: a chunk is not sent to a target that has left play; an attack still travelling
   (consistent / full) to a seat that died is discarded, not redirected.
 - **KO credit**: the sender of the last attack that arrived (client IncomingAttack sets `killer.gameid` on every
@@ -572,6 +582,11 @@ Quick Play replays of section 1.
   `Board` (2.1); the Quick Play +1 on a non-combo single. validate() requires `passthrough: "full"` and refuses a
   reversed mod combined with any other mod ("is played alone", as the client: `zenith_mods[0].includes("_reversed")`
   branches), a mod listed twice, Duo and Duo reversed.
+- **Ranks.** DECISION: a Quick Play match is ranked by altitude, not by who lives longest: a run's result in TETR.IO is
+  its height. A seat keeps the altitude it left play with; with all but one out, that one plays on until it is above
+  every other (it wins) or is out too. Equal heights: the later to leave play is ahead, and seats equal in both
+  share the rank. Before, the last survivor won at any height. `bench --preset quick-play` and the tuner read these
+  ranks: 4- and 2-player runs on the same seeds gave the same tables before and after.
 - **Per-floor garbage options.** The client's ZenithManager.Update overwrites `messiness_change`, `messiness_inner`,
   `messiness_center`, `garbagefavor` and `garbagephase` every frame from the floor and the mods, so a room value for
   them never plays. DECISION: validate() refuses a value other than the quick-play preset's in mode "quickplay"
@@ -1680,6 +1695,31 @@ time left at the session's measured pace (+25 %). Pitfalls:
   limit is checked on a server of its own, the test waits for the 16 refusals before expecting 503 within
   `HEAD_DEADLINE`, then every held connection gets 408 and the server serves again (30 of 30 runs beside a 4-thread
   bench).
+- **Human vs bot** (words and rules of the mode: `arena/js/versus.js`, plain functions of the rules and the snapshot).
+  - One source of truth, the ruleset: the Game picker loads a preset and shows whatever the Rules select or the editor
+    made of it (rules equal to a preset are that preset, else "Other rules"). DECISION: until a ruleset is chosen
+    (URL, picker, select, editor) this mode starts with Tetra League and the others with 40 Lines; its default level
+    is `train-b`.
+  - Goal, result and series score have a line of their own whose height never changes, so a result moves no board.
+  - Series: Duel's bookkeeping (`series`); draws count for nobody. DECISION: the next round starts by itself 3 s after
+    the last (then the countdown); R in the middle of a round of a series plays that round again, Reset starts a new
+    series; with a change of game a single round ("first to 1") counts as a round too: Start plays the next game.
+  - Quick Play when you are out and the bot climbs: DECISION: "Next round" ends the round as it stands, for whoever is
+    higher then (you, unless the bot passed you: that ends the match by itself).
+- **The bot's keys** (`show_keys`, `BotSeat::show_keys`): a human level's suggestion says when each key is pressed
+  (`key_times`, 3.8); the page hands the keys over with their frames and the engine, with its own movement code, finds
+  where each leaves the piece. The snapshots draw the bot's piece there until the move is played, whole, at the frame
+  of its last key. Display only: the Match, its hashes and the frames of the locks do not know of it
+  (display.rs, arena-loop.test.mjs). DECISION: garbage that enters makes the keys stale; the piece then stays where it
+  was seen last until the new suggestion's keys come. Turbo, PPS "max" and the levels without a human layer show the
+  piece at its spawn until it locks, as before.
+- **What a bot let go** (`move_info.missed`, 3.8) goes with the move into the snapshot (`missed`: the last one, its
+  frame, how many). The page shows a note for two seconds of match time and the count, in the free column beside the
+  board, outside the layout; on a window too narrow for that column over the top of the board. A kind it does not
+  know reads "Made a mistake on purpose".
+- **The large board's side column** (queue, then the objective) could be taller than the board (Quick Play at
+  1280 × 720), which pushed the other seats below the window. The queue now takes the room the objective leaves
+  (`View.layout`; versus.spec.js "both boards fit").
 - **Controls.** `controls.json` (key binds by `KeyboardEvent.code`, handling) is validated by the engine
   (`Controls::validate`: each action bound, each code once, handling in range: DAS 1–20, ARR 0–5, SDF 5–41, DCD
   0–20) plus a check that key names are `KeyboardEvent.code` values; an invalid file is reported in a banner and the

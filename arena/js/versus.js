@@ -27,6 +27,7 @@ export function formatTime(frames, digits = 3) {
 }
 
 const number = (n) => n.toLocaleString('en-US');
+const lines = (n) => `${number(n)} line${n === 1 ? '' : 's'}`;
 
 /** Two heights in whole metres, or with the decimals it takes to tell them apart. */
 function heights(a, b) {
@@ -47,7 +48,7 @@ export function goalText(rules) {
     case 'height':
       return 'Climb higher than the bot.';
     case 'lines':
-      return `Clear ${number(rules.objective.lines)} line${rules.objective.lines === 1 ? '' : 's'} before the bot.`;
+      return `Clear ${lines(rules.objective.lines)} before the bot.`;
     case 'score':
       return `Score more than the bot in ${duration(rules.objective.timed.frames)}.`;
     case 'none':
@@ -85,8 +86,8 @@ export function roundResult(snap, rules, you) {
     winner = seats[you].zenith.altitude >= seats[1 - you].zenith.altitude ? you : 1 - you;
   }
   if (winner === null) {
-    const score = by === 'score' && seats[you].outcome === 'cleared' ? ` · ${number(seats[you].stats.score)} points each` : '';
-    return { winner, text: `Draw${score}` };
+    const equal = by === 'score' && seats[you].outcome === 'cleared';
+    return { winner, text: equal ? `Draw · ${number(seats[you].stats.score)} points each` : 'Draw' };
   }
   const [w, l] = [seats[winner], seats[1 - winner]];
   const who = winner === you ? 'You win' : 'The bot wins';
@@ -96,7 +97,7 @@ export function roundResult(snap, rules, you) {
     const [a, b] = heights(w.zenith.altitude, l.zenith.altitude);
     how = `${a} to ${b}`;
   } else if (by === 'lines' && w.outcome === 'cleared') {
-    how = `${number(rules.objective.lines)} lines in ${formatTime(snap.frame, 1)}`;
+    how = `${lines(rules.objective.lines)} in ${formatTime(snap.frame, 1)}`;
   } else if (by === 'score' && l.outcome === 'cleared') {
     how = `${number(w.stats.score)} to ${number(l.stats.score)} points`;
   } else if (by === 'ko') {
@@ -107,15 +108,15 @@ export function roundResult(snap, rules, you) {
   return { winner, text: `${who} · ${how}` };
 }
 
-const LINES = ['', 'single', 'double', 'triple', 'quad'];
+const CLEARS = ['', 'single', 'double', 'triple', 'quad'];
 
 /** The note for something the bot let go on purpose (a suggestion's `move_info.missed`). */
 export function missedText(m) {
   switch (m.what) {
     case 'chance': {
       if (m.all_clear) return 'Passed up an all clear';
-      if (m.spin === 'none') return `Passed up a ${LINES[4]}`;
-      const spin = `${m.piece}-spin${LINES[m.lines] ? ` ${LINES[m.lines]}` : ''}`;
+      if (m.spin === 'none') return `Passed up a ${CLEARS[m.lines] || 'line clear'}`;
+      const spin = `${m.piece}-spin${CLEARS[m.lines] ? ` ${CLEARS[m.lines]}` : ''}`;
       if (m.spin === 'mini') return `Passed up a mini ${spin}`;
       return `Passed up ${/^[ILOS]/.test(m.piece) ? 'an' : 'a'} ${spin}`;
     }

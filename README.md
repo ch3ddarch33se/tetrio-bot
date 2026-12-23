@@ -38,9 +38,8 @@ cargo run --release --manifest-path "<project>/Cargo.toml" -p tb-cli --bin arena
 ```
 
 Options: `--root <dir>` (the project directory to serve; it must hold `arena/index.html`), `--host <addr>`,
-`--port <n>`. The server rebuilds a missing or stale `arena/tb.wasm` (`arena/build.sh`). The page is plain ES modules
-with no build step and fetches nothing from the network; the engine and the bot run as WebAssembly (`crates/wasm`).
-The test hook is `window.__arena` (header of `arena/js/main.js`).
+`--port <n>`. The page is plain ES modules and fetches nothing from the network; the engine and the bot run as
+WebAssembly (`crates/wasm`). The test hook is `window.__arena` (header of `arena/js/main.js`).
 
 Chromium, Firefox and Safari (WebKit). The page has four tabs; every mode plays any preset chosen under **Rules**,
 with **Start**, **Pause** (or Esc), **Reset** (or R) and an optional **Seed** (used by the next Start or Reset).
@@ -51,14 +50,16 @@ with **Start**, **Pause** (or Esc), **Reset** (or R) and an optional **Seed** (u
 - **Duel**: Bot A vs Bot B, each with its own level and weights, a common PPS and **First to** N wins; garbage
   meters, B2B / surge and kill-shot indicators are drawn on the boards.
 - **FFA**: **Seats** 2–16 bots with the preset's multiplayer targeting (`royale` is the 8-player preset); tick
-  **Play** to take seat 1 yourself and choose your **Targeting** (`manual`: click an opponent's board; until then
-  your seat keeps its previous targeting, `even` at first).
-- **Human vs bot**: you against one bot (level, weights, PPS).
+  **Play** to take seat 1 yourself and choose your **Targeting** (`manual`: click an opponent's board).
+- **Human vs bot**: pick a **Game** (Tetra League: knock the bot out; Quick Play: climb higher; 40 Lines: finish first;
+  Blitz: score more; Other rules: whatever **Rules** says) and a level (the training levels `train-d` … `train-x` are
+  named by the rank they play like). **First to** 1, 3, 5 or 7 rounds, **Change game every round** if you like; R or
+  **Next round** goes on without the wait, also when you are out in Quick Play and the bot still climbs. **Show
+  deliberate mistakes** notes beside the bot's board what it let go on purpose.
 
 Links can preset everything: `?mode=solo|duel|ffa|human&preset=<name>&bots=<2..16>&profile=<level>&pps=<0.5..30|max>`
 `&nodes=<n>&seed=<n>&human=0|1&turbo=1&autostart=1&maxframes=<n>`; `profile`, `pps` and `nodes` apply to bot seats and
-`human` defaults to 1 in Solo, e.g. `?mode=solo&human=0&preset=40l&profile=hard&pps=3&autostart=1` (a bot solo) or
-`http://127.0.0.1:8080/?mode=ffa&bots=8&preset=royale&profile=hard&autostart=1`.
+`human` defaults to 1 in Solo, e.g. `?mode=solo&human=0&preset=40l&profile=hard&pps=3&autostart=1` (a bot solo).
 
 **Rules editor** (**Edit rules**): **Load preset** fills the form; edit fields in the form or the raw JSON;
 **Import…** reads a `RuleConfig` JSON file, **Export** downloads one, **Import TETR.IO room config** converts a room's
@@ -81,9 +82,7 @@ as a gravity factor (41 = instant).
 A missing `keys` object or a missing `handling` field takes these defaults; a `keys` object that is given must bind
 all eight actions. Limits: DAS 1–20, ARR 0–5, SDF 5–41, DCD 0–20; `irs` / `ihs` are `off`, `tap` or `hold`. An invalid
 file is reported in a banner, one line per error (`controls.json: handling.das: 30 is out of range (allowed: 1..=20)`),
-and the defaults are used.
-
-`profile.json` and `weights.json` are served the same way (invalid ones are reported and ignored).
+and the defaults are used. `profile.json` and `weights.json` are served and reported the same way.
 
 ## Difficulty: `profile.json`
 

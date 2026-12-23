@@ -111,7 +111,7 @@ textarea { padding: 8px; font: 12px/1.45 var(--mono); resize: vertical; }
 .result:empty { display: none; }
 .result { font-weight: 700; color: var(--text); }
 .result.win { color: var(--gold); }
-.pps-value { min-width: 6.5em; font: 12px var(--mono); color: var(--text); }
+.pps-value { min-width: 13ch; font: 12px var(--mono); color: var(--text); }
 #pps { width: 110px; padding: 0; }
 .field-inline[hidden] { display: none; }
 
@@ -334,7 +334,8 @@ textarea { padding: 8px; font: 12px/1.45 var(--mono); resize: vertical; }
 .small .foot .alt { color: var(--gold); }
 .small .foot .b2b { color: #7ee0ff; }
 .small .foot .surge { color: #ff8a5c; }
-.small .foot .let-go { color: var(--warn); }
+.small .let-go { color: var(--warn); }
+.small .row > .let-go { position: absolute; left: 0; bottom: 2px; font: 11px var(--mono); text-align: center; }
 .small .foot { display: flex; justify-content: center; gap: 0 .6em; font: .85em var(--mono); color: var(--dim); white-space: nowrap; }
 .small.out { opacity: .8; }
 .big .head { justify-content: center; margin-bottom: 4px; font-size: 14px; }
