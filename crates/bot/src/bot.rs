@@ -560,7 +560,7 @@ impl Bot {
             }
         };
         self.target = verdict.target;
-        // the human layer's deliberate mistakes (NOTES.md §3.6): never in danger or emergency defence
+        // the human layer's deliberate moves (NOTES.md §3.6): never in danger or emergency defence
         let deliberate = prof.human.filter(|_| !emergency && danger < 0.5);
         let let_live = verdict.kill
             && deliberate.is_some_and(|h| finish_missed(self.seed, obs.pieces, h.miss));
