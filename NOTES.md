@@ -1691,9 +1691,11 @@ time left at the session's measured pace (+25 %). Pitfalls:
 Each item was checked against the code on 2026-12-08 or 2026-12-09; items found resolved were removed.
 
 **Scope**
-- No adapter to the live TETR.IO service exists: the bot plays through the local engine (arena, `bench`, `tune`) and
-  TBP (`tbp` over stdio / WebSocket, crates/cli/src/bin/tbp.rs) and was never run against TETR.IO's servers or
-  matchmaking.
+- The bot plays through the local engine (arena, `bench`, `tune`), TBP (`tbp` over stdio / WebSocket,
+  crates/cli/src/bin/tbp.rs) and `room/`, which plays TETR.IO custom rooms with a bot account through the third-party
+  client library `@haelp/teto` (§5b). `room/` was tested against a local stand-in server only, never against
+  TETR.IO's servers; the assumptions this leaves open are listed in §5b. No matchmaking, Tetra League or Quick Play
+  queues.
 - Duo modes are not implemented (below); real Safari / iOS are not tested, only Playwright's WebKit (Arena, below).
 
 **Rules: not implemented**
@@ -1820,7 +1822,7 @@ ShouldFallFaster (rotation resets > lock resets + 15), input during a lost life.
 - `40l` gains about 0.7 pieces per 40 lines (101.73 against 102.47 mean pieces over 400 seeds), `blitz` about 3.8% score
   (400 seeds).
 - Every strength figure is self-play on the local engine against the hand-set seed or another tuned set; nothing was
-  measured against other bots or human players, and there is no adapter to TETR.IO's servers (Scope, above).
+  measured against other bots or human players, and nothing was played on TETR.IO's servers (Scope, above).
 - Multi-player Elo figures come from pairwise scores and are not comparable with 1v1 Elo.
 - The `--minutes` estimate does not count a confirmation (section 4).
 - Resuming a run that a STOP file or the cap ended after its final validation tunes on, and its next stop adds a

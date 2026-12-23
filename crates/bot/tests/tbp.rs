@@ -2288,3 +2288,100 @@ fn double_hole_reversed_plays_the_hand_set_seed() {
         );
     }
 }
+
+/// A room's options as TETR.IO sends them to a player (`tetra league` preset values), plus options of the game
+/// that the importer does not know.
+fn league_room_options() -> Value {
+    serde_json::from_str(
+        r#"{
+        "version": 19, "seed": 1234, "bagtype": "7-bag", "spinbonuses": "all-mini+", "allow180": true,
+        "kickset": "SRS+", "allow_harddrop": true, "display_next": true, "display_hold": true, "nextcount": 5,
+        "are": 0, "lineclear_are": 0, "g": 0.02, "gincrease": 0.0035, "gmargin": 7200, "garbagemultiplier": 1,
+        "garbageblocking": "combo blocking", "garbagemargin": 10800, "garbageincrease": 0.008, "locktime": 30,
+        "garbagespeed": 20, "garbagecap": 8, "garbagecapincrease": 0, "garbagecapmax": 40, "manual_allowed": false,
+        "b2bchaining": false, "b2bcharging": true, "combotable": "multiplier", "clutch": true, "passthrough": "zero",
+        "nolockout": true, "boardwidth": 10, "boardheight": 20, "allclears": true, "usebombs": false,
+        "username": "bot", "handling": {"das": 2, "arr": 0, "sdf": 20, "dcd": 0, "safelock": false,
+            "cancel": false, "may20g": true, "irs": "off", "ihs": "off"}
+        }"#,
+    )
+    .unwrap()
+}
+
+#[test]
+fn tetrio_options_are_imported_like_the_engine_imports_them() {
+    let options = league_room_options();
+    let imported = RuleConfig::from_tetrio_options(&options).unwrap();
+    let mut by_options = Session::new(config(RuleConfig::default()));
+    let ready = one(
+        &mut by_options,
+        &json!({"type": "rules", "tetrio_options": options, "profile": {"nodes": 800, "think_ms": 0}}),
+    );
+    assert_eq!(ready, json!({"type": "ready", "ignored": []}));
+    let mut by_ruleset = Session::new(config(RuleConfig::default()));
+    let ready = one(
+        &mut by_ruleset,
+        &json!({"type": "rules", "ruleset": imported, "profile": {"nodes": 800, "think_ms": 0}}),
+    );
+    assert_eq!(ready, json!({"type": "ready"}));
+    // the same rules play the same moves
+    let start = json!({
+        "type": "start", "hold": null, "queue": ["T", "I", "O", "S", "Z", "L", "J"], "combo": 0,
+        "back_to_back": false, "board": empty_rows(40),
+    });
+    for s in [&mut by_options, &mut by_ruleset] {
+        silent(s, &start);
+    }
+    for _ in 0..3 {
+        let a = one(&mut by_options, &json!({"type": "suggest"}));
+        let b = one(&mut by_ruleset, &json!({"type": "suggest"}));
+        assert_eq!(a, b);
+        assert!(a["moves"][0].is_object(), "{a}");
+        let play = json!({"type": "play", "move": a["moves"][0]});
+        silent(&mut by_options, &play);
+        silent(&mut by_ruleset, &play);
+    }
+}
+
+#[test]
+fn unknown_tetrio_options_are_ignored_and_listed() {
+    let mut options = league_room_options();
+    options["no_such_option"] = json!(3);
+    options["another_new_option"] = json!("x");
+    let mut s = Session::new(config(RuleConfig::default()));
+    let ready = one(&mut s, &json!({"type": "rules", "tetrio_options": options}));
+    assert_eq!(ready["type"], "ready", "{ready}");
+    assert_eq!(
+        ready["ignored"],
+        json!(["another_new_option", "no_such_option"])
+    );
+    silent(&mut s, &start_json());
+    assert_eq!(
+        one(&mut s, &json!({"type": "suggest"}))["type"],
+        "suggestion"
+    );
+}
+
+#[test]
+fn unsupported_tetrio_options_are_refused_by_name() {
+    let mut options = league_room_options();
+    options["usebombs"] = json!(true);
+    options["boardbuffer"] = json!(30);
+    options["no_such_option"] = json!(1);
+    let mut s = Session::new(config(RuleConfig::default()));
+    let r = one(&mut s, &json!({"type": "rules", "tetrio_options": options}));
+    assert_eq!(r["reason"], "unsupported_rules", "{r}");
+    let detail = r["detail"].as_str().unwrap();
+    assert!(detail.contains("boardbuffer"), "{detail}");
+    assert!(detail.contains("bomb"), "{detail}");
+    // an unknown option is not a reason to refuse
+    assert!(!detail.contains("no_such_option"), "{detail}");
+    // a refused rules message leaves no rules in force
+    assert_eq!(error_reason(&mut s, &start_json()), "unexpected_message");
+    for bad in [
+        json!({"type": "rules", "tetrio_options": 5}),
+        json!({"type": "rules", "tetrio_options": {}, "ruleset": "tetra-league-s2"}),
+    ] {
+        assert_eq!(error_reason(&mut s, &bad), "invalid_message", "{bad}");
+    }
+}

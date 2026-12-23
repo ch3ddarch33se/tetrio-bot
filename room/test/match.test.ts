@@ -1,0 +1,274 @@
+// Whole matches against the stand-in's scripted rival (it plays and sends garbage), at three levels and in every
+// preset the connector plays. Per piece: the placement is the one the bot chose; the server's own replay of the
+// bot's frames locks the same cells into the same board; no key is refused. Per round a TETR.IO replay file is
+// written, and `crates/engine/tests/replay.rs` replays it again with our engine (`full` snapshot after every lock).
+// ROOM_PIECES (default 150) is the target per level and preset; ROOM_SPEED (default 1) runs the clock that many times
+// faster (the bot's answers then arrive more frames late, so the pace check only runs at speed 1).
+import { afterAll, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { RoundPlayer } from "../src/play";
+import { ROOT, cellSet, cleanup, setup, until } from "./helpers";
+import { EXPECTED, type RoundRecord } from "./server";
+
+const PIECES = Number(process.env.ROOM_PIECES ?? 150);
+const SPEED = Number(process.env.ROOM_SPEED ?? 1);
+const LEVELS = (process.env.ROOM_LEVELS ?? "train-easy,train-medium,train-hard").split(",");
+const PRESETS = (process.env.ROOM_PRESETS ?? "tetra league,tetra league (season 1),default,quickplay,4wide").split(",");
+const OUT = process.env.ROOM_OUT ?? mkdtempSync(join(process.env.ROOM_TMP ?? tmpdir(), "room-replays-"));
+mkdirSync(OUT, { recursive: true });
+
+/** Runs the clock `k` times faster for the library and the stand-in (both read `performance.now`). */
+function speedUp(k: number) {
+  const real = performance.now.bind(performance);
+  if (k === 1) return () => {};
+  const t0 = real();
+  (performance as any).now = () => t0 + (real() - t0) * k;
+  return () => void ((performance as any).now = real);
+}
+
+interface Totals {
+  pieces: number;
+  asked: number;
+  firstPlanFailures: number;
+  forward: number;
+  again: number;
+  plain: number;
+  unplanned: number;
+  voided: number;
+  wrong: number;
+  serverMismatch: number;
+  refused: number;
+  rounds: number;
+  wins: number;
+  softDrops: number;
+  inputs: number;
+  lateInputs: number;
+  timedPieces: number;
+  askedFrames: number;
+  playedFrames: number;
+  lateAnswers: number;
+  unsent: number;
+  mismatches: string[];
+}
+const totals: Record<string, Totals> = {};
+const replays: string[] = [];
+const failures: string[] = [];
+
+function zero(): Totals {
+  return {
+    pieces: 0, asked: 0, firstPlanFailures: 0, forward: 0, again: 0, plain: 0, unplanned: 0, voided: 0, wrong: 0,
+    serverMismatch: 0, refused: 0, rounds: 0, wins: 0, softDrops: 0, inputs: 0, lateInputs: 0, timedPieces: 0,
+    askedFrames: 0, playedFrames: 0, lateAnswers: 0, unsent: 0, mismatches: []
+  };
+}
+
+/** A TETR.IO replay (`.ttr`, version 1) of the bot's stream as the stand-in received it (see replay.rs docs). */
+function ttr(r: RoundRecord, ignored: string[]) {
+  const options: Record<string, any> = {};
+  for (const [k, v] of Object.entries(r.bot.options)) if (!ignored.includes(k)) options[k] = v;
+  const e = r.bot.engine;
+  const reason = r.winner === "rival" ? "topout" : "winner";
+  const events = r.stream
+    .filter((f) => ["start", "full", "keydown", "keyup", "ige"].includes(f.type) && f.frame <= r.endFrame)
+    .map((f) => (f.type === "full" && f.data?.synthetic ? { ...f, data: { game: f.data.game } } : f));
+  events.push({ frame: r.endFrame, type: "end", data: { gameoverreason: reason } });
+  events.sort((a, b) => a.frame - b.frame);
+  return {
+    id: `standin-${r.round}`,
+    gamemode: "custom",
+    ts: "2026-12-15T00:00:00.000Z",
+    users: [{ id: r.bot.userid, username: "standin-bot" }],
+    version: 1,
+    replay: {
+      frames: r.endFrame,
+      events,
+      options,
+      results: {
+        gameoverreason: reason,
+        stats: {
+          lines: e.stats.lines,
+          piecesplaced: e.stats.pieces,
+          garbage: { sent: e.stats.garbage.sent, attack: e.stats.garbage.attack, cleared: e.stats.garbage.cleared }
+        }
+      }
+    }
+  };
+}
+
+function account(t: Totals, p: RoundPlayer, r: RoundRecord | undefined) {
+  t.rounds++;
+  t.pieces += p.locks.length;
+  t.firstPlanFailures += p.firstPlanFailures;
+  t.unplanned += p.unplanned;
+  t.voided += p.voided;
+  let prevLock: number | null = null;
+  for (const rec of p.records) {
+    if (rec.how !== "plain" || rec.time !== undefined) t.asked++;
+    if (rec.how === "forward") t.forward++;
+    if (rec.how === "again") t.again++;
+    if (rec.how === "plain") t.plain++;
+    if (cellSet(rec.cells) !== cellSet(rec.intended)) t.wrong++;
+    for (const i of rec.inputs ?? []) {
+      t.inputs++;
+      if (i === "soft_drop") t.softDrops++;
+    }
+    if (rec.how === "asked") {
+      t.lateInputs += (rec.inputLate ?? []).filter((l) => l > 1).length;
+      if (rec.late > 0) t.lateAnswers++;
+    }
+    // pace: frames from the previous lock to this one, against the time the bot asked for
+    if (rec.how === "asked" && rec.time !== undefined && prevLock !== null && rec.lockFrame !== undefined) {
+      t.timedPieces++;
+      t.askedFrames += rec.time;
+      t.playedFrames += rec.lockFrame - prevLock;
+    }
+    prevLock = rec.lockFrame ?? null;
+  }
+  if (!r) return;
+  if (r.winner === "bot") t.wins++;
+  t.refused += r.refused.length;
+  // the server replays the frames it received: the client may lock a few more pieces before it hears that the round
+  // is over, never fewer
+  const theirs = r.bot.locks;
+  const n = Math.min(theirs.length, p.locks.length);
+  t.unsent += p.locks.length - n;
+  if (theirs.length > p.locks.length) {
+    t.serverMismatch++;
+    t.mismatches.push(`round ${r.round}: server ${theirs.length} locks, client ${p.locks.length}`);
+  }
+  for (let i = 0; i < n; i++) {
+    const cells = cellSet(theirs[i].cells) !== cellSet(p.locks[i].cells);
+    if (cells || theirs[i].board.join("/") !== p.locks[i].board.join("/")) {
+      t.serverMismatch++;
+      t.mismatches.push(
+        `round ${r.round} lock ${i} frame ${p.locks[i].frame}/${theirs[i].frame}: ${cells ? "cells" : "board"}` +
+          ` client ${p.locks[i].board.slice(0, 3).join("/")} server ${theirs[i].board.slice(0, 3).join("/")}`
+      );
+      break;
+    }
+  }
+}
+
+for (const preset of PRESETS) {
+  for (const level of LEVELS) {
+    test(`${preset} at ${level}: whole matches, ${PIECES}+ pieces`, async () => {
+      const key = `${preset} / ${level}`;
+      const t = (totals[key] = zero());
+      let ignored: string[] = [];
+      const players: RoundPlayer[] = [];
+      const s = setup({
+        preset,
+        ft: 99,
+        level,
+        hooks: {
+          onRules: (_o, reply) => (ignored = reply?.ignored ?? []),
+          onRound: (p) => players.push(p)
+        }
+      });
+      const { server, connector, out } = s;
+      server.seed = 1 + PRESETS.indexOf(preset) * 10 + LEVELS.indexOf(level);
+      server.rivalHp = 60;
+      // the lowest level gets more garbage, so that some rounds end with the bot topped out
+      server.garbageEvery = level === "train-easy" ? [60, 200] : [90, 360];
+      server.garbageSize = level === "train-easy" ? [2, 6] : [1, 5];
+      const slow = speedUp(SPEED);
+      try {
+        await connector.connect();
+        server.startGame(server.rooms.get("ABCD")!);
+        const done = () => connector.rounds.reduce((n, r) => n + r.player.locks.length, 0) >= PIECES;
+        await until(done, (PIECES * 3_000) / SPEED + 60_000, `${PIECES} pieces`).catch((e) => {
+          console.log(out.slice(-12).join("\n"), server.rounds.length, connector.player?.errors);
+          throw e;
+        });
+        const rounds = server.rounds.slice();
+        server.endGame();
+        connector.rounds.forEach((cr, i) => account(t, cr.player, rounds[i]));
+        failures.push(...connector.rounds.flatMap((r) => r.player.failures).slice(0, 30).map((f) => `${key}: ${f}`));
+        for (const r of rounds) {
+          const file = join(OUT, `${key.replace(/[^a-z0-9]+/gi, "-")}-${r.round}.ttr`);
+          writeFileSync(file, JSON.stringify(ttr(r, ignored)));
+          replays.push(file);
+        }
+        const bad = server.fromClient.map((m) => m.command).filter((c) => !EXPECTED.has(c));
+        expect(bad).toEqual([]);
+        expect(server.violations).toEqual([]);
+        expect(t.wrong).toBe(0);
+        expect(t.serverMismatch).toBe(0);
+        expect(t.refused).toBe(0);
+        expect(out.filter((l) => l.startsWith("Round ") && l.includes("PPS")).length).toBe(connector.rounds.length);
+      } finally {
+        slow();
+        await cleanup(server, connector);
+      }
+      void players;
+    }, (PIECES * 3_000) / SPEED + 120_000);
+  }
+}
+
+test("our engine replays every round the stand-in recorded (crates/engine/tests/replay.rs)", async () => {
+  if (process.env.ROOM_RUST_REPLAY === "0" || replays.length === 0) return;
+  const log = join(OUT, "replay.log");
+  const p = Bun.spawn(["cargo", "test", "--offline", "-q", "-p", "tb-engine", "--test", "replay"], {
+    cwd: ROOT,
+    env: { ...process.env, TETRIO_REPLAY_DIR: OUT, TETRIO_REPLAY_LOG: log },
+    stdout: "pipe",
+    stderr: "pipe"
+  });
+  const code = await p.exited;
+  const text = await Bun.file(log).text().catch(() => "");
+  const lines = text.split("\n").filter(Boolean);
+  const verdicts = lines.filter((l) => l.startsWith("file "));
+  const exact = verdicts.filter((l) => /: exact\b/.test(l)).length;
+  console.log(`Rust replay: ${exact} exact of ${verdicts.length} verdicts (${replays.length} files)`);
+  if (code !== 0 || exact !== replays.length) {
+    console.log(verdicts.filter((l) => !/: exact\b/.test(l)).slice(0, 10).join("\n"));
+    console.log((await new Response(p.stderr).text()).split("\n").slice(-15).join("\n"));
+  }
+  expect(code).toBe(0);
+  expect(exact).toBe(replays.length);
+}, 900_000);
+
+test("pace: within 5 % of the bot's times, every input within a frame of its time (speed 1 only)", () => {
+  if (SPEED !== 1) return;
+  let asked = 0;
+  let played = 0;
+  let late = 0;
+  for (const t of Object.values(totals)) {
+    asked += t.askedFrames;
+    played += t.playedFrames;
+    late += t.lateInputs;
+  }
+  expect(asked).toBeGreaterThan(0);
+  expect(Math.abs(played / asked - 1)).toBeLessThan(0.05);
+  expect(late).toBe(0);
+});
+
+afterAll(() => {
+  const all = zero();
+  console.log(`\nspeed ${SPEED}, replays in ${OUT}`);
+  for (const [k, t] of Object.entries(totals)) {
+    for (const f of Object.keys(all) as (keyof Totals)[]) if (f !== "mismatches") (all as any)[f] += t[f];
+    all.mismatches.push(...t.mismatches.map((m) => `${k}: ${m}`));
+    const pace = t.askedFrames ? ((t.playedFrames / t.askedFrames - 1) * 100).toFixed(1) : "-";
+    console.log(
+      `${k.padEnd(40)} rounds ${t.rounds} (won ${t.wins}) pieces ${t.pieces}` +
+        ` first-plan failures ${t.firstPlanFailures}` +
+        ` (forward ${t.forward}, again ${t.again}, plain ${t.plain}) unplanned ${t.unplanned} voided ${t.voided}` +
+        ` pace ${pace}% late inputs ${t.lateInputs} late answers ${t.lateAnswers}`
+    );
+  }
+  const rate = all.asked ? ((100 * all.firstPlanFailures) / all.asked).toFixed(2) : "-";
+  const pace = all.askedFrames ? ((all.playedFrames / all.askedFrames - 1) * 100).toFixed(2) : "-";
+  console.log(
+    `TOTAL pieces ${all.pieces} asked ${all.asked} first-plan failures ${all.firstPlanFailures} (${rate}%)` +
+      ` forward ${all.forward} again ${all.again} plain ${all.plain} unplanned ${all.unplanned} voided ${all.voided}` +
+      ` wrong ${all.wrong} server mismatches ${all.serverMismatch} refused ${all.refused}` +
+      ` soft drops ${all.softDrops}/${all.inputs} inputs; pace ${pace}% over ${all.timedPieces} pieces;` +
+      ` inputs more than a frame late ${all.lateInputs}; late answers ${all.lateAnswers}`
+  );
+  if (all.mismatches.length) console.log(all.mismatches.slice(0, 20).join("\n"));
+  if (process.env.ROOM_SHOW_FAILURES) console.log(failures.slice(0, 40).join("\n"));
+  writeFileSync(join(OUT, "totals.json"), JSON.stringify({ speed: SPEED, totals, all }, null, 1));
+});

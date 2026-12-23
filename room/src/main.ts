@@ -1,0 +1,144 @@
+// `bun start -- --room ABCD --level b` or `bun start -- --host`: see room/README.md.
+import { createInterface } from "node:readline";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { checkBotAccount, DEFAULT_TOKEN_FILE, readToken, StopError } from "./account";
+import { startTbp, tbpBinary } from "./bot";
+import { guardFetch, guardSocket } from "./net";
+import { Connector, levelTable, resolveLevel } from "./room";
+
+const USAGE = `Usage: bun start -- (--room <code> | --host) [--level <level>] [--owner <name>] [--token-file <file>]
+  --room <code>      join this custom room
+  --host             create a private room and print its code
+  --level <level>    d, c, b, a, s, ss, u, x or any level of profile.json (default b)
+  --owner <name>     accept commands from this player's room chat ("!level c")
+  --token-file <f>   the bot account's token (default ${DEFAULT_TOKEN_FILE})`;
+
+export interface Args {
+  room?: string;
+  host: boolean;
+  level: string;
+  owner?: string;
+  tokenFile: string;
+}
+
+export function parseArgs(argv: string[]): Args | string {
+  const a: Args = { host: false, level: "b", tokenFile: DEFAULT_TOKEN_FILE };
+  for (let i = 0; i < argv.length; i++) {
+    const flag = argv[i];
+    const value = () => {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith("--")) throw new Error(`${flag} needs a value`);
+      return v;
+    };
+    try {
+      switch (flag) {
+        case "--room":
+          a.room = value();
+          if (!/^[A-Za-z0-9]{1,16}$/.test(a.room)) return `Not a room code: ${a.room}`;
+          break;
+        case "--host":
+          a.host = true;
+          break;
+        case "--level":
+          a.level = value();
+          break;
+        case "--owner":
+          a.owner = value();
+          break;
+        case "--token-file":
+          a.tokenFile = value();
+          break;
+        case "--token":
+          return "The token is never given on the command line: put it in the token file (room/README.md).";
+        case "-h":
+        case "--help":
+          return USAGE;
+        default:
+          return `Unknown option ${flag}.\n${USAGE}`;
+      }
+    } catch (e: any) {
+      return e.message;
+    }
+  }
+  if (!a.room === !a.host) return `Give --room <code> or --host.\n${USAGE}`;
+  return a;
+}
+
+export interface RunDeps {
+  root: string;
+  out: (line: string) => void;
+  /** The bot program's command; built when missing (by default). */
+  botCommand?: string[];
+  /** Pause unit of the reconnect guard (ms). */
+  reconnectPause?: number;
+  chatGap?: number;
+}
+
+/** Checks the token and the account, then signs in and enters the room. Null when it stopped before connecting. */
+export async function launch(args: Args, deps: RunDeps): Promise<Connector | null> {
+  const { root, out } = deps;
+  let connector: Connector | null = null;
+  let closed = false;
+  globalThis.fetch = guardFetch(globalThis.fetch, () => closed);
+  const Guarded = guardSocket(
+    globalThis.WebSocket,
+    (why) => void connector?.stop(1, `Stopping: ${why}.`),
+    deps.reconnectPause
+  );
+  globalThis.WebSocket = Guarded;
+  try {
+    if (!resolveLevel(args.level, levelTable(root))) {
+      throw new StopError(`Unknown level "${args.level}". Levels: ${Object.keys(levelTable(root)).join(", ")}.`);
+    }
+    const { token, id } = readToken(args.tokenFile, root);
+    const { username } = await checkBotAccount(id);
+    out(`TETR.IO confirms ${username} as a bot account.`);
+    const cmd = deps.botCommand ?? [await tbpBinary(root, out)];
+    connector = new Connector({
+      token,
+      userId: id,
+      room: args.room,
+      host: args.host,
+      level: args.level,
+      owner: args.owner,
+      root,
+      startBot: () => startTbp(cmd, root),
+      out,
+      chatGap: deps.chatGap,
+      closeSockets: () => {
+        closed = true;
+        Guarded.closeAll();
+      }
+    });
+    await connector.connect();
+    return connector;
+  } catch (e: any) {
+    // a library error may quote a request; only its first line is shown, and never the token
+    out(e instanceof StopError ? e.message : `Stopped: ${String(e?.message ?? e).split("\n")[0]}`);
+    await connector?.stop(1);
+    return null;
+  }
+}
+
+async function main(): Promise<number> {
+  const args = parseArgs(process.argv.slice(2));
+  if (typeof args === "string") {
+    console.log(args);
+    return 2;
+  }
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const out = (line: string) => console.log(line);
+  const c = await launch(args, { root, out });
+  if (!c) return 1;
+  const rl = createInterface({ input: process.stdin });
+  rl.on("line", (line) => {
+    if (line.trim()) void c.command(line, "terminal").then((reply) => reply && out(reply));
+  });
+  process.on("SIGINT", () => void c.stop(0, "Ctrl-C: leaving the room."));
+  const code = await c.finished;
+  rl.close();
+  return code;
+}
+
+if (import.meta.main) process.exit(await main());

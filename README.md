@@ -1,11 +1,10 @@
 # Tetrio Bot
 
-A TETR.IO-rules Tetris engine (Rust, bitboards, every rule in one JSON `RuleConfig`), a bot (beam search, TBP
-protocol), a self-play SPSA tuner and a browser arena running the engine and the bot as WebAssembly. It does not
-connect to TETR.IO: games run on the local engine (the arena, the headless bench and tuner) and through TBP over stdio
-/ WebSocket; no TETR.IO client adapter is included. Every command below runs from the project root; its path may
-contain spaces. More: `NOTES.md` (rule sources and decisions, the bot's design, open items), `BENCH.md`
-(measurements), `TUNING.md` (tuner method and results); every binary answers `--help`.
+A TETR.IO-rules Tetris engine (Rust, bitboards, every rule in one JSON `RuleConfig`), a bot (beam search, TBP protocol),
+a self-play SPSA tuner, a browser arena running the engine and the bot as WebAssembly, and `room/`, which plays TETR.IO
+custom rooms with a TETR.IO bot account (`room/README.md`; tested against a local stand-in only). Every command runs
+from the project root; its path may contain spaces. More: `NOTES.md` (rule sources and decisions, the bot's design, open
+items), `BENCH.md` (measurements), `TUNING.md` (tuner method and results); every binary answers `--help`.
 
 ## Prerequisites
 
@@ -24,10 +23,9 @@ TETRIO_REPLAY_DIR="/path/to/replays" cargo test -p tb-engine --test replay -- --
 ```
 
 `TETRIO_REPLAY_DIR` lists directories of real TETR.IO replays (`.ttr` / `.ttrm`, kept outside the project), separated
-by `:`. Without it the replay test passes without checking a replay (its "skipped" line shows with `--nocapture`).
-With it and `--nocapture` the test prints one verdict per player stream, then the summary line
-(`72 exact, 0 diverged, 2 skipped (26 files)` on the reference set), and writes the same to `TETRIO_REPLAY_LOG`
-(default: a temp-dir file).
+by `:`; without it the replay test checks nothing (its "skipped" line shows with `--nocapture`). With it the test
+prints one verdict per player stream, then the summary line (`72 exact, 0 diverged, 2 skipped (26 files)` on the
+reference set), and writes the same to `TETRIO_REPLAY_LOG` (default: a temp-dir file).
 
 ## Arena (browser)
 
@@ -164,6 +162,7 @@ printf '%s\n' '{"type":"rules"}' \
   '{"type":"suggest"}' '{"type":"quit"}' |
   cargo run --release -p tb-cli --bin tbp -- --preset tetra-league-s2 --profile hard
 cargo run --release -p tb-cli --bin tbp -- --ws 9000   # WebSocket: ws://127.0.0.1:9000
+cd room && bun start -- --room ABCD --level b          # a TETR.IO custom room (bun, bot account): room/README.md
 ```
 
 ## Tuner

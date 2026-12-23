@@ -1,0 +1,98 @@
+// `bun start` as a child process against the stand-in (test/child.ts): terminal commands, Ctrl-C mid-game.
+import { afterAll, expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { makeAccount } from "./server";
+
+const TMP = mkdtempSync(join(process.env.ROOM_TMP ?? tmpdir(), "room-cli-"));
+afterAll(() => rmSync(TMP, { recursive: true, force: true }));
+const ROOM = resolve(import.meta.dir, "..");
+
+function child(extra: string[], role = "bot") {
+  const a = makeAccount("standin-bot", role);
+  const tokenFile = join(TMP, `token-${role}`);
+  writeFileSync(tokenFile, a.token);
+  chmodSync(tokenFile, 0o600);
+  const log = join(TMP, `log-${role}-${Date.now()}.json`);
+  const p = Bun.spawn(
+    ["bun", "--preload", "./test/child.ts", "src/main.ts", "--room", "ABCD", "--token-file", tokenFile, ...extra],
+    {
+      cwd: ROOM,
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", STANDIN_ROLE: role, STANDIN_LOG: log }
+    }
+  );
+  let text = "";
+  const reader = (async () => {
+    const dec = new TextDecoder();
+    for await (const chunk of p.stdout as any) text += dec.decode(chunk);
+  })();
+  const waitFor = async (s: string, ms = 20_000) => {
+    const t0 = Date.now();
+    while (!text.includes(s)) {
+      if (Date.now() - t0 > ms) throw new Error(`no "${s}" in:\n${text}`);
+      await Bun.sleep(10);
+    }
+  };
+  const type = (line: string) => {
+    (p.stdin as any).write(line + "\n");
+    (p.stdin as any).flush?.();
+  };
+  return { p, a, log, waitFor, type, text: () => text, reader };
+}
+
+test("terminal commands, then Ctrl-C leaves the room and closes the connection", async () => {
+  const c = child(["--level", "train-medium"]);
+  await c.waitFor("Joined room ABCD.");
+  c.type("help");
+  await c.waitFor("Commands: level");
+  c.type("level train-hard");
+  await c.waitFor("Level train-hard from the next round.");
+  c.type("level zz");
+  await c.waitFor('Unknown level "zz".');
+  c.type("game league");
+  await c.waitFor("Only the room's host can change the game.");
+  c.type("start");
+  await c.waitFor("Only the room's host can start.");
+  c.type("sit");
+  await c.waitFor("Sitting out.");
+  c.type("play");
+  await c.waitFor("Playing.");
+  c.type("frobnicate");
+  await c.waitFor('Unknown command "frobnicate"');
+  c.p.kill("SIGINT");
+  const code = await c.p.exited;
+  await c.reader;
+  expect(c.text()).toContain("Ctrl-C: leaving the room.");
+  expect(code).toBe(0);
+  const log = JSON.parse(readFileSync(c.log, "utf8"));
+  expect(log.commands).toContain("room.leave");
+  expect(log.commands.indexOf("room.leave")).toBeGreaterThan(log.commands.indexOf("room.join"));
+  expect(log.commands.filter((x: string) => x === "room.bracket.switch").length).toBe(2);
+  expect(log.open).toBe(0);
+  expect(log.violations).toEqual([]);
+  expect(c.text()).not.toContain(c.a.token.split(".")[1]);
+}, 60_000);
+
+test("quit from the terminal", async () => {
+  const c = child(["--level", "train-medium"]);
+  await c.waitFor("Joined room ABCD.");
+  c.type("quit");
+  expect(await c.p.exited).toBe(0);
+  const log = JSON.parse(readFileSync(c.log, "utf8"));
+  expect(log.commands).toContain("room.leave");
+  expect(log.open).toBe(0);
+}, 60_000);
+
+test("a user account: stops before connecting, exit code 1", async () => {
+  const c = child(["--level", "train-medium"], "user");
+  expect(await c.p.exited).toBe(1);
+  await c.reader;
+  expect(c.text()).toContain("not marked as a bot");
+  const log = JSON.parse(readFileSync(c.log, "utf8"));
+  expect(log.commands).toEqual([]);
+  expect(log.http).toEqual([`GET ch.tetr.io/api/users/${c.a.id}`]);
+}, 60_000);
