@@ -892,8 +892,8 @@ fn duel(o: &Opts) -> Result<(), String> {
 
 /// A side's play as TETR.IO counts it, over its minutes of play (each seat's own): PPS, APM (attack before
 /// cancelling per minute), VS (100 × (attack + garbage cleared) per second), the share of the attack by the kind of
-/// lock that sent it, the T pieces that scored a T-spin; with the human layer the chances met and given up, the
-/// weaker placements and the moves that let a finishing blow go.
+/// lock that sent it, the T pieces that scored a T-spin, the clears of one line; with the human layer the chances met and given up, the
+/// weaker placements, the skims and the moves that let a finishing blow go.
 fn play_lines(name: &str, p: &Play, pieces: u64) {
     let seconds = p.frames.max(1) as f64 / 60.0;
     let share = |x: u32| 100.0 * x as f64 / p.raw.max(1) as f64;
@@ -903,22 +903,28 @@ fn play_lines(name: &str, p: &Play, pieces: u64) {
         .map(|(s, x)| format!("{s} {:.0}%", share(x)))
         .collect();
     println!(
-        "  {name}: PPS {:.3}, APM {:.2}, VS {:.2}; attack: {}; T-spins {:.0}% of {} T pieces",
+        "  {name}: PPS {:.3}, APM {:.2}, VS {:.2}; attack: {}; T-spins {:.0}% of {} T pieces; singles {:.0}% \
+         of {} clears",
         pieces as f64 / seconds,
         p.raw as f64 * 60.0 / seconds,
         100.0 * (p.raw + p.garbage_cleared) as f64 / seconds,
         sources.join(", "),
         100.0 * p.t_spins as f64 / p.t_pieces.max(1) as f64,
-        p.t_pieces
+        p.t_pieces,
+        100.0 * p.singles as f64 / p.clears.max(1) as f64,
+        p.clears
     );
-    if p.chances + p.weaker + p.finishes > 0 {
+    if p.chances + p.weaker + p.skims + p.finishes > 0 {
         println!(
-            "     chances {}, given up {} ({:.0}%), weaker placements {} ({:.1}% of pieces), finish let go {} moves",
+            "     chances {}, given up {} ({:.0}%), weaker placements {} ({:.1}% of pieces), skims {} ({:.1}%), \
+             finish let go {} moves",
             p.chances,
             p.given_up,
             100.0 * p.given_up as f64 / p.chances.max(1) as f64,
             p.weaker,
             100.0 * p.weaker as f64 / pieces.max(1) as f64,
+            p.skims,
+            100.0 * p.skims as f64 / pieces.max(1) as f64,
             p.finishes
         );
     }

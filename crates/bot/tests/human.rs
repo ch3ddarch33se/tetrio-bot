@@ -229,6 +229,10 @@ fn human_fields_are_range_checked() {
             },
             "human.mistake_size: -0.5 is out of range (allowed: 0..=1)",
         ),
+        (
+            Human { skim: 1.1, ..h },
+            "human.skim: 1.1 is out of range (allowed: 0..=1)",
+        ),
     ] {
         assert_eq!(with(bad).validate(), Err(vec![msg.to_string()]));
     }
@@ -241,8 +245,9 @@ fn human_fields_are_range_checked() {
         miss: 2.0,
         mistake_every: 3,
         mistake_size: 2.0,
+        skim: 2.0,
     };
-    assert_eq!(with(all).validate().unwrap_err().len(), 7);
+    assert_eq!(with(all).validate().unwrap_err().len(), 8);
     let table = Profiles([("mine".to_string(), with(Human { drift: 0.6, ..h }))].into());
     assert_eq!(
         table.validate(),
@@ -258,7 +263,7 @@ fn human_fields_are_range_checked() {
         v["human"],
         json!({"spread": h.spread, "hesitation": h.hesitation, "mean_difficulty": h.mean_difficulty,
             "pressure": h.pressure, "drift": h.drift, "miss": h.miss, "mistake_every": h.mistake_every,
-            "mistake_size": h.mistake_size})
+            "mistake_size": h.mistake_size, "skim": h.skim})
     );
     assert_eq!(serde_json::from_value::<Profile>(v.clone()).unwrap(), base);
     v["human"]["shyness"] = json!(1);
@@ -269,7 +274,7 @@ fn human_fields_are_range_checked() {
     // mistakes, the common mean difficulty)
     v["human"] = json!({"spread": 0.1, "hesitation": 1, "pressure": 0.5, "drift": 0.05});
     let old = serde_json::from_value::<Profile>(v.clone()).unwrap().human.unwrap();
-    assert_eq!((old.miss, old.mistake_every, old.mistake_size), (0.0, 0, 0.0));
+    assert_eq!((old.miss, old.mistake_every, old.mistake_size, old.skim), (0.0, 0, 0.0, 0.0));
     assert_eq!(old.mean_difficulty, MEAN_DIFFICULTY as f32);
     v["human"]["mistake_every"] = json!(-1);
     assert!(serde_json::from_value::<Profile>(v).is_err());
@@ -365,6 +370,7 @@ fn piece_time_follows_difficulty_danger_and_drift() {
         miss: 0.3,
         mistake_every: 10,
         mistake_size: 0.5,
+        skim: 0.0,
     };
     let fpp = 43;
     let t = |d: f32, danger: f32, drift: f32, z: f32, keys: usize, wasted: u8| {

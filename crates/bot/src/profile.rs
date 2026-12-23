@@ -79,6 +79,10 @@ pub struct Human {
     /// How much weaker that placement is: its loss relative to the best move's lead over the median move (0..=1).
     #[serde(default)]
     pub mistake_size: f32,
+    /// Chance per move of clearing one line early (a single that sends nothing) although the best move builds on
+    /// without clearing; 0 = never.
+    #[serde(default)]
+    pub skim: f32,
 }
 
 impl Profile {
@@ -139,6 +143,7 @@ impl Profile {
                 ("human.drift", h.drift, 0.5),
                 ("human.miss", h.miss, 1.0),
                 ("human.mistake_size", h.mistake_size, 1.0),
+                ("human.skim", h.skim, 1.0),
             ] {
                 check(
                     (0.0..=max).contains(&v),
@@ -196,6 +201,7 @@ fn training(
     miss: f32,
     mistake_every: u32,
     mistake_size: f32,
+    skim: f32,
     mean_difficulty: f32,
 ) -> Profile {
     Profile {
@@ -222,6 +228,7 @@ fn training(
             miss,
             mistake_every,
             mistake_size,
+            skim,
         }),
     }
 }
@@ -287,14 +294,14 @@ impl Profiles {
             p(6.0, 150, 0, 0, 12, 0.0, 0.0, 0.0, 0.0),
             // the training levels, rank D to X: pps, nodes, width, depth, pressure, miss, mistake every and size,
             // mean difficulty (calibration: NOTES.md §3.6)
-            training(0.9, 2000, 16, 3, 0.4, 0.9, 3, 1.0, 0.486),
-            training(1.0, 2000, 16, 3, 0.4, 0.6, 3, 1.0, 0.477),
-            training(1.12, 2000, 32, 3, 0.4, 0.3, 4, 1.0, 0.517),
-            training(1.274, 3000, 64, 3, 0.4, 0.4, 4, 1.0, 0.603),
-            training(1.61, 5000, 32, 3, 0.4, 0.257, 6, 1.0, 0.548),
-            training(1.957, 6000, 64, 4, 0.4, 0.44, 10, 1.0, 0.558),
-            training(2.333, 10_000, 96, 5, 0.4, 0.449, 12, 1.0, 0.578),
-            training(2.945, 16_000, 128, 6, 0.4, 0.445, 12, 1.0, 0.749),
+            training(0.9, 2000, 16, 3, 0.4, 0.9, 3, 1.0, 0.0, 0.486),
+            training(1.0, 2000, 16, 3, 0.4, 0.6, 3, 1.0, 0.0, 0.477),
+            training(1.12, 2000, 32, 3, 0.4, 0.3, 4, 1.0, 0.0, 0.517),
+            training(1.274, 3000, 64, 3, 0.4, 0.4, 4, 1.0, 0.0, 0.603),
+            training(1.61, 5000, 32, 3, 0.4, 0.257, 6, 1.0, 0.0, 0.548),
+            training(1.957, 6000, 64, 4, 0.4, 0.44, 10, 1.0, 0.0, 0.558),
+            training(2.333, 10_000, 96, 5, 0.4, 0.449, 12, 1.0, 0.0, 0.578),
+            training(2.945, 16_000, 128, 6, 0.4, 0.445, 12, 1.0, 0.0, 0.749),
         ];
         Profiles(LEVELS.iter().map(|n| n.to_string()).zip(levels).collect())
     }

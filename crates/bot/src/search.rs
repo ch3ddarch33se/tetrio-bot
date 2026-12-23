@@ -31,7 +31,7 @@ use crate::weights::Weights;
 /// Most pieces of the known sequence (the current piece plus the visible queue) the search uses.
 pub const MAX_PIECES: usize = 16;
 /// Score of a state that tops out (plus a bonus per ply survived, so a later death is preferred).
-const DEAD: f32 = -1.0e7;
+pub(crate) const DEAD: f32 = -1.0e7;
 const DEAD_PLY: f32 = 1.0e4;
 /// Share of a node budget reserved for the bag-expectation tail.
 const TAIL_SHARE: f64 = 0.15;

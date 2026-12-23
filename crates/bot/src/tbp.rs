@@ -145,9 +145,10 @@
 //!   (`SearchInfo::missed`, NOTES.md §3.6), absent otherwise: `{"what": "chance", "piece": "T", "lines": 2, "spin":
 //!   "full", "all_clear": false}` (its best move was an all clear, a quad or a spin that clears, and it played
 //!   another; piece and spin spelled as in moves, `lines` as the lock scores them), `{"what": "finish"}` (it
-//!   searched without the kill overrides although the kill check saw a finishing blow) or `{"what": "placement",
+//!   searched without the kill overrides although the kill check saw a finishing blow), `{"what": "placement",
 //!   "loss": 0.31}` (a deliberately weaker placement: (best − it) / (best − median root move) over the search
-//!   scores, two decimals).
+//!   scores, two decimals) or `{"what": "skim"}` (a single that sends nothing, cleared early where its best move
+//!   cleared nothing).
 //! - `error` carries `"reason"` and a human-readable `"detail"`. Reasons: `unsupported_rules` (the rules message
 //!   was rejected; send `rules` again), `invalid_message` (not JSON, no `type`, or a malformed or out-of-range
 //!   attribute), `unexpected_message` (out of order: `start` before `ready`, `suggest`/`play`/`new_piece`/`stop`
@@ -1370,6 +1371,7 @@ fn missed_json(m: Missed) -> Value {
         Missed::Finish => json!({"what": "finish"}),
         // two decimals: the relative loss is a rough measure
         Missed::Placement { loss } => json!({"what": "placement", "loss": (loss as f64 * 100.0).round() / 100.0}),
+        Missed::Skim => json!({"what": "skim"}),
     }
 }
 

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use tb_bot::bot::{chance_missed, finish_missed, mistake_due, CHANCE_RUN, FINISH_RUN};
 use tb_bot::{
-    act_due, bot_seed, frames_per_piece, is_chance, run, Bot, Driver, Human, Missed, Observation, Outcome, Profile,
+    act_due, bot_seed, frames_per_piece, is_chance, run, Bot, Driver, Evaluator, Human, Missed, Observation, Outcome, Profile,
     Profiles, Sim, State, Suggestion, WeightSets, Weights,
 };
 use tb_engine::piece::cells;
@@ -24,17 +24,40 @@ fn shipped(rules: &RuleConfig) -> Weights {
     sets.for_rules(rules)
 }
 
-/// `p` with the deliberate layer set to (miss, mistake every, mistake size).
+/// `p` with the deliberate layer set to (miss, mistake every, mistake size) and no skimming (`skimming` sets it).
 fn with(p: Profile, miss: f32, every: u32, size: f32) -> Profile {
     Profile {
         human: Some(Human {
             miss,
             mistake_every: every,
             mistake_size: size,
+            skim: 0.0,
             ..p.human.unwrap()
         }),
         ..p
     }
+}
+
+/// `p` with `skim`.
+fn skimming(p: Profile, skim: f32) -> Profile {
+    Profile {
+        human: Some(Human {
+            skim,
+            ..p.human.unwrap()
+        }),
+        ..p
+    }
+}
+
+/// A lock that may be skimmed: exactly one line without a spin, no all clear, no attack.
+fn plain_single(o: &Outcome) -> bool {
+    o.lines == 1 && !is_chance(o) && o.raw.total() == 0
+}
+
+/// Holes and overhangs of a board (as the layer counts covered cells).
+fn covered(rules: &RuleConfig, st: &State) -> u16 {
+    let f = Evaluator::new(rules).features(st);
+    f.holes as u16 + f.overhangs as u16
 }
 
 /// Observations of `tetra-league-s2` duels between two bots of `profile` (shipped weights), seeds `seeds`, up to
@@ -77,6 +100,9 @@ fn cells_of(rules: &RuleConfig, s: PieceState) -> Vec<(i32, i32)> {
 struct Asked {
     s: Suggestion,
     roots: Vec<(bool, tb_engine::movegen::Placement, f32, Outcome)>,
+    /// Holes and overhangs before the move and after each root move.
+    before: u16,
+    after: Vec<u16>,
     best: usize,
     /// Index of the played root.
     played: usize,
@@ -88,11 +114,13 @@ fn ask(rules: &Arc<RuleConfig>, w: Weights, p: Profile, seed: u64, o: &Observati
     let out = bot.last_search();
     let sim = Sim::new(rules, o, frames_per_piece(p.pps), 0);
     let root = State::root(o);
+    let mut after = Vec::new();
     let roots: Vec<_> = out
         .roots
         .iter()
         .map(|r| {
             let held = r.hold.then_some(o.current.piece);
+            after.push(covered(rules, &sim.advance_search(&root, r.placement, held).0));
             (r.hold, r.placement, r.score, sim.advance(&root, r.placement, held).1)
         })
         .collect();
@@ -103,14 +131,16 @@ fn ask(rules: &Arc<RuleConfig>, w: Weights, p: Profile, seed: u64, o: &Observati
     Asked {
         s,
         roots,
+        before: covered(rules, &root),
+        after,
         best: out.best,
         played,
     }
 }
 
-/// The median of the finite root scores (as the layer takes it).
+/// The median score of the root moves that survive (a death scores -1e7), as the layer takes it.
 fn median(a: &Asked) -> f32 {
-    let mut f: Vec<f32> = a.roots.iter().map(|r| r.2).filter(|s| s.is_finite()).collect();
+    let mut f: Vec<f32> = a.roots.iter().map(|r| r.2).filter(|&s| s > -5e6).collect();
     f.sort_by(f32::total_cmp);
     f[f.len() / 2]
 }
@@ -119,9 +149,9 @@ fn median(a: &Asked) -> f32 {
 /// of the kind it says; none while danger ≥ 0.5 (emergency defence reports danger 1).
 #[test]
 fn every_deviation_is_a_reported_deliberate_miss() {
-    let (mut chances, mut placements) = (0, 0);
+    let (mut chances, mut placements, mut skims) = (0, 0, 0);
     for name in ["train-c", "train-s"] {
-        let p = with(level(name), 0.5, 3, 0.8);
+        let p = skimming(with(level(name), 0.5, 3, 0.8), 0.7);
         let (rules, obs) = duel_positions(p, 1..4, 5_400);
         let w = shipped(&rules);
         for (k, o) in obs.iter().enumerate() {
@@ -156,17 +186,30 @@ fn every_deviation_is_a_reported_deliberate_miss() {
                     assert!((loss - 0.8).abs() <= 0.15 + 1e-6, "{name} {k}: {loss}");
                     assert!(mistake_due(k as u64, o.pieces, 3), "{name} {k}: not its run's piece");
                 }
+                Some(Missed::Skim) => {
+                    skims += 1;
+                    assert!(deviated && best.3.lines == 0 && !is_chance(&best.3), "{name} {k}");
+                    assert!(plain_single(&played.3), "{name} {k}: {:?}", played.3);
+                    assert!(a.after[a.played] <= a.before, "{name} {k}: a new covered cell");
+                    // the best-scoring line there is that covers no new cell (and leaves the stack out of danger)
+                    let better = (0..a.roots.len()).filter(|&i| {
+                        a.roots[i].2 > played.2 && plain_single(&a.roots[i].3) && a.after[i] <= a.before
+                    });
+                    assert_eq!(better.count(), 0, "{name} {k}: a better line to skim");
+                    // a quick, easy move: no extra pause
+                    assert!(info.difficulty.unwrap() <= 0.75, "{name} {k}: {:?}", info.difficulty);
+                }
             }
             if let Some(Missed::Chance { .. } | Missed::Placement { .. }) = info.missed {
                 assert_eq!(info.difficulty, Some(1.0), "{name} {k}");
             }
         }
     }
-    println!("{chances} chances given up, {placements} weaker placements");
-    assert!(chances >= 20 && placements >= 20, "{chances} {placements}");
+    println!("{chances} chances given up, {placements} weaker placements, {skims} skims");
+    assert!(chances >= 20 && placements >= 20 && skims >= 20, "{chances} {placements} {skims}");
 }
 
-/// A8: with `miss` 0 and `mistake_every` 0 the bot plays the search's best root every time and lets nothing go; with
+/// A8: with `miss` 0, `skim` 0 and `mistake_every` 0 the bot plays the search's best root every time and lets nothing go; with
 /// `miss` 1 it never scores a chance on a calm board when another root exists.
 #[test]
 fn miss_0_plays_the_best_root_and_miss_1_never_takes_a_chance() {
@@ -193,7 +236,7 @@ fn miss_0_plays_the_best_root_and_miss_1_never_takes_a_chance() {
 /// A8: the observed rates match the profile: chances given up at `miss` (within 3 standard deviations; one decision
 /// per run of `CHANCE_RUN` pieces, here a bot seed per position), one weaker placement in every run of `mistake_every`
 /// pieces (exactly one piece per run is due, and most due pieces with a fitting root get it), finishing blows let go
-/// at `miss` per run.
+/// at `miss` per run. Skims: `skimmed_lines_match_the_profile`.
 #[test]
 fn deliberate_rates_match_the_profile() {
     for every in [1u32, 4, 10] {
@@ -253,6 +296,47 @@ fn deliberate_rates_match_the_profile() {
     assert!(weaker as f64 >= 0.6 * due as f64 && due >= 50, "{weaker} of {due}");
 }
 
+/// A3b and A8: at a calm move whose best clears nothing, where a line to skim exists, it is skimmed at the rate `skim`
+/// (within 3 standard deviations), always at `skim` 1 and never at 0; at every other move nothing changes.
+#[test]
+fn skimmed_lines_match_the_profile() {
+    // two plies: a level that plans less far has more lines to skim
+    let base = Profile {
+        nodes: 2_000,
+        max_width: 64,
+        max_depth: 2,
+        ..with(level("train-c"), 0.0, 0, 0.5)
+    };
+    let (rules, obs) = duel_positions(skimming(base, 0.4), 1..9, 5_400);
+    let w = shipped(&rules);
+    let (mut open, mut some) = (0, 0);
+    for (k, o) in obs.iter().enumerate() {
+        let ask_at = |skim: f32| ask(&rules, w, skimming(base, skim), k as u64, o);
+        let (none, all, part) = (ask_at(0.0), ask_at(1.0), ask_at(0.4));
+        assert_eq!((none.played, none.s.info.missed), (none.best, None), "{k}");
+        if all.s.info.missed == Some(Missed::Skim) {
+            open += 1;
+            some += (part.s.info.missed == Some(Missed::Skim)) as u32;
+        } else {
+            assert_eq!(all.s, none.s, "{k}");
+            assert_eq!(part.s, none.s, "{k}");
+            // no line to skim was left standing on a calm board: each covers a cell or leaves a stack in danger
+            let best = &all.roots[all.best].3;
+            if all.s.info.danger < 0.3 && best.lines == 0 && !is_chance(best) {
+                let line = (0..all.roots.len()).find(|&i| {
+                    all.roots[i].2.is_finite() && plain_single(&all.roots[i].3) && all.after[i] <= all.before
+                });
+                assert_eq!(line, None, "{k}: a line that was not skimmed");
+            }
+        }
+    }
+    let rate = some as f64 / open as f64;
+    let sd = (0.4 * 0.6 / open as f64).sqrt();
+    println!("skimmed {some} of {open} open lines ({rate:.3}, skim 0.4)");
+    assert!(open >= 40, "{open}");
+    assert!((rate - 0.4).abs() <= 3.0 * sd, "{rate:.3} over {open}");
+}
+
 /// The lock scored a chance (`is_chance` on the engine's lock result).
 fn scored(r: &tb_engine::game::LockResult) -> bool {
     r.pc || r.scored_lines >= 4 || (r.scored_lines > 0 && r.spin != Spin::None)
@@ -292,31 +376,39 @@ fn a_given_up_chance_is_not_made_up_at_once() {
     assert!(rate <= 0.15, "{rate:.3}");
 }
 
-/// A8: scaling every evaluation weight by 10 changes no decision (the layer compares scores only as ratios).
+/// A8: the layer compares scores only as ratios, so the weights' scale does not matter. Multiplying every evaluation
+/// weight by 8 is exact in floating point (a power of two): no decision, time or key time changes. Multiplying by 10
+/// rounds the last bit of every score: a near tie may flip (at most 0.5 % of the placements) and a time may round to
+/// the next frame.
 #[test]
-fn scaling_the_weights_changes_no_decision() {
-    let p = with(level("train-s"), 0.5, 3, 0.5);
-    let (rules, obs) = duel_positions(p, 1..3, 3_600);
+fn the_scale_of_the_weights_does_not_matter() {
+    let p = skimming(with(level("train-s"), 0.5, 3, 0.5), 0.5);
+    let (rules, obs) = duel_positions(p, 1..5, 3_600);
     let w = shipped(&rules);
-    let mut scaled = w;
-    let last = Weights::fields().iter().position(|f| f.0 == "reward_decay").unwrap();
-    for i in 0..last {
-        scaled.set(i, w.get(i) * 10.0);
-    }
-    let mut events = 0;
-    for (k, o) in obs.iter().enumerate() {
-        let a = ask(&rules, w, p, k as u64, o).s;
-        let b = ask(&rules, scaled, p, k as u64, o).s;
-        assert_eq!((a.hold, a.placement, a.time, &a.key_times), (b.hold, b.placement, b.time, &b.key_times), "{k}");
-        match (a.info.missed, b.info.missed) {
-            (Some(Missed::Placement { loss: x }), Some(Missed::Placement { loss: y })) => {
-                assert!((x - y).abs() < 1e-4, "{k}: {x} {y}")
-            }
-            (x, y) => assert_eq!(x, y, "{k}"),
+    let scaled = |k: f32| {
+        let mut s = w;
+        let last = Weights::fields().iter().position(|f| f.0 == "reward_decay").unwrap();
+        for i in 0..last {
+            s.set(i, w.get(i) * k);
         }
+        s
+    };
+    let (mut events, mut flips) = (0, 0);
+    for (k, o) in obs.iter().enumerate() {
+        let ask_with = |w: Weights| Bot::new(Arc::clone(&rules), w, p, k as u64).suggest(o, &mut || false).unwrap();
+        let (a, b, c) = (ask_with(w), ask_with(scaled(8.0)), ask_with(scaled(10.0)));
+        assert_eq!((a.hold, a.placement, a.time, &a.key_times), (b.hold, b.placement, b.time, &b.key_times), "{k}");
+        assert_eq!(a.info.missed, b.info.missed, "{k}");
         events += a.info.missed.is_some() as u32;
+        if (a.hold, a.placement) != (c.hold, c.placement) {
+            flips += 1;
+        } else {
+            assert!(a.time.unwrap().abs_diff(c.time.unwrap()) <= 1, "{k}: {:?} {:?}", a.time, c.time);
+        }
     }
+    println!("{events} deliberate moves, {flips} flips of {} placements at 10 x the weights", obs.len());
     assert!(events >= 10, "{events}");
+    assert!(flips as f64 <= 0.005 * obs.len() as f64, "{flips} of {}", obs.len());
 }
 
 /// A2: a custom profile with the human layer and a misdrop chance slips at the plain flat rate (no difficulty or

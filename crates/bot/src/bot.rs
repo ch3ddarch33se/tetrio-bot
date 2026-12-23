@@ -17,7 +17,7 @@ use crate::fmath;
 use crate::kill;
 use crate::obs::Observation;
 use crate::profile::{Human, Profile};
-use crate::search::{drop_spins, Output, Params, RootMove, Search};
+use crate::search::{drop_spins, Output, Params, RootMove, Search, DEAD};
 use crate::sim::{stack_top, Outcome, Pending, Sim, State};
 use crate::weights::Weights;
 
@@ -62,6 +62,9 @@ pub enum Missed {
     Finish,
     /// A deliberately weaker placement: (best − it) / (best − median root), over the search scores.
     Placement { loss: f32 },
+    /// A line cleared early (`Human::skim`): the search's best move cleared nothing and was no chance, and the bot
+    /// cleared a single that sends nothing instead.
+    Skim,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -200,7 +203,8 @@ pub struct Decision {
     pub hold: bool,
     /// One of the placement's cells lies right over an empty cell (a new hole or overhang).
     pub covers: bool,
-    /// Search scores of the chosen root move, of the best other root move (None: no other) and the median root move.
+    /// Search scores of the chosen root move, of the best other root move (None: no other) and the median root move
+    /// that survives.
     pub chosen: f32,
     pub alternative: Option<f32>,
     pub median: f32,
@@ -374,6 +378,11 @@ pub fn finish_missed(seed: u64, pieces: u32, miss: f32) -> bool {
 /// there (a chance often stays: a T-spin slot waits for the next T, the hold keeps the piece).
 pub fn chance_missed(seed: u64, pieces: u32, miss: f32) -> bool {
     keyed(seed, 0x1405_7b7e_f767_814f, (pieces / CHANCE_RUN) as u64).float() < miss as f64
+}
+
+/// A line may be skimmed at this move (`Human::skim`): one draw per move, from (`seed`, the observation's `hash`).
+fn skims(seed: u64, hash: u64, skim: f32) -> bool {
+    keyed(seed ^ hash, 0x3c6e_f372_fe94_f82b, 0).float() < skim as f64
 }
 
 /// Smooth noise in [−1, 1] over game time: values uniform in [−1, 1] at knots every `DRIFT_FRAMES` frames, drawn from
@@ -599,14 +608,15 @@ impl Bot {
             }
             best
         };
-        let mut finite: Vec<f32> = out
+        // the median root that survives: the fixed score of a death (`DEAD`) says nothing about how close the others are
+        let mut alive: Vec<f32> = out
             .roots
             .iter()
             .map(|r| r.score)
-            .filter(|s| s.is_finite())
+            .filter(|&s| s > DEAD / 2.0)
             .collect();
-        finite.sort_by(f32::total_cmp);
-        let median = finite.get(finite.len() / 2).copied();
+        alive.sort_by(f32::total_cmp);
+        let median = alive.get(alive.len() / 2).copied();
 
         let mut chance = false;
         let mut missed = let_live.then_some(Missed::Finish);
@@ -627,6 +637,20 @@ impl Bot {
             let roots = Roots {
                 out,
                 after: &after,
+            };
+            // a deliberate move covers no new cell and leaves the stack out of danger: placements that cover cells pile up
+            // into a board the bot no longer clears (calm solo games topped out by the dozen; NOTES.md §3.6)
+            let covered = |st: &State| {
+                let f = self.eval.features(st);
+                f.holes + f.overhangs
+            };
+            let before = covered(&params.root);
+            let safe = |st: &State| {
+                let stack = State {
+                    garbage: Pending::default(),
+                    ..st.clone()
+                };
+                self.eval.danger(&self.weights, &stack, 0) < 0.5 && covered(st) <= before
             };
             match deliberate.filter(|_| !let_live) {
                 Some(h) if chance => {
@@ -651,27 +675,21 @@ impl Bot {
                         }
                     }
                 }
-                Some(h) if mistake_due(self.seed, obs.pieces, h.mistake_every) => {
-                    // and it covers no new cell: weaker placements that cover cells or misplace the I pile up into
-                    // a board the bot no longer clears (calm solo games topped out by the dozen; NOTES.md §3.6)
-                    let covered = |st: &State| {
-                        let f = self.eval.features(st);
-                        f.holes + f.overhangs
-                    };
-                    let before = covered(&params.root);
-                    let safe = |st: &State| {
-                        let stack = State {
-                            garbage: Pending::default(),
-                            ..st.clone()
-                        };
-                        self.eval.danger(&self.weights, &stack, 0) < 0.5 && covered(st) <= before
-                    };
-                    if let Some((j, loss)) = median.and_then(|m| roots.weaker(m, h.mistake_size, safe)) {
+                Some(h) => {
+                    let weaker = median
+                        .filter(|_| mistake_due(self.seed, obs.pieces, h.mistake_every))
+                        .and_then(|m| roots.weaker(m, h.mistake_size, safe));
+                    if let Some((j, loss)) = weaker {
                         choice = j;
                         missed = Some(Missed::Placement { loss });
+                    } else if after[best].1.lines == 0 && skims(self.seed, hash, h.skim) {
+                        if let Some(j) = roots.single(safe) {
+                            choice = j;
+                            missed = Some(Missed::Skim);
+                        }
                     }
                 }
-                _ => {}
+                None => {}
             }
         }
         // a deliberate miss or weaker placement: the hardest decision, and the piece hovers before the drop
@@ -713,7 +731,10 @@ impl Bot {
                     hold: chosen.hold,
                     covers: covers(rules, &obs.board, placement.state),
                     chosen: chosen.score,
-                    alternative: others().reduce(f32::max),
+                    // a skim is a habit: nothing is weighed against it
+                    alternative: others()
+                        .reduce(f32::max)
+                        .filter(|_| missed != Some(Missed::Skim)),
                     median: median.unwrap_or(chosen.score),
                 })
             };
@@ -868,7 +889,7 @@ fn pv_scores(params: &Params, out: &Output, i: usize) -> bool {
 }
 
 /// The root moves of a search with the state and outcome of each one's own lock (the search's transition,
-/// `Sim::advance_search`): the deliberately weaker placement (NOTES.md §3.6).
+/// `Sim::advance_search`): the deliberately weaker placement and the line to skim (NOTES.md §3.6).
 struct Roots<'a> {
     out: &'a Output,
     after: &'a [(State, Outcome)],
@@ -903,6 +924,20 @@ impl Roots<'_> {
         near.into_iter()
             .find(|&(_, i, _)| safe(&self.after[i].0))
             .map(|(_, i, loss)| (i, loss))
+    }
+
+    /// A line to skim: the best-scoring root (the first of equals) whose own lock clears exactly one line without a
+    /// spin, is no chance and sends no attack, and whose resulting state is `safe`.
+    fn single(&self, safe: impl Fn(&State) -> bool) -> Option<usize> {
+        let roots = &self.out.roots;
+        let mut plain: Vec<usize> = (0..roots.len())
+            .filter(|&i| {
+                let o = &self.after[i].1;
+                roots[i].score.is_finite() && o.lines == 1 && !is_chance(o) && o.raw.total() == 0
+            })
+            .collect();
+        plain.sort_by(|&a, &b| roots[b].score.total_cmp(&roots[a].score).then(a.cmp(&b)));
+        plain.into_iter().find(|&i| safe(&self.after[i].0))
     }
 }
 

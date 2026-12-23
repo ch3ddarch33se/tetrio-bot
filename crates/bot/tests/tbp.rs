@@ -2291,7 +2291,8 @@ fn double_hole_reversed_plays_the_hand_set_seed() {
 
 /// A7: `move_info.missed` says what a training level let go on purpose, absent otherwise, and `key_times` (whole
 /// milliseconds) has one entry per entry of `move_info.inputs`, the last one at `time`. A quad given up (`miss` 1),
-/// a weaker placement (`mistake_every` 1, `mistake_size` 1: the median root move), a finishing blow let go (`miss`
+/// a weaker placement (`mistake_every` 1, `mistake_size` 1: the median root move), a skimmed line (`skim` 1), a
+/// finishing blow let go (`miss`
 /// 1 against an opponent our triple kills).
 #[test]
 fn tbp_reports_what_was_let_go_and_the_key_times() {
@@ -2334,10 +2335,10 @@ fn tbp_reports_what_was_let_go_and_the_key_times() {
     };
     // a quad ready in the right well, a garbage row below it (no all clear)
     let quad = board(&["XXXXXXXX.X", "XXXXXXXXX.", "XXXXXXXXX.", "XXXXXXXXX.", "XXXXXXXXX."]);
-    let start = |b: &Vec<Value>| {
-        json!({"type": "start", "hold": null, "queue": ["I", "O", "S", "Z", "L", "J"], "combo": 0,
-            "back_to_back": false, "board": b})
+    let start_with = |queue: [&str; 6], b: &Vec<Value>| {
+        json!({"type": "start", "hold": null, "queue": queue, "combo": 0, "back_to_back": false, "board": b})
     };
+    let start = |b: &Vec<Value>| start_with(["I", "O", "S", "Z", "L", "J"], b);
     let taken = ask(with(0.0, 0), start(&quad));
     assert!(taken["move_info"].get("missed").is_none(), "{taken}");
     let given = ask(with(1.0, 0), start(&quad));
@@ -2347,12 +2348,25 @@ fn tbp_reports_what_was_let_go_and_the_key_times() {
         "{given}"
     );
     assert_eq!(given["moves"][0]["location"]["type"], "I", "{given}");
-    // a weaker placement on an empty board: about the median root move's loss
-    let weaker = ask(with(0.0, 1), start(&board(&[])));
+    // a weaker placement on an empty board (never of the I): about the median root move's loss
+    let weaker = ask(with(0.0, 1), start_with(["O", "L", "S", "Z", "I", "J"], &board(&[])));
     let m = &weaker["move_info"]["missed"];
     assert_eq!(m["what"], "placement", "{weaker}");
     let loss = m["loss"].as_f64().unwrap();
-    assert!((0.85..=1.15).contains(&loss) && (loss * 100.0).fract() == 0.0, "{weaker}");
+    assert!((0.85..=1.15).contains(&loss), "{weaker}");
+    assert!(((loss * 100.0).round() - loss * 100.0).abs() < 1e-9, "two decimals: {weaker}");
+    // a line skimmed: one two-wide gap in the bottom row, a stack to build on beside it
+    let ledge = board(&["XXXX..XXXX", "XXXX...XXX", "XX.......X"]);
+    let skimming = |skim: f32| {
+        let mut p = with(0.0, 0);
+        p.human.as_mut().unwrap().skim = skim;
+        ask(p, start_with(["O", "I", "S", "Z", "L", "J"], &ledge))
+    };
+    let built = skimming(0.0);
+    assert!(built["move_info"].get("missed").is_none(), "{built}");
+    let skimmed = skimming(1.0);
+    assert_eq!(skimmed["move_info"]["missed"], json!({"what": "skim"}), "{skimmed}");
+    assert_ne!(skimmed["moves"], built["moves"]);
     // a finishing blow: our I in a three-row well sends 2 lines, enough against an opponent at 19 rows whose meter
     // holds 2 (tests/opponents.rs `takes_a_lethal_spike`)
     let well = |rows: usize| board(&vec!["XXXXXXXXX."; rows]);

@@ -127,11 +127,15 @@ pub struct Play {
     /// T pieces placed, and those that cleared lines with a spin.
     pub t_pieces: u32,
     pub t_spins: u32,
+    /// Locks that cleared lines, and those that cleared one.
+    pub clears: u32,
+    pub singles: u32,
     /// Moves whose best root was a scoring chance (`SearchInfo::chance`, human levels); chances given up, weaker
-    /// placements and moves that let a finishing blow go (`SearchInfo::missed`).
+    /// placements, skimmed lines and moves that let a finishing blow go (`SearchInfo::missed`).
     pub chances: u32,
     pub given_up: u32,
     pub weaker: u32,
+    pub skims: u32,
     pub finishes: u32,
 }
 
@@ -146,10 +150,13 @@ impl Play {
             self.t_pieces += 1;
             self.t_spins += (source(r) == 0) as u32;
         }
+        self.clears += (r.lines > 0) as u32;
+        self.singles += (r.lines == 1) as u32;
         self.chances += s.info.chance as u32;
         match s.info.missed {
             Some(Missed::Chance { .. }) => self.given_up += 1,
             Some(Missed::Placement { .. }) => self.weaker += 1,
+            Some(Missed::Skim) => self.skims += 1,
             Some(Missed::Finish) => self.finishes += 1,
             None => {}
         }
@@ -165,9 +172,12 @@ impl Play {
         self.frames += o.frames;
         self.t_pieces += o.t_pieces;
         self.t_spins += o.t_spins;
+        self.clears += o.clears;
+        self.singles += o.singles;
         self.chances += o.chances;
         self.given_up += o.given_up;
         self.weaker += o.weaker;
+        self.skims += o.skims;
         self.finishes += o.finishes;
     }
 }
