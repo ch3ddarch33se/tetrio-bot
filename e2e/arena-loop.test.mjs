@@ -90,9 +90,10 @@ function noteLocks(locks, before, after, frame) {
 
 /** The realtime game: game.js ticking once per animation frame, the workers answering in between. `endFirst`: a
  *  match is started and ended before any worker message is delivered, and the match is then made again.
- *  `onFrame(game)` runs before each animation frame. */
-async function realtime(rules, seed, seats, pace, maxFrames, endFirst, onFrame = () => {}) {
+ *  `onFrame(game)` runs before each animation frame, `onEngine` gets the engine first. */
+async function realtime(rules, seed, seats, pace, maxFrames, endFirst, onFrame = () => {}, onEngine = () => {}) {
   const engine = await load(wasmUrl());
+  onEngine(engine);
   const errors = [];
   const input = { mode: 'off', reset() {}, drain: () => null, releaseAll() {}, hoist() {} };
   const hooks = { frame() {}, state() {}, error: (m) => errors.push(m), notice() {} };
@@ -141,6 +142,58 @@ async function turbo(rules, seed, seats, maxFrames) {
   }
   return { locks, frame: snap.frame, finished: snap.finished, seats: seatStats(snap) };
 }
+
+/**
+ * What the player sees of a training bot (NOTES.md §5): in every frame its piece is where the keys pressed so far have
+ * moved it, the last key falling into the frame the move locks in; and the snapshot's `missed` is the last suggestion
+ * with one, counted. `game` is a realtime game's; the expected values come from the calls game.js makes.
+ */
+function watchSeat(engine, seat) {
+  const seen = { plans: 0, moved: 0, missed: 0 };
+  let plan = null;
+  let missed = null;
+  const call = engine.call.bind(engine);
+  engine.call = (req, ...rest) => {
+    const r = call(req, ...rest);
+    if (req.op === 'show_keys' && req.seat === seat) {
+      assert.ok(r.ok, r.error);
+      plan = { at: req.at, cells: r.cells };
+      seen.plans++;
+    }
+    if (req.op !== 'match_tick') return r;
+    const s = r.snapshot.seats[seat];
+    const f = r.snapshot.frame - 1; // the frame this tick played
+    const move = req.moves?.find((m) => m.seat === seat);
+    if (move && !r.rejected.some((x) => x.seat === seat)) {
+      assert.equal(f, plan.at.at(-1), 'the move locks with its last key');
+      plan = null;
+      if (move.info.missed) missed = { what: move.info.missed, frame: f, count: ++seen.missed };
+    } else if (plan && s.piece) {
+      const i = plan.at.findLastIndex((a) => a <= f);
+      if (i >= 0) {
+        assert.deepEqual(s.piece.cells, plan.cells[i], `frame ${f}: key ${i}`);
+        seen.moved++;
+      }
+    }
+    assert.deepEqual(s.missed, missed);
+    return r;
+  };
+  return seen;
+}
+
+test('the keys of a training bot are seen at their times, and what it let go is counted', async () => {
+  const engine = await load(wasmUrl());
+  const rules = engine.call({ op: 'preset', name: '40l' }).rules;
+  // (40 Lines: no garbage, so no plan goes stale)
+  const seats = [{ kind: 'bot', profile: 'train-d' }];
+  assert.ok(engine.call({ op: 'match_new', rules, seed: 4, seats }).ok);
+  const pace = [paceOf(engine.call({ op: 'tbp_rules', seat: 0 }).msg.profile.pps)];
+  let seen;
+  const rt = await realtime(rules, 4, seats, pace, 3600, false, undefined, (e) => (seen = watchSeat(e, 0)));
+  assert.ok(seen.plans >= rt.locks.length && rt.locks.length > 20, JSON.stringify(seen));
+  assert.ok(seen.moved > 2 * rt.locks.length, JSON.stringify(seen));
+  assert.ok(seen.missed > 0, JSON.stringify(seen));
+});
 
 /** main.js's realtime pace of a PPS (tb_bot::frames_per_piece). */
 const paceOf = (pps) => Math.max(1, Math.ceil((60 / pps) * (1 - 1e-6)));
@@ -198,7 +251,7 @@ test('training seats of a match begun at PPS max keep the new pace once the slid
   // main.js at "max": seat pps 60, pace 0
   const seats = [0, 1].map(() => ({ kind: 'bot', profile: 'train-b', pps: 60 }));
   const pace = paceOf(1.08);
-  const switchAt = 300;
+  const switchAt = 60; // (early: at one piece a frame they do not last long)
   const moveSlider = (g) => g.frame === switchAt && g.setPace([pace, pace]);
   const rt = await realtime(rules, 3, seats, [0, 0], 1500, false, moveSlider);
   for (const seat of [0, 1]) {

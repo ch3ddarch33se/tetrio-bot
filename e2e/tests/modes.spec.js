@@ -244,7 +244,7 @@ test('Human vs bot: a human who never presses a key loses to the bot', async ({ 
   expect(you.stats.received).toBeGreaterThan(0);
   expect(bot.kind).toBe('bot');
   expect(bot.alive).toBe(true);
-  await expect(page.locator('#result')).toHaveText('Bot wins');
+  await expect(page.locator('#result')).toHaveText('The bot wins by KO');
   await expect(page.locator('.view.big .ov .t')).toHaveText('KO');
   await expect(page.locator('.view.small .ov .t')).toHaveText('WINNER');
 });

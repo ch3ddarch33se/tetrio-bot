@@ -13,6 +13,11 @@
 // Bot settings changed while a game is under way (level, weights, seats, first-to, PPS in turbo) apply from the next
 // game, with a notice; PPS applies at once to realtime bots. Handling edited in the Controls panel applies from the
 // next game too (the engine, as TETR.IO, fixes it at the start).
+//
+// Human vs bot (js/versus.js holds its words): the Game picker names one of four rulesets and nothing else, so the
+// Rules select, the editor and the picker cannot disagree; the line under the settings shows the goal, the round's
+// result and the series score. In Quick Play the climb goes on after you are out: Start ("Next round") or R then ends
+// the round for whoever is higher.
 
 import { load } from './wasm.js';
 import { Game } from './game.js';
@@ -20,16 +25,24 @@ import { Input } from './input.js';
 import { Renderer } from './render.js';
 import { ControlsPanel, loadControls, words } from './controls.js';
 import { RuleEditor } from './editor.js';
+import { GAMES, climbText, climbingOn, goalText, rankOf, roundResult } from './versus.js';
 
 const $ = (id) => document.getElementById(id);
 
 const DEFAULT_PRESET = '40l';
+/** The level and ruleset Human vs bot starts with. */
+const HUMAN_LEVEL = 'train-b';
+const HUMAN_PRESET = GAMES[0].preset;
 /** match_run's search budget when a bot's level is time-bound and no `nodes` was given (turbo must be exact). */
 const TURBO_NODES = 20000;
 /** How long a notice stays in the status line. */
 const NOTICE_MS = 4000;
 /** Pause between the games of a best-of-N series. */
 const NEXT_GAME_MS = 1500;
+/** The same against you: time to read the result (a countdown follows). */
+const NEXT_ROUND_MS = 3000;
+/** The lengths of a Human vs bot series. */
+const ROUNDS = [1, 3, 5, 7];
 /** The PPS slider: 0 = the level's own, 1..60 = 0.5..30, 61 = max. */
 const PPS_STEPS = 61;
 const ppsOf = (step) => (step === 0 ? null : step === PPS_STEPS ? 'max' : step / 2);
@@ -59,7 +72,7 @@ const MODES = {
   },
   human: {
     label: 'Human vs bot',
-    fields: ['profile', 'weights', 'pps'],
+    fields: ['game', 'profile', 'weights', 'pps', 'rounds', 'rotate'],
     seats: (o, bot) => [human('You'), bot(0, 'Bot')],
   },
 };
@@ -68,7 +81,7 @@ let game = null;
 
 // ---- errors: every uncaught error, unhandled rejection and engine failure is kept and shown -------------------------
 
-/** Best-of-N bookkeeping (Duel): wins per seat; `over` once the series is decided (always for a single game). */
+/** Best-of-N bookkeeping (Duel, Human vs bot): wins per seat; `over` once the series is decided (always for a single game). */
 const series = { firstTo: 1, wins: [0, 0], game: 1, over: true };
 
 const arena = {
@@ -77,7 +90,7 @@ const arena = {
   get running() {
     return game?.state === 'running';
   },
-  /** The match (Duel: the whole best-of-N series) is over. */
+  /** The match (Duel, Human vs bot: the whole best-of-N series) is over. */
   get finished() {
     return game?.state === 'finished' && series.over;
   },
@@ -97,7 +110,11 @@ const arena = {
   get rejected() {
     return game?.rejected ?? 0;
   },
-  /** Duel series score (wins per seat). */
+  /** Bot moves whose keys could not be shown in the current match. */
+  get unshown() {
+    return game?.unshown ?? 0;
+  },
+  /** Series score (wins per seat; Duel, Human vs bot). */
   get series() {
     return { firstTo: series.firstTo, wins: [...series.wins], game: series.game };
   },
@@ -209,6 +226,8 @@ async function main() {
   // ---- settings ---------------------------------------------------------------------------------------------------
   let mode = 'solo';
   let rules = presets[DEFAULT_PRESET] ?? presets[info.presets[0]];
+  /** A ruleset was chosen (URL, Game, Rules, editor); until then each mode starts with its own. */
+  let chosen = false;
   const presetSelect = $('preset');
   const editedOption = new Option('', '__edited');
   presetSelect.append(...info.presets.map((n) => new Option(n, n)));
@@ -220,7 +239,9 @@ async function main() {
     profiles: [null, null], // null = the mode's default level
     weights: ['', ''], // '' = the set the rules play (WeightSets::for_rules in crates/bot/src/weights.rs)
     pps: null, // null = each level's own, a number, or 'max'
-    firstTo: 1,
+    firstTo: { duel: 1, human: 1 },
+    rotate: false, // Human vs bot: the next game after every round
+    mistakes: true, // Human vs bot: notes of what the bot let go on purpose
     strategy: 'even',
     target: null, // manual targeting: the seat picked by clicking its board
     turbo: false,
@@ -243,6 +264,7 @@ async function main() {
   if (presetName) {
     rules = presets[presetName];
     presetSelect.value = presetName;
+    chosen = true;
   }
   const seedParam = want('seed', uint(0, 0xffffffff), null);
   if (seedParam !== null) $('seed').value = String(seedParam);
@@ -260,7 +282,9 @@ async function main() {
   /** Does the current mode put a human in the match? */
   const hasHuman = () => mode === 'human' || opt.human[mode] === true;
   /** Bot settings `k`'s level (the mode's default unless one was chosen). */
-  const levelOf = (k) => opt.profiles[k] ?? (mode === 'duel' ? duelLevel : defaultLevel);
+  const levelOf = (k) =>
+    opt.profiles[k] ??
+    (mode === 'duel' ? duelLevel : mode === 'human' && levels.includes(HUMAN_LEVEL) ? HUMAN_LEVEL : defaultLevel);
   /** A game is under way (settings that need a new match wait for the next one). */
   const live = () => ['running', 'countdown', 'paused'].includes(game.state);
 
@@ -311,7 +335,12 @@ async function main() {
     s.addEventListener('change', () => onChange(s.value));
     return s;
   };
-  const levelOptions = levels.map((l) => [l, l]);
+  /** The level menu: a training level by the rank it plays like and its PPS; against you those come first. */
+  const levelOptions = () => {
+    const label = (l) => (rankOf(l) ? `Rank ${rankOf(l)} · ${bots.profiles[l].pps} PPS` : l);
+    const first = mode === 'human' ? levels.filter(rankOf) : [];
+    return [...first, ...levels.filter((l) => !first.includes(l))].map((l) => [l, label(l)]);
+  };
   const weightOptions = [['', 'auto'], ...bots.weight_sets.map((w) => [w, w])];
   const strategyOptions = () =>
     info.enums.strategies.filter((s) => s !== 'manual' || rules.manual_targeting).map((s) => [s, s]);
@@ -341,6 +370,35 @@ async function main() {
         rebuild();
       });
       return field('Play', c, 'you play seat 1');
+    },
+    game: () => {
+      const other = ['', 'Other rules'];
+      const s = select([...GAMES.map((g) => [g.preset, g.label]), other], gameNow(), (v) => {
+        useRules(presets[v || OTHER_PRESET]);
+        rebuild();
+        if (v === '') presetSelect.focus(); // the Rules menu decides
+      });
+      s.id = 'game';
+      return field('Game', s);
+    },
+    rounds: () => {
+      const s = select(ROUNDS.map((n) => [String(n), String(n)]), String(opt.firstTo.human), (v) => {
+        opt.firstTo.human = Number(v);
+        changed();
+      });
+      s.id = 'rounds';
+      return field('First to', s, 'rounds to win');
+    },
+    rotate: () => {
+      const c = document.createElement('input');
+      c.type = 'checkbox';
+      c.id = 'rotate';
+      c.checked = opt.rotate;
+      c.addEventListener('change', () => {
+        opt.rotate = c.checked;
+        rotateDue = c.checked && game.state === 'finished';
+      });
+      return field(c, 'Change game every round', GAMES.map((g) => g.label).join(', '));
     },
     bots: () => {
       const n = document.createElement('input');
@@ -403,21 +461,21 @@ async function main() {
       n.id = 'first-to';
       n.min = '1';
       n.max = '99';
-      n.value = String(opt.firstTo);
+      n.value = String(opt.firstTo.duel);
       n.style.width = '3.5em';
       n.addEventListener('change', () => {
         const v = Number(n.value);
         const ok = Number.isInteger(v) && v >= 1 && v <= 99;
         n.classList.toggle('invalid', !ok);
         if (!ok) return;
-        opt.firstTo = v;
+        opt.firstTo.duel = v;
         changed();
       });
       return field('First to', n);
     },
   };
   function levelField(k, label) {
-    const s = select(levelOptions, levelOf(k), (v) => {
+    const s = select(levelOptions(), levelOf(k), (v) => {
       opt.profiles[k] = v;
       showFields(); // the PPS label names the level's
       changed();
@@ -446,6 +504,41 @@ async function main() {
     game.turbo = opt.turbo && (!hasHuman() || urlTurbo);
     $('turbo-field').hidden = hasHuman();
   };
+
+  // ---- the rules ----------------------------------------------------------------------------------------------------
+  /** What "Other rules" of the Game picker starts with: the first preset that is none of its games. */
+  const OTHER_PRESET = info.presets.find((n) => !GAMES.some((g) => g.preset === n));
+  /** The Game picker's value: the game whose preset the rules are, '' for any other ruleset. */
+  const gameNow = () => GAMES.find((g) => presets[g.preset] === rules)?.preset ?? '';
+  /** The next game of the rotation is due at the next match (Human vs bot, "Change game every round"). */
+  let rotateDue = false;
+
+  /** Plays `next` from now on: a preset, or edited rules. The Rules select follows (as the Game picker does). */
+  function useRules(next) {
+    const text = JSON.stringify(next);
+    const preset = info.presets.find((n) => JSON.stringify(presets[n]) === text);
+    rules = preset ? presets[preset] : next;
+    chosen = true;
+    rotateDue = false;
+    if (preset) {
+      editedOption.remove();
+    } else {
+      editedOption.textContent = `${next.name || 'custom'} (edited)`;
+      presetSelect.append(editedOption);
+    }
+    presetSelect.value = preset ?? editedOption.value;
+  }
+
+  const showNotes = () => {
+    $('mistakes-field').hidden = mode !== 'human';
+    $('mistakes').checked = opt.mistakes;
+    renderer.notes = mode === 'human' && opt.mistakes;
+    renderer.draw();
+  };
+  $('mistakes').addEventListener('change', () => {
+    opt.mistakes = $('mistakes').checked;
+    showNotes();
+  });
 
   /** Rebuilds the mode's settings controls. */
   function showFields() {
@@ -483,6 +576,17 @@ async function main() {
   }
   function selectMode(id) {
     mode = id;
+    document.body.dataset.mode = id;
+    if (!chosen) {
+      useRules(presets[id === 'human' ? HUMAN_PRESET : DEFAULT_PRESET] ?? presets[info.presets[0]]);
+      chosen = false;
+    }
+    // against you the result and the series score stand beside the goal
+    const versus = id === 'human';
+    $('versus').hidden = !versus;
+    if (versus) $('versus').append($('result'), $('series'));
+    else $('status').before($('result'), $('series'));
+    showNotes();
     for (const b of tabs.children) b.setAttribute('aria-selected', String(b.dataset.mode === id));
     rebuild();
   }
@@ -509,12 +613,50 @@ async function main() {
     updateStatus();
   }
   const name = (i) => game.snapshot.seats[i]?.name ?? `Seat ${i + 1}`;
+  const write = (e, text, cls = e.className) => {
+    if (e.textContent !== text) e.textContent = text;
+    if (e.className !== cls) e.className = cls;
+  };
+  /** Human vs bot: how the last round ended (`roundResult`), until the next one is under way. */
+  let round = null;
+  /** You are out of a Quick Play round and the bot still climbs: you can end it (`nextRound`). */
+  const canEndRound = () =>
+    mode === 'human' && ['running', 'paused'].includes(game.state) && climbingOn(game.snapshot, rules, game.human) === 'you';
+
+  /** Human vs bot: the goal (or the height still to beat), the last round, the series score, the Start button. */
+  function updateVersus() {
+    const { state, snapshot: snap, human: you } = game;
+    if (!snap || you < 0) return;
+    const climbing = state !== 'finished' && climbingOn(snap, rules, you);
+    write($('goal'), climbing ? climbText(snap, you) : goalText(rules));
+    if (state === 'running') round = null;
+    const over = state === 'finished';
+    const cls = !over ? 'last' : round?.winner === you ? 'win' : round?.winner === null ? '' : 'lost';
+    write($('result'), round ? `${over ? '' : 'Last round: '}${round.text}` : '', `result ${cls}`);
+    const [won, lost] = [series.wins[you], series.wins[1 - you]];
+    const decided = series.firstTo > 1 && series.over;
+    $('series').hidden = series.firstTo <= 1;
+    write(
+      $('series'),
+      decided
+        ? `${won > lost ? 'You win' : 'The bot wins'} the series ${Math.max(won, lost)}–${Math.min(won, lost)}`
+        : `You ${won} – ${lost} Bot · first to ${series.firstTo}`,
+      `series${decided ? (won > lost ? ' win' : ' lost') : ''}`,
+    );
+    const next = canEndRound() || (over && !series.over);
+    write($('start'), next ? 'Next round' : 'Start');
+    $('start').disabled = live() && !next;
+  }
+
   /** The result line: the series score, the winner, or the human's targeting. */
   function updateResult() {
+    if (mode === 'human') return updateVersus();
     const r = $('result');
     const snap = game.snapshot;
     let text = '';
     let cls = '';
+    $('series').hidden = true;
+    write($('start'), 'Start');
     if (series.firstTo > 1 && snap) {
       text = `${name(0)} ${series.wins[0]} – ${series.wins[1]} ${name(1)} · first to ${series.firstTo}`;
       if (game.state === 'finished' && series.over) {
@@ -535,8 +677,7 @@ async function main() {
       if (st.manual !== undefined) text = `Targeting ${name(st.manual)}${pending ? ' …' : ''}`;
       else if (choosing) text = 'Click a board to target it';
     }
-    if (r.textContent !== text) r.textContent = text;
-    if (r.className !== `result ${cls}`) r.className = `result ${cls}`;
+    write(r, text, `result ${cls}`);
   }
   const OVERLAYS = {
     ready: () => ({ t: 'READY', s: 'Start or R' }),
@@ -570,16 +711,37 @@ async function main() {
 
   /** A finished game of a series: count the win; the next game starts by itself until someone has `firstTo`. */
   function endOfGame() {
+    if (mode === 'human') {
+      round = roundResult(game.snapshot, rules, game.human);
+      rotateDue = opt.rotate;
+    }
     if (series.firstTo <= 1) return;
-    const w = game.snapshot.winner;
+    const w = round ? round.winner : game.snapshot.winner;
     if (w !== null) series.wins[w]++;
     series.over = Math.max(...series.wins) >= series.firstTo;
-    if (series.over) return;
-    const seed = (game.seed + 1) >>> 0;
-    nextGame = setTimeout(() => {
-      series.game++;
-      if (newGame(seed, true)) play(false);
-    }, NEXT_GAME_MS);
+    if (!series.over) nextGame = setTimeout(nextInSeries, mode === 'human' ? NEXT_ROUND_MS : NEXT_GAME_MS);
+  }
+
+  /** The next game of a running series; it waits for Start while a panel is open. */
+  function nextInSeries() {
+    series.game++;
+    if (newGame((game.seed + 1) >>> 0, true) && !document.querySelector('dialog[open]')) play(true);
+  }
+
+  /** Start and R in Human vs bot: on to the next round of the series, or a new series; in the middle of a series' round,
+   *  that round again (Reset starts a new series). A Quick Play round in which only the bot still climbs ends first,
+   *  for whoever is higher now. */
+  function nextRound() {
+    if (canEndRound()) game.finish();
+    if (!series.over) {
+      if (game.state === 'finished') nextInSeries();
+      else if (newGame(game.seed, true)) play(true);
+      return;
+    }
+    const last = round;
+    if (!newGame()) return;
+    round = last;
+    play(true);
   }
 
   /** The seed field: blank = a random u32; null (and the field marked) when it is not a u32. */
@@ -600,8 +762,14 @@ async function main() {
   function newGame(s = seed(), keepSeries = false) {
     clearTimeout(nextGame);
     if (s === null) return false;
+    if (mode === 'human' && rotateDue) {
+      const i = GAMES.findIndex((g) => g.preset === gameNow());
+      useRules(presets[GAMES[(i + 1) % GAMES.length].preset]);
+      showFields();
+    }
     if (!keepSeries) {
-      series.firstTo = mode === 'duel' ? opt.firstTo : 1;
+      round = null;
+      series.firstTo = opt.firstTo[mode] ?? 1;
       series.wins = [0, 0];
       series.game = 1;
       series.over = series.firstTo <= 1;
@@ -641,11 +809,12 @@ async function main() {
   function play(countdown) {
     if (game.state !== 'ready' && !newGame()) return;
     document.activeElement?.blur?.();
-    game.start(countdown && game.human >= 0);
+    game.start(countdown && game.human >= 0 && !game.turbo);
   }
 
-  const restart = () => newGame() && play(true);
+  const restart = () => (mode === 'human' ? nextRound() : newGame() && play(true));
   $('start').addEventListener('click', () => {
+    if (mode === 'human' && game.state !== 'ready') return nextRound();
     // a seed typed since the ready game was made is the seed of the game that starts
     const typed = $('seed').value.trim() !== '' && game.state === 'ready';
     if (typed && seed() !== game.seed && !newGame()) return;
@@ -657,17 +826,13 @@ async function main() {
   $('seed').addEventListener('change', () => seed());
   presetSelect.addEventListener('change', () => {
     if (presetSelect.value === editedOption.value) return;
-    editedOption.remove();
-    rules = presets[presetSelect.value];
+    useRules(presets[presetSelect.value]);
     rebuild(); // the targeting choices follow the rules
   });
 
   // ---- rule editor and controls panel -----------------------------------------------------------------------------
   const editor = new RuleEditor($('editor'), engine, info, presets, (edited) => {
-    rules = edited;
-    editedOption.textContent = `${edited.name || 'custom'} (edited)`;
-    presetSelect.append(editedOption);
-    presetSelect.value = editedOption.value;
+    useRules(edited);
     rebuild();
     play(true);
   });

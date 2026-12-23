@@ -42,7 +42,7 @@ pub struct Move {
     /// Targeting strategy to set first; absent: derived from `info` as the bot derives it (`Suggestion::strategy`).
     #[serde(default)]
     pub strategy: Option<Strategy>,
-    /// The suggestion's `move_info` (only `kill`, `spike` and `target` are read).
+    /// The suggestion's `move_info` (only `kill`, `spike`, `target` and `missed` are read).
     #[serde(default)]
     pub info: Option<MoveInfo>,
 }

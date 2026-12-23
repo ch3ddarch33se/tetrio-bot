@@ -19,6 +19,10 @@
 // a move (the bot sees no legal placement) is an error. A bot worker (`BotPool`) serves one match; one that still loads
 // when its match ends is taken over by the next match's pool, or ends once loaded.
 //
+// A human level's piece is seen moving: its suggestion's keys are handed to the engine with their frames (`show_keys`,
+// `key_times`), which draws the seat's piece where they have moved it so far. Display only: the move is played whole at
+// its frame, as for every other level.
+//
 // Strategy changes (the human seat's targeting) are sent until the engine applies them: one refused for the
 // 30-frame cooldown after the previous change is sent again each frame; any other refusal drops it with a notice.
 //
@@ -122,6 +126,8 @@ export class Game {
   turbo = false;
   /** Bot moves the engine rejected in this match (each one asked for again). */
   rejected = 0;
+  /** Moves whose keys the engine could not show (played all the same). */
+  unshown = 0;
   #engine;
   #input;
   #hooks;
@@ -182,7 +188,7 @@ export class Game {
         : [],
     );
     this.#strategy = new Map();
-    this.rejected = 0;
+    this.rejected = this.unshown = 0;
     this.snapshot = res.snapshot;
     this.#input.reset();
     this.#setState('ready');
@@ -216,6 +222,11 @@ export class Game {
   togglePause() {
     if (this.state === 'paused') this.resume();
     else this.pause();
+  }
+
+  /** Ends the match where it stands (state finished; its snapshot may have no winner). */
+  finish() {
+    if (this.state === 'running' || this.state === 'paused') this.#end('finished');
   }
 
   /** A strategy change for `seat`, sent from the next frame on until the engine applies it (see the top). */
@@ -460,19 +471,22 @@ export class Game {
     if (!b || seq !== b.seq || !suggestion) return;
     const mv = suggestion.moves[0];
     if (!mv) return this.#fail(`bot seat ${id}: the bot found no legal placement for its piece`);
-    const { kill, spike, target, inputs } = suggestion.move_info;
+    const { kill, spike, target, inputs, missed } = suggestion.move_info;
     b.keys = inputs.length;
     b.wasted = suggestion.wasted;
     b.human = suggestion.time !== undefined;
     // the piece's own time, in frames of the pace the match began with (TBP `time` is whole ms: round(ms × 0.06))
     if (b.human && b.pace && b.pace0) {
-      b.due = Math.max(b.at, (b.last ?? 0) + Math.round((Math.round(suggestion.time * 0.06) * b.pace) / b.pace0));
+      const frame = (ms) => (b.last ?? 0) + Math.round((Math.round(ms * 0.06) * b.pace) / b.pace0);
+      b.due = Math.max(b.at, frame(suggestion.time));
+      const at = suggestion.key_times.map(frame);
+      if (!this.#engine.call({ op: 'show_keys', seat: id, inputs, at }).ok) this.unshown++;
     }
     b.move = {
       seat: id,
       hold: mv.hold,
       placement: { location: mv.location, spin: mv.spin },
-      info: { kill, spike, target },
+      info: { kill, spike, target, missed },
     };
   }
 
