@@ -101,11 +101,13 @@ fn profile_json_equals_the_builtin_levels() {
     assert_eq!(p, Profiles::builtin());
     let names: BTreeSet<&str> = p.0.keys().map(|k| k.as_str()).collect();
     assert_eq!(names, LEVELS.into_iter().collect());
-    // Levels are ordered, the six standard ones and the three training ones each: faster, deeper, less noisy.
-    for group in [&LEVELS[..6], &LEVELS[6..]] {
+    // Levels are ordered: the six standard ones faster, deeper, less noisy; the eight training ones (by rank,
+    // NOTES.md §3.6) faster and searching no less.
+    for (i, group) in [&LEVELS[..6], &LEVELS[6..]].into_iter().enumerate() {
         let levels: Vec<_> = group.iter().map(|l| p.get(l).unwrap()).collect();
         for w in levels.windows(2) {
-            assert!(w[1].pps > w[0].pps && w[1].max_depth > w[0].max_depth);
+            assert!(w[1].pps > w[0].pps && w[1].max_depth >= w[0].max_depth && w[1].nodes >= w[0].nodes);
+            assert!(i == 1 || w[1].max_depth > w[0].max_depth);
             assert!(w[1].eval_noise < w[0].eval_noise || w[1].eval_noise == 0.0);
             assert!(w[1].misdrop < w[0].misdrop || w[1].misdrop == 0.0);
         }

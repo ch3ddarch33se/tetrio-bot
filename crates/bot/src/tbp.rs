@@ -27,7 +27,7 @@
 //!
 //! - `rules` may carry `"ruleset"`: a `RuleConfig` JSON object (missing fields take the TETR.IO custom-room
 //!   defaults) or an engine preset name such as `"tetra-league-s2"`; absent = the session's default ruleset.
-//!   `"profile"`: a level name (`"beginner"` … `"max"`, `"train-easy"` … `"train-hard"`) or an object whose fields
+//!   `"profile"`: a level name (`"beginner"` … `"max"`, `"train-d"` … `"train-x"`) or an object whose fields
 //!   replace those of the session's default profile (`nodes` and `think_ms` are one choice: an object that gives
 //!   one of them and not the other sets the other to 0; a profile with both or neither positive is refused).
 //!   `"weights"`: an object whose fields replace those of the ruleset's weight set (`weights.json` key = the
@@ -135,6 +135,19 @@
 //!   frontend that paces the bot plays the move no earlier than `time` after its last lock (and observes no earlier
 //!   than `driver::human_floor` after it, `driver::Driver::due`) instead of charging `frames_after_lock`. Without
 //!   `"human"` there is no `"time"`.
+//! - With `"human"`, `suggestion` also carries `"key_times"` beside `"time"`: one entry per entry of
+//!   `move_info.inputs` (the hold first), the whole milliseconds after the last lock at which that key is pressed
+//!   (`Suggestion::key_times`; frames = round(ms × 0.06)): strictly increasing, at least 3 frames apart, the first
+//!   not before `driver::human_floor`, the last equal to `"time"`. The piece waits, then moves key by key, and after
+//!   a deliberate mistake it hovers before the drop. A frontend that animates the bot's piece or presses real keys
+//!   follows them; the lock still comes at `"time"`.
+//! - With `"human"`, `move_info` carries `"missed"` when the bot let something go on purpose at this move
+//!   (`SearchInfo::missed`, NOTES.md §3.6), absent otherwise: `{"what": "chance", "piece": "T", "lines": 2, "spin":
+//!   "full", "all_clear": false}` (its best move was an all clear, a quad or a spin that clears, and it played
+//!   another; piece and spin spelled as in moves, `lines` as the lock scores them), `{"what": "finish"}` (it
+//!   searched without the kill overrides although the kill check saw a finishing blow) or `{"what": "placement",
+//!   "loss": 0.31}` (a deliberately weaker placement: (best − it) / (best − median root move) over the search
+//!   scores, two decimals).
 //! - `error` carries `"reason"` and a human-readable `"detail"`. Reasons: `unsupported_rules` (the rules message
 //!   was rejected; send `rules` again), `invalid_message` (not JSON, no `type`, or a malformed or out-of-range
 //!   attribute), `unexpected_message` (out of order: `start` before `ready`, `suggest`/`play`/`new_piece`/`stop`
@@ -157,7 +170,7 @@ use tb_engine::versus::Strategy;
 use tb_engine::zenith::GRAVITY_BUMPS;
 use tb_engine::{Board, Piece, PieceState, RuleConfig, Spin};
 
-use crate::bot::{gen_opts, Bot, Suggestion};
+use crate::bot::{gen_opts, Bot, Missed, Suggestion, KEY_FRAMES};
 use crate::driver::frames_per_piece;
 use crate::obs::{Incoming, Observation, OpponentView, Phase, ZenithView};
 use crate::profile::{budget_patch, Profile, Profiles};
@@ -681,6 +694,17 @@ impl Session {
                     {
                         s.hold = false;
                         s.inputs = inputs;
+                        // one press time per key still, the drop at `time` (the path from the current piece is
+                        // the held-in piece's: the same type at the same spawn, so the hold's time is dropped)
+                        if let Some(at) = &mut s.key_times {
+                            let n = s.inputs.len();
+                            while at.len() > n {
+                                at.remove(0);
+                            }
+                            while at.len() < n {
+                                at.insert(0, at[0].saturating_sub(KEY_FRAMES));
+                            }
+                        }
                     }
                 }
                 suggestion(rules.kickset, &s)
@@ -1325,7 +1349,28 @@ fn suggestion(kickset: KickSet, s: &Suggestion) -> Value {
     if let Some(t) = s.time {
         msg["time"] = json!(time_ms(t));
     }
+    if let Some(at) = &s.key_times {
+        msg["key_times"] = json!(at.iter().map(|&f| time_ms(f)).collect::<Vec<_>>());
+    }
+    if let Some(m) = i.missed {
+        msg["move_info"]["missed"] = missed_json(m);
+    }
     msg
+}
+
+/// `move_info.missed`: what the bot let go on purpose (`SearchInfo::missed`), spin and piece spelled as in moves.
+fn missed_json(m: Missed) -> Value {
+    match m {
+        Missed::Chance {
+            piece,
+            lines,
+            spin,
+            all_clear,
+        } => json!({"what": "chance", "piece": piece, "lines": lines, "spin": spin, "all_clear": all_clear}),
+        Missed::Finish => json!({"what": "finish"}),
+        // two decimals: the relative loss is a rough measure
+        Missed::Placement { loss } => json!({"what": "placement", "loss": (loss as f64 * 100.0).round() / 100.0}),
+    }
 }
 
 /// A piece's time in frames as TBP's `"time"`: whole milliseconds (frames × 1000 / 60, rounded; a frontend recovers

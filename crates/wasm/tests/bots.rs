@@ -128,7 +128,7 @@ fn drivers(rules: &Arc<RuleConfig>, seed: u32, n: usize, nodes: u32) -> Vec<Driv
 #[test]
 fn match_run_after_match_tick_moves_observes_again() {
     let rules = Arc::new(preset("tetra-league-s2"));
-    let profile = *Profiles::builtin().get("train-medium").unwrap();
+    let profile = *Profiles::builtin().get("train-b").unwrap();
     let weights = WeightSets::default().get(&rules.name);
     let bot = |seed: u32, k: u64| {
         Bot::new(
@@ -146,7 +146,7 @@ fn match_run_after_match_tick_moves_observes_again() {
     for seed in 1..=6 {
         for stop in [70, 100, 130] {
             let mut api = Api::new();
-            let seats = json!([{"kind": "bot", "profile": "train-medium"}]);
+            let seats = json!([{"kind": "bot", "profile": "train-b"}]);
             ok(
                 &mut api,
                 json!({"op": "match_new", "rules": *rules, "seed": seed, "seats": seats}),
@@ -942,8 +942,8 @@ fn bot_requests_are_checked() {
     let new = |seats: Value| json!({"op": "match_new", "rules": rules, "seed": 1, "seats": seats});
     assert_eq!(
         err(&mut api, new(json!([{"kind": "bot", "profile": "godlike"}]))),
-        "seats[0].profile: unknown level \"godlike\" (known: beginner, easy, medium, hard, expert, max, train-easy, \
-         train-medium, train-hard)"
+        "seats[0].profile: unknown level \"godlike\" (known: beginner, easy, medium, hard, expert, max, train-d, \
+         train-c, train-b, train-a, train-s, train-ss, train-u, train-x)"
     );
     assert_eq!(
         err(&mut api, new(json!([{"kind": "bot", "weights": "nope"}]))),
@@ -1013,9 +1013,14 @@ fn bot_requests_are_checked() {
             "hard",
             "expert",
             "max",
-            "train-easy",
-            "train-medium",
-            "train-hard",
+            "train-d",
+            "train-c",
+            "train-b",
+            "train-a",
+            "train-s",
+            "train-ss",
+            "train-u",
+            "train-x",
             "turbo"
         ])
     );
@@ -1123,9 +1128,14 @@ fn info_lists_the_bot_levels() {
             "hard",
             "expert",
             "max",
-            "train-easy",
-            "train-medium",
-            "train-hard"
+            "train-d",
+            "train-c",
+            "train-b",
+            "train-a",
+            "train-s",
+            "train-ss",
+            "train-u",
+            "train-x"
         ])
     );
     assert_eq!(info["default_level"], "medium");

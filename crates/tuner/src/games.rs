@@ -352,6 +352,7 @@ mod tests {
             altitude: vec![0.0; n],
             floor: vec![0; n],
             out: vec![None; n],
+            play: vec![Default::default(); n],
         }
     }
 

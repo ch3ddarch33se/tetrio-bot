@@ -87,39 +87,39 @@ and the defaults are used.
 
 ## Difficulty: `profile.json`
 
-Six levels, weakest first: `beginner` … `max`, then three training levels (the file holds the built-in values; edit a
-level or add one). Fields: `pps` (at most 60), `nodes` (search budget per move), `think_ms` (think time per move),
-`max_width` (0 = unlimited), `max_depth` (1–16), `diversity`, `eval_noise`, `temperature`, `misdrop`, `finesse_error`,
-`spins` (off = no spin placements), `hold`, `kill_logic`, `speculate` (bag look-ahead, from 8 000 nodes or time-bound),
-`human` (optional). Out-of-range values are refused, naming the field. A level is node-bound (`nodes` > 0, reproducible)
-or time-bound (`nodes` 0, `think_ms` > 0), never both or neither (the arena shows such an error in a banner and plays
-the built-in levels). `misdrop` is the chance per move of a random neighbouring legal placement instead of the chosen
-one; `finesse_error` the chance of a redundant key pair, whose keys cost time before the next piece (TBP: `wasted`).
-Without `human` PPS caps the pace, at least ⌈60 / PPS⌉ frames between locks (the arena's PPS stat is TETR.IO's).
+Six standard levels, weakest first, then eight training levels (the file holds the built-in values). Fields: `pps`
+(at most 60), `nodes` (search budget per move) or `think_ms` (think time per move; one of the two is 0), `max_width`
+(0 = unlimited), `max_depth` (1–16), `diversity`, `eval_noise`, `temperature`, `misdrop` (chance of a neighbouring
+placement), `finesse_error` (chance of a wasted key pair), `spins`, `hold`, `kill_logic`, `speculate` (bag
+look-ahead), `human`. Out-of-range values are refused, naming the field. Without `human`, `pps` caps the pace.
 
-`human` (`{"spread", "hesitation", "pressure", "drift"}`) plays like a person: each piece takes its own time, quick
-for obvious moves and longer for hard ones (many keys, a tuck or spin, a hold, a covered cell, a close call),
-`hesitation` piece times more for the hardest, `spread` its random variation, ×(1 + `pressure` × danger) in danger,
-`drift` a slow wander; `pps` is then the average on a calm board, not a cap (one piece may take 40 % of ⌈60 / PPS⌉
-frames), and misdrops come more on hard moves and in danger (mean `misdrop`). TBP: `time` (ms). NOTES.md §3.6.
+| level | PPS | nodes | depth | noise | misdrop | kill logic |
+|---|---:|---:|---:|---:|---:|---|
+| beginner | 0.6 | 300 | 2 | 0.6 | 5% | no |
+| easy | 1.0 | 1 500 | 3 | 0.5 | 4% | no |
+| medium | 1.6 | 6 000 | 4 | 0.4 | 1.5% | no |
+| hard | 2.4 | 25 000 | 6 | 0.15 | 0.4% | yes |
+| expert | 3.5 | 100 000 | 8 | 0.05 | 0.1% | yes |
+| max | 6.0 | 150 ms | 12 | 0 | 0 | yes |
 
-| level | PPS | nodes | depth | noise | misdrop | spins | kill logic | human |
-|---|---:|---:|---:|---:|---:|---|---|---|
-| beginner | 0.6 | 300 | 2 | 0.6 | 5% | no | no | no |
-| easy | 1.0 | 1 500 | 3 | 0.5 | 4% | yes | no | no |
-| medium | 1.6 | 6 000 | 4 | 0.4 | 1.5% | yes | no | no |
-| hard | 2.4 | 25 000 | 6 | 0.15 | 0.4% | yes | yes | no |
-| expert | 3.5 | 100 000 | 8 | 0.05 | 0.1% | yes | yes | no |
-| max | 6.0 | 150 ms | 12 | 0 | 0 | yes | yes | no |
-| train-easy | 0.9 | 3 000 | 4 | 0.3 | 4% | no | no | yes |
-| train-medium | 1.4 | 5 000 | 5 | 0.25 | 2.5% | yes | no | yes |
-| train-hard | 2.0 | 15 000 | 6 | 0.15 | 1.5% | yes | yes | yes |
+A training level plays like a person of one TETR.IO League rank (D to X): it aims at that rank's average speed and
+attack in duels, not at its strength. Averages of 35 767 ranked players (ch.tetr.io league ranks, 2026-12-16):
 
-The training levels are practice opponents between the standard ones: in duels beginner < train-easy < easy <
-train-medium < medium < train-hard < hard. Choose a level in the arena's level menu (`profile=` in the URL), with
-`--profile <level>` for `tbp`, `"profile"` in TBP `rules`, or `--a level=<level>` in `bench` (the level's own budget
-and `pps`; a time-bound level thinks on the real clock, `--a level=max,nodes=20000` is reproducible). `tbp` and
-`bench` read this `profile.json` (`--profiles <file>`, `--root <dir>`); `bench levels` measures every level (BENCH.md).
+| level | PPS | APM | level | PPS | APM |
+|---|---:|---:|---|---:|---:|
+| train-d | 0.73 | 6.87 | train-s | 1.61 | 47.73 |
+| train-c | 0.89 | 13.04 | train-ss | 2.00 | 74.28 |
+| train-b | 1.08 | 19.65 | train-u | 2.39 | 100.69 |
+| train-a | 1.29 | 29.22 | train-x | 2.94 | 141.07 |
+
+Its `human` object: each piece takes its own time (quick on easy pieces, slow on hard ones and in danger), and it
+plays worse on purpose now and then, never in danger. `miss` is the chance that it lets a quad, a spin, an all clear
+or a finishing blow go. Every `mistake_every` pieces, one piece goes to a worse spot; `mistake_size` says how much
+worse (1 = an average move). `spread`, `hesitation`, `pressure`, `drift` and `mean_difficulty` shape the times; `pps`
+is the average on a calm board. TBP: `time`, `key_times`, `move_info.missed`. NOTES.md §3.6. Easier: raise `miss`,
+lower `mistake_every` (0 = never) or `nodes`; harder: the opposite; `pps` sets the speed.
+
+Pick a level: arena menu (`profile=`), `tbp --profile`, TBP `rules.profile`, `bench --a level=`; a file: `--profiles`.
 
 ## Evaluation weights: `weights.json`
 

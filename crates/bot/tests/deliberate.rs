@@ -1,0 +1,341 @@
+//! The human layer's deliberate mistakes (`Profile::human`, NOTES.md §3.6): the bot knows its best root move and
+//! decides to let a chance, a finishing blow or a good placement go; every deviation from the search's best move is
+//! reported in `SearchInfo::missed`, never one in danger, at the configured rates, the same for any scale of the
+//! weights, and as a function of (seed, observation).
+
+use std::sync::Arc;
+
+use tb_bot::bot::{chance_missed, finish_missed, mistake_due, CHANCE_RUN, FINISH_RUN};
+use tb_bot::{
+    act_due, bot_seed, frames_per_piece, is_chance, run, Bot, Driver, Human, Missed, Observation, Outcome, Profile,
+    Profiles, Sim, State, Suggestion, WeightSets, Weights,
+};
+use tb_engine::piece::cells;
+use tb_engine::presets::preset;
+use tb_engine::versus::Match;
+use tb_engine::{PieceState, RuleConfig, Spin};
+
+fn level(name: &str) -> Profile {
+    *Profiles::builtin().get(name).unwrap()
+}
+
+fn shipped(rules: &RuleConfig) -> Weights {
+    let sets: WeightSets = serde_json::from_str(include_str!("../../../weights.json")).unwrap();
+    sets.for_rules(rules)
+}
+
+/// `p` with the deliberate layer set to (miss, mistake every, mistake size).
+fn with(p: Profile, miss: f32, every: u32, size: f32) -> Profile {
+    Profile {
+        human: Some(Human {
+            miss,
+            mistake_every: every,
+            mistake_size: size,
+            ..p.human.unwrap()
+        }),
+        ..p
+    }
+}
+
+/// Observations of `tetra-league-s2` duels between two bots of `profile` (shipped weights), seeds `seeds`, up to
+/// `frames` frames: every observation a seat makes (its own position at a frame at which it is due).
+fn duel_positions(profile: Profile, seeds: std::ops::Range<u32>, frames: u32) -> (Arc<RuleConfig>, Vec<Observation>) {
+    let rules = Arc::new(preset("tetra-league-s2").unwrap());
+    let w = shipped(&rules);
+    let mut out = Vec::new();
+    for seed in seeds {
+        let mut m = Match::new(Arc::clone(&rules), 2, seed);
+        let mut ds: Vec<Driver> = (0..2)
+            .map(|s| Driver::new(Bot::new(Arc::clone(&rules), w, profile, bot_seed(seed, s)), s, profile.pps))
+            .collect();
+        while !m.finished() && m.frame() < frames {
+            let f = m.frame();
+            for (s, d) in ds.iter().enumerate() {
+                if d.due(&m) == Some(f) && m.game(s).current().is_some() {
+                    out.push(Observation::from_match(&m, s));
+                }
+            }
+            act_due(&mut m, &mut ds);
+            m.advance_to(f + 1);
+        }
+    }
+    (rules, out)
+}
+
+/// The cells of a placement, sorted.
+fn cells_of(rules: &RuleConfig, s: PieceState) -> Vec<(i32, i32)> {
+    let mut c: Vec<(i32, i32)> = cells(rules.kickset, s.piece, s.rot)
+        .iter()
+        .map(|&(dx, dy)| (s.x as i32 + dx as i32, s.y as i32 + dy as i32))
+        .collect();
+    c.sort_unstable();
+    c
+}
+
+/// One question to a fresh bot, with what its search saw: the suggestion, the root moves' (hold, placement, score,
+/// own lock's outcome) and the best root's index.
+struct Asked {
+    s: Suggestion,
+    roots: Vec<(bool, tb_engine::movegen::Placement, f32, Outcome)>,
+    best: usize,
+    /// Index of the played root.
+    played: usize,
+}
+
+fn ask(rules: &Arc<RuleConfig>, w: Weights, p: Profile, seed: u64, o: &Observation) -> Asked {
+    let mut bot = Bot::new(Arc::clone(rules), w, p, seed);
+    let s = bot.suggest(o, &mut || false).expect("a legal placement");
+    let out = bot.last_search();
+    let sim = Sim::new(rules, o, frames_per_piece(p.pps), 0);
+    let root = State::root(o);
+    let roots: Vec<_> = out
+        .roots
+        .iter()
+        .map(|r| {
+            let held = r.hold.then_some(o.current.piece);
+            (r.hold, r.placement, r.score, sim.advance(&root, r.placement, held).1)
+        })
+        .collect();
+    let played = roots
+        .iter()
+        .position(|r| r.0 == s.hold && r.1 == s.placement)
+        .expect("the played move is a root move");
+    Asked {
+        s,
+        roots,
+        best: out.best,
+        played,
+    }
+}
+
+/// The median of the finite root scores (as the layer takes it).
+fn median(a: &Asked) -> f32 {
+    let mut f: Vec<f32> = a.roots.iter().map(|r| r.2).filter(|s| s.is_finite()).collect();
+    f.sort_by(f32::total_cmp);
+    f[f.len() / 2]
+}
+
+/// A8: every deviation from the search's best root is reported in `missed` and every reported miss is a deviation,
+/// of the kind it says; none while danger ≥ 0.5 (emergency defence reports danger 1).
+#[test]
+fn every_deviation_is_a_reported_deliberate_miss() {
+    let (mut chances, mut placements) = (0, 0);
+    for name in ["train-c", "train-s"] {
+        let p = with(level(name), 0.5, 3, 0.8);
+        let (rules, obs) = duel_positions(p, 1..4, 5_400);
+        let w = shipped(&rules);
+        for (k, o) in obs.iter().enumerate() {
+            let a = ask(&rules, w, p, k as u64, o);
+            let (best, played) = (&a.roots[a.best], &a.roots[a.played]);
+            let deviated = a.played != a.best;
+            let info = &a.s.info;
+            assert_eq!(info.chance, is_chance(&best.3), "{name} {k}");
+            if info.danger >= 0.5 {
+                assert!(!deviated && info.missed.is_none(), "{name} {k}: in danger {:?}", info.missed);
+            }
+            match info.missed {
+                None | Some(Missed::Finish) => assert!(!deviated, "{name} {k}: an unreported deviation"),
+                Some(Missed::Chance { piece, lines, spin, all_clear }) => {
+                    chances += 1;
+                    assert!(deviated && is_chance(&best.3) && !is_chance(&played.3), "{name} {k}");
+                    let o = &best.3;
+                    assert_eq!((piece, lines, spin, all_clear), (o.piece, o.lines, o.spin, o.pc), "{name} {k}");
+                    let elsewhere = |r: &(bool, tb_engine::movegen::Placement, f32, Outcome)| {
+                        r.1.state.piece == best.1.state.piece
+                            && cells_of(&rules, r.1.state) != cells_of(&rules, best.1.state)
+                    };
+                    // (the restricted search may find a root the main search left unscored)
+                    let any_elsewhere = a.roots.iter().any(|r| !is_chance(&r.3) && elsewhere(r));
+                    assert!(elsewhere(played) || !any_elsewhere, "{name} {k}: another piece although one existed");
+                }
+                Some(Missed::Placement { loss }) => {
+                    placements += 1;
+                    assert!(deviated && !is_chance(&best.3) && !is_chance(&played.3), "{name} {k}");
+                    let want = (best.2 - played.2) / (best.2 - median(&a));
+                    assert!((loss - want).abs() < 1e-4, "{name} {k}: {loss} reported, {want}");
+                    assert!((loss - 0.8).abs() <= 0.15 + 1e-6, "{name} {k}: {loss}");
+                    assert!(mistake_due(k as u64, o.pieces, 3), "{name} {k}: not its run's piece");
+                }
+            }
+            if let Some(Missed::Chance { .. } | Missed::Placement { .. }) = info.missed {
+                assert_eq!(info.difficulty, Some(1.0), "{name} {k}");
+            }
+        }
+    }
+    println!("{chances} chances given up, {placements} weaker placements");
+    assert!(chances >= 20 && placements >= 20, "{chances} {placements}");
+}
+
+/// A8: with `miss` 0 and `mistake_every` 0 the bot plays the search's best root every time and lets nothing go; with
+/// `miss` 1 it never scores a chance on a calm board when another root exists.
+#[test]
+fn miss_0_plays_the_best_root_and_miss_1_never_takes_a_chance() {
+    let base = level("train-b");
+    let (rules, obs) = duel_positions(with(base, 0.5, 4, 0.5), 1..3, 5_400);
+    let w = shipped(&rules);
+    let (mut taken, mut given) = (0, 0);
+    for (k, o) in obs.iter().enumerate() {
+        let a = ask(&rules, w, with(base, 0.0, 0, 0.5), k as u64, o);
+        assert_eq!(a.played, a.best, "{k}");
+        assert_eq!(a.s.info.missed, None, "{k}");
+        taken += a.s.info.chance as u32;
+        let a = ask(&rules, w, with(base, 1.0, 0, 0.5), k as u64, o);
+        let alternative = (0..a.roots.len()).any(|i| i != a.best && a.roots[i].2.is_finite() && !is_chance(&a.roots[i].3));
+        if a.s.info.danger < 0.5 && alternative && a.s.info.missed != Some(Missed::Finish) {
+            assert!(!is_chance(&a.roots[a.played].3), "{k}: scored a chance at miss 1");
+            given += a.s.info.chance as u32;
+        }
+    }
+    println!("{taken} chances taken at miss 0, {given} given up at miss 1");
+    assert!(taken >= 20 && given >= 20, "{taken} {given}");
+}
+
+/// A8: the observed rates match the profile: chances given up at `miss` (within 3 standard deviations; one decision
+/// per run of `CHANCE_RUN` pieces, here a bot seed per position), one weaker placement in every run of `mistake_every`
+/// pieces (exactly one piece per run is due, and most due pieces with a fitting root get it), finishing blows let go
+/// at `miss` per run.
+#[test]
+fn deliberate_rates_match_the_profile() {
+    for every in [1u32, 4, 10] {
+        for seed in [0u64, 7, 99] {
+            for run in 0..300u32 {
+                let due = (run * every..(run + 1) * every).filter(|&n| mistake_due(seed, n, every)).count();
+                assert_eq!(due, 1, "every {every} seed {seed} run {run}");
+            }
+        }
+    }
+    assert!((0..1000).all(|n| !mistake_due(3, n, 0)));
+    for (missed, run) in [(finish_missed as fn(u64, u32, f32) -> bool, FINISH_RUN), (chance_missed, CHANCE_RUN)] {
+        let rate = (0..20_000u64).filter(|&s| missed(s, 3, 0.3)).count() as f64 / 20_000.0;
+        assert!((rate - 0.3).abs() < 0.015, "{rate}");
+        // the decision holds over a run of pieces
+        for seed in 0..50 {
+            assert!((0..run).all(|n| missed(seed, 2 * run + n, 0.5) == missed(seed, 2 * run, 0.5)));
+        }
+        assert!((0..1000).all(|n| !missed(n, n as u32, 0.0) && missed(n, n as u32, 1.0)));
+    }
+    assert_ne!(
+        (0..64).map(|s| finish_missed(s, 0, 0.5)).collect::<Vec<_>>(),
+        (0..64).map(|s| chance_missed(s, 0, 0.5)).collect::<Vec<_>>()
+    );
+
+    let base = level("train-a");
+    let (miss, every) = (0.3, 4);
+    let p = with(base, miss, every, 1.0);
+    let (rules, obs) = duel_positions(p, 1..4, 5_400);
+    let w = shipped(&rules);
+    let (mut eligible, mut given, mut due, mut weaker) = (0, 0, 0, 0);
+    for (k, o) in obs.iter().enumerate() {
+        let a = ask(&rules, w, p, k as u64, o);
+        let info = &a.s.info;
+        if info.danger >= 0.5 || info.missed == Some(Missed::Finish) {
+            continue;
+        }
+        if info.chance {
+            let alternative =
+                (0..a.roots.len()).any(|i| i != a.best && a.roots[i].2.is_finite() && !is_chance(&a.roots[i].3));
+            if alternative {
+                eligible += 1;
+                given += matches!(info.missed, Some(Missed::Chance { .. })) as u32;
+            }
+        } else if mistake_due(k as u64, o.pieces, every) {
+            due += 1;
+            weaker += matches!(info.missed, Some(Missed::Placement { .. })) as u32;
+        } else {
+            assert_eq!(info.missed, None, "{k}");
+        }
+    }
+    let rate = given as f64 / eligible as f64;
+    let sd = (miss as f64 * (1.0 - miss as f64) / eligible as f64).sqrt();
+    println!("given up {given} of {eligible} chances ({rate:.3}, miss {miss}); weaker {weaker} of {due} due pieces");
+    assert!(eligible >= 50, "{eligible}");
+    assert!((rate - miss as f64).abs() <= 3.0 * sd, "{rate:.3} for miss {miss} over {eligible}");
+    assert!(weaker as f64 >= 0.6 * due as f64 && due >= 50, "{weaker} of {due}");
+}
+
+/// The lock scored a chance (`is_chance` on the engine's lock result).
+fn scored(r: &tb_engine::game::LockResult) -> bool {
+    r.pc || r.scored_lines >= 4 || (r.scored_lines > 0 && r.spin != Spin::None)
+}
+
+/// A3.1 and A8: after a given-up chance the bot does not make up for it at once: its next two pieces score a chance
+/// in at most 15 % of the cases (duels of every training level, `miss` 0.5).
+#[test]
+fn a_given_up_chance_is_not_made_up_at_once() {
+    let rules = Arc::new(preset("tetra-league-s2").unwrap());
+    let w = shipped(&rules);
+    let (mut misses, mut made_up) = (0, 0);
+    for name in ["train-c", "train-b", "train-a", "train-s"] {
+        let p = with(level(name), 0.5, 0, 0.5);
+        for seed in 1..=4 {
+            let mut m = Match::new(Arc::clone(&rules), 2, seed);
+            let mut ds: Vec<Driver> = (0..2)
+                .map(|s| Driver::new(Bot::new(Arc::clone(&rules), w, p, bot_seed(seed, s)), s, p.pps))
+                .collect();
+            let mut locks: [Vec<(bool, bool)>; 2] = Default::default();
+            run(&mut m, &mut ds, 7_200, &mut |seat, _, s, r| {
+                locks[seat].push((matches!(s.info.missed, Some(Missed::Chance { .. })), scored(r)));
+            });
+            for l in &locks {
+                for (i, &(missed, _)) in l.iter().enumerate() {
+                    if missed && i + 2 < l.len() {
+                        misses += 1;
+                        made_up += (l[i + 1].1 || l[i + 2].1) as u32;
+                    }
+                }
+            }
+        }
+    }
+    let rate = made_up as f64 / misses as f64;
+    println!("{made_up} of {misses} given-up chances made up within two pieces ({rate:.3})");
+    assert!(misses >= 40, "{misses}");
+    assert!(rate <= 0.15, "{rate:.3}");
+}
+
+/// A8: scaling every evaluation weight by 10 changes no decision (the layer compares scores only as ratios).
+#[test]
+fn scaling_the_weights_changes_no_decision() {
+    let p = with(level("train-s"), 0.5, 3, 0.5);
+    let (rules, obs) = duel_positions(p, 1..3, 3_600);
+    let w = shipped(&rules);
+    let mut scaled = w;
+    let last = Weights::fields().iter().position(|f| f.0 == "reward_decay").unwrap();
+    for i in 0..last {
+        scaled.set(i, w.get(i) * 10.0);
+    }
+    let mut events = 0;
+    for (k, o) in obs.iter().enumerate() {
+        let a = ask(&rules, w, p, k as u64, o).s;
+        let b = ask(&rules, scaled, p, k as u64, o).s;
+        assert_eq!((a.hold, a.placement, a.time, &a.key_times), (b.hold, b.placement, b.time, &b.key_times), "{k}");
+        match (a.info.missed, b.info.missed) {
+            (Some(Missed::Placement { loss: x }), Some(Missed::Placement { loss: y })) => {
+                assert!((x - y).abs() < 1e-4, "{k}: {x} {y}")
+            }
+            (x, y) => assert_eq!(x, y, "{k}"),
+        }
+        events += a.info.missed.is_some() as u32;
+    }
+    assert!(events >= 10, "{events}");
+}
+
+/// A2: a custom profile with the human layer and a misdrop chance slips at the plain flat rate (no difficulty or
+/// danger scaling): over many calm positions the rate of placements other than the exact level's is the misdrop.
+#[test]
+fn a_human_profile_misdrops_at_the_flat_rate() {
+    let base = with(level("train-b"), 0.0, 0, 0.5);
+    let (rules, obs) = duel_positions(base, 1..4, 5_400);
+    let w = shipped(&rules);
+    let sloppy = Profile { misdrop: 0.2, ..base };
+    let (mut n, mut slips) = (0, 0);
+    for (k, o) in obs.iter().enumerate() {
+        let a = Bot::new(Arc::clone(&rules), w, base, k as u64).suggest(o, &mut || false).unwrap();
+        let b = Bot::new(Arc::clone(&rules), w, sloppy, k as u64).suggest(o, &mut || false).unwrap();
+        n += 1;
+        slips += (a.placement != b.placement) as u32;
+    }
+    let rate = slips as f64 / n as f64;
+    println!("misdrop rate {rate:.3} over {n} positions (misdrop 0.2)");
+    // nearly every placement has a neighbour
+    assert!((0.16..=0.23).contains(&rate), "{rate:.3}");
+}
