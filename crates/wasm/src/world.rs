@@ -52,7 +52,7 @@ use tb_engine::{scoring, Board, Mode, Objective, Piece, PieceState, RuleConfig, 
 
 use std::sync::Arc;
 
-use crate::bots::{BotSeat, BotSpec, Kill, Move};
+use crate::bots::{BotSeat, BotSpec, KeyName, Kill, LetGo, Move};
 
 /// `seats[i].kind`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -324,6 +324,7 @@ impl World {
         for (p, s) in self.seats.iter_mut().enumerate() {
             if let Driver::Bot(b) = &mut s.driver {
                 b.prepare(&self.rules, p, nodes)?;
+                b.clear_shown();
             }
         }
         let end = self.m.frame().saturating_add(max_frames);
@@ -354,6 +355,23 @@ impl World {
             unreachable!("checked by bot()")
         };
         b.observe(&self.m, seat, frame)
+    }
+
+    /// `show_keys`: bot seat `seat`'s next move drawn key by key (`bots::BotSeat::show_keys`). Returns the piece's cells
+    /// after each key.
+    pub fn show_keys(
+        &mut self,
+        seat: usize,
+        inputs: &[KeyName],
+        at: &[u32],
+    ) -> Result<Vec<Vec<i8>>, String> {
+        self.bot(seat)?;
+        let Driver::Bot(b) = &mut self.seats[seat].driver else {
+            unreachable!("checked by bot()")
+        };
+        let g = self.m.game(seat);
+        let steps = b.show_keys(g, inputs, at)?;
+        Ok(steps.into_iter().map(|s| cell_list(g.rules(), s)).collect())
     }
 
     /// `tbp_rules`: the TBP `rules` message for bot seat `seat`'s worker.
@@ -428,6 +446,12 @@ impl World {
                     }
                     req = ctl.resume(self.m.game_mut(p));
                 }
+                // Time is up while the piece falls: the rows it was soft-dropped count, as the client scored them
+                // when they fell (the engine does at a lock that no longer comes), before the scores are compared.
+                if matches!(self.m.game(p).outcome(), Some(Outcome::Cleared { .. })) {
+                    let rows = ctl.pending_soft_rows();
+                    self.m.game_mut(p).credit_drops(rows, 0);
+                }
             }
         }
         self.m.advance_to(f + 1);
@@ -444,6 +468,9 @@ impl World {
                     Some(Outcome::ToppedOut) => Some(f),
                     None => None,
                 };
+            }
+            if let Driver::Bot(b) = &mut seat.driver {
+                b.settle_shown(self.m.game(p), f + 1);
             }
         }
         Tick {
@@ -503,6 +530,13 @@ impl World {
         let rules = g.rules();
         let alive = m.alive(p);
         let frames = seat.ended.unwrap_or(m.frame());
+        // a bot places its piece at once when its move is due: until then it waits at its spawn position, or is drawn
+        // where the keys shown so far have moved it
+        let shown = match &seat.driver {
+            Driver::Bot(b) if alive => b.shown(m.frame()),
+            _ => None,
+        };
+        let held = shown.and_then(|(_, h)| h);
         let piece = match &seat.driver {
             Driver::Human(ctl) => ctl.piece().filter(|_| alive).map(|f| {
                 let lock_time = g.lock_delay().max(1.0);
@@ -515,15 +549,18 @@ impl World {
                     spin: f.spin,
                 }
             }),
-            // a bot places its piece at once when its move is due: until then it waits at its spawn position
-            Driver::Bot(_) => g.current().filter(|_| alive).map(|s| PieceView {
-                piece: s.piece,
-                cells: cell_list(rules, s),
-                ghost: cell_list(rules, drop_to_floor(g.board(), rules, s)),
-                lock: 0.0,
-                resets_left: rules.lock_resets,
-                spin: Spin::None,
-            }),
+            Driver::Bot(_) => shown
+                .map(|(s, _)| s)
+                .or(g.current())
+                .filter(|_| alive)
+                .map(|s| PieceView {
+                    piece: s.piece,
+                    cells: cell_list(rules, s),
+                    ghost: cell_list(rules, drop_to_floor(g.board(), rules, s)),
+                    lock: 0.0,
+                    resets_left: rules.lock_resets,
+                    spin: Spin::None,
+                }),
         };
         let segments = g.garbage().segments();
         let entering = (g.garbage().entering().len() + g.garbage().delayed().count()) as u32;
@@ -537,8 +574,8 @@ impl World {
         let cs = g.combo_state();
         // The client scores soft-dropped rows as they fall, the engine at the lock.
         let pending_score = match &seat.driver {
-            Driver::Human(ctl) => scoring::SOFT_DROP * ctl.pending_soft_rows() as u64,
-            Driver::Bot(_) => 0,
+            Driver::Human(ctl) if alive => scoring::SOFT_DROP * ctl.pending_soft_rows() as u64,
+            _ => 0,
         };
         SeatView {
             kind: seat.kind,
@@ -554,9 +591,11 @@ impl World {
             stock: g.stock(),
             board: board_rows(g),
             piece,
-            hold: g.hold_piece(),
-            hold_locked: g.current().is_some() && rules.hold && !g.can_hold(),
-            queue: g.preview(),
+            hold: held.map_or(g.hold_piece(), |h| h.hold),
+            hold_locked: held.map_or(g.current().is_some() && rules.hold && !g.can_hold(), |h| {
+                h.locked
+            }),
+            queue: held.map_or(g.preview(), |h| &h.queue),
             garbage: segments
                 .iter()
                 .map(|s| SegmentView {
@@ -625,6 +664,10 @@ impl World {
             clear: seat.clear.as_ref(),
             kill: match &seat.driver {
                 Driver::Bot(b) => b.kill,
+                Driver::Human(_) => None,
+            },
+            missed: match &seat.driver {
+                Driver::Bot(b) => b.missed.as_ref(),
                 Driver::Human(_) => None,
             },
         }
@@ -801,6 +844,8 @@ struct SeatView<'a> {
     clear: Option<&'a Clear>,
     /// Bot seats: the kill check of the last move's search (null before the first move and for human seats).
     kill: Option<Kill>,
+    /// Bot seats: what it let go on purpose, over `match_tick`'s moves (null before the first).
+    missed: Option<&'a LetGo>,
 }
 
 #[derive(Serialize)]
@@ -914,5 +959,57 @@ mod tests {
         assert_eq!(rows(&b, kind, &wounds), ["UUUU", "UWWU", ".GGG", "...."]);
         // a wound row the list does not (yet) know shows as unclearable
         assert_eq!(rows(&b, kind, &[]), ["UUUU", "UUUU", ".GGG", "...."]);
+    }
+
+    /// Garbage that enters while the keys of a move are shown: the piece stays where it was shown last (the keys were
+    /// found for another board), or is drawn where it is once the garbage has reached it.
+    #[test]
+    fn garbage_that_enters_stops_the_shown_piece() {
+        for (first, stays) in [(KeyName::Left, true), (KeyName::HardDrop, false)] {
+            let mut rules = tb_engine::presets::preset("tetra-league-s2").unwrap();
+            rules.garbage.entry = tb_engine::GarbageEntry::Continuous;
+            rules.garbage.speed = 1;
+            let spec = BotSpec {
+                profile: *tb_bot::Profiles::builtin().get("easy").unwrap(),
+                weights: tb_bot::Weights::default(),
+            };
+            let seat = SeatSetup {
+                name: None,
+                player: Player::Bot(Box::new(spec)),
+            };
+            let mut w = World::new(rules, 5, vec![seat], false);
+            w.m.game_mut(0).receive_garbage(4, 1, 0);
+            for _ in 0..2 {
+                w.tick(&[], &[], &[]).unwrap();
+            }
+            // the lock tanks the four lines, which then rise one by one under the next piece
+            let g = w.m.game(0);
+            let floor = drop_to_floor(g.board(), g.rules(), g.current().unwrap());
+            let location = tb_bot::tbp::to_location(g.rules().kickset, floor);
+            let mv =
+                serde_json::json!({"seat": 0, "placement": {"location": location, "spin": "none"}});
+            let t = w
+                .tick(&[], &[], &[serde_json::from_value(mv).unwrap()])
+                .unwrap();
+            assert!(t.rejected.is_empty(), "{:?}", t.rejected);
+            let cells = |w: &World| w.seat_view(0, &w.seats[0]).piece.unwrap().cells;
+            let rows = |w: &World| tb_bot::garbage_rows(w.m.game(0));
+            let (f, spawn, before) = (w.m.frame(), cells(&w), rows(&w));
+            assert!(before < 4);
+            let steps = w
+                .show_keys(0, &[first, KeyName::Right], &[f, f + 600])
+                .unwrap();
+            while rows(&w) == before {
+                w.tick(&[], &[], &[]).unwrap();
+                assert!(w.m.frame() < f + 600);
+            }
+            assert_ne!(steps[0], spawn);
+            while w.m.frame() < f + 700 {
+                w.tick(&[], &[], &[]).unwrap();
+            }
+            assert_eq!(rows(&w), 4);
+            // (the second key is never shown)
+            assert_eq!(cells(&w), if stays { &steps[0] } else { &spawn }.clone());
+        }
     }
 }

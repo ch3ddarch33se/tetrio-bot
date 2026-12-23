@@ -1,6 +1,7 @@
 //! Bot seats: what `match_new` resolved for them, the `observe` message (a TBP `start` that a bot worker's
 //! `tb_bot::tbp::Session` accepts), the moves a worker's suggestion turns into (`match_tick.moves`, TBP locations)
-//! and the in-instance `tb_bot::Driver` that plays the seat in `match_run`.
+//! and the in-instance `tb_bot::Driver` that plays the seat in `match_run`; and the keys of its next move shown on the
+//! snapshot's piece (`BotSeat::show_keys`).
 //!
 //! A TBP board has no full rows (`tb_bot::tbp`), so `observe` leaves out the full unclearable rows of Quick Play
 //! (fatigue lines, closed wound lines) and a move is lifted back over those below it. A move is matched against the
@@ -15,7 +16,8 @@ use tb_bot::driver::{apply_strategy, strategy_at};
 use tb_bot::tbp::{from_location, to_location, Location};
 use tb_bot::{garbage_rows, Bot, Driver, Observation, Profile, SearchInfo, Suggestion, Weights};
 use tb_engine::game::{Game, LockResult, GARBAGE_KIND};
-use tb_engine::movegen::{generate, GenOpts, Placement};
+use tb_engine::movegen::{generate, GenOpts, Input, Placement};
+use tb_engine::movement::{collides, drop_to_floor, try_down, try_rotate, try_shift, RotDir};
 use tb_engine::piece::cells;
 use tb_engine::versus::{Match, MoveError, Strategy};
 use tb_engine::{BagType, Piece, PieceState, RuleConfig, Spin};
@@ -53,7 +55,7 @@ pub struct TbpPlacement {
     pub spin: Spin,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct MoveInfo {
     #[serde(default)]
     pub kill: bool,
@@ -62,6 +64,72 @@ pub struct MoveInfo {
     /// Index into the observation's opponents.
     #[serde(default)]
     pub target: Option<usize>,
+    /// What the bot let go on purpose at this move (`tb_bot::tbp`), as the suggestion gives it.
+    #[serde(default)]
+    pub missed: Option<Value>,
+}
+
+/// What a seat let go on purpose, over its moves that carried a `missed` (snapshot `missed`).
+#[derive(Clone, Debug, Serialize)]
+pub struct LetGo {
+    /// The last one, as the suggestion gave it.
+    pub what: Value,
+    /// Frame of that move.
+    pub frame: u32,
+    /// How many in this match.
+    pub count: u32,
+}
+
+/// One key a frontend presses for a move (TBP `move_info.inputs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyName {
+    Hold,
+    Left,
+    Right,
+    DasLeft,
+    DasRight,
+    Cw,
+    Ccw,
+    Flip,
+    SoftDrop,
+    SonicDrop,
+    HardDrop,
+}
+
+impl KeyName {
+    /// The movement (None: the hold).
+    fn input(self) -> Option<Input> {
+        Some(match self {
+            KeyName::Hold => return None,
+            KeyName::Left => Input::Left,
+            KeyName::Right => Input::Right,
+            KeyName::DasLeft => Input::DasLeft,
+            KeyName::DasRight => Input::DasRight,
+            KeyName::Cw => Input::Cw,
+            KeyName::Ccw => Input::Ccw,
+            KeyName::Flip => Input::Flip,
+            KeyName::SoftDrop => Input::SoftDrop,
+            KeyName::SonicDrop => Input::SonicDrop,
+            KeyName::HardDrop => Input::HardDrop,
+        })
+    }
+}
+
+/// The keys of a seat's next move, drawn before the move is played (`show_keys`): display only.
+pub struct Shown {
+    /// The piece after each key: the match frame the key is pressed in and where the piece is then.
+    steps: Vec<(u32, PieceState)>,
+    /// The first step's hold: the hold slot and the queue after it.
+    held: Option<Held>,
+    /// Garbage rows on the board the keys were found for (`tb_bot::garbage_rows`).
+    rows: u32,
+}
+
+pub struct Held {
+    pub hold: Option<Piece>,
+    pub locked: bool,
+    pub queue: Vec<Piece>,
 }
 
 /// The kill check of a seat's last suggestion (snapshot `kill`).
@@ -91,6 +159,8 @@ struct Observed {
     rows_in: u32,
     /// Board rows left out of the TBP board (full rows), bottom-up.
     removed: Vec<usize>,
+    /// The move is played under 20G (`Observation::twenty_g`).
+    twenty_g: bool,
 }
 
 /// TBP counters must stay below this (`tb_bot::tbp`).
@@ -103,6 +173,8 @@ pub struct BotSeat {
     driver: Option<(u32, Driver)>,
     observed: Option<Observed>,
     pub kill: Option<Kill>,
+    pub missed: Option<LetGo>,
+    shown: Option<Shown>,
     moves: Vec<Placement>,
 }
 
@@ -114,6 +186,8 @@ impl BotSeat {
             driver: None,
             observed: None,
             kill: None,
+            missed: None,
+            shown: None,
             moves: Vec::new(),
         }
     }
@@ -271,8 +345,101 @@ impl BotSeat {
         self.observed = Some(Observed {
             rows_in: garbage_rows(g),
             removed,
+            twenty_g: obs.twenty_g,
         });
         Ok(start)
+    }
+
+    /// Shows the seat's next move on its piece, key by key: key `inputs[i]` is pressed in match frame `at[i]`, so the
+    /// snapshots after that frame draw the piece where the key left it. Display only: neither the match nor the move
+    /// to come knows of it. The keys follow the path contract (`movegen::Input`) from where the piece is now, under
+    /// the gravity the last `observe` found. Returns the piece after each key; an error (and nothing shown) if one
+    /// cannot be pressed.
+    pub fn show_keys(
+        &mut self,
+        g: &Game,
+        inputs: &[KeyName],
+        at: &[u32],
+    ) -> Result<Vec<PieceState>, String> {
+        self.shown = None;
+        if inputs.len() != at.len() {
+            return Err(format!(
+                "at: {} frames for {} inputs",
+                at.len(),
+                inputs.len()
+            ));
+        }
+        if at.windows(2).any(|w| w[0] > w[1]) {
+            return Err("at: the frames must not decrease".into());
+        }
+        let twenty_g = self.observed.as_ref().is_some_and(|o| o.twenty_g);
+        let (board, rules) = (g.board(), g.rules());
+        let mut s = g.current().ok_or("no piece in play")?;
+        if twenty_g {
+            s = drop_to_floor(board, rules, s);
+        }
+        let mut held = None;
+        let mut steps = Vec::with_capacity(inputs.len());
+        for (i, (&key, &f)) in inputs.iter().zip(at).enumerate() {
+            s = match key.input() {
+                None => {
+                    let mut after = g.clone();
+                    if i > 0 || !after.hold() {
+                        return Err(format!("inputs[{i}]: hold is not available"));
+                    }
+                    held = Some(Held {
+                        hold: after.hold_piece(),
+                        locked: !after.can_hold(),
+                        queue: after.preview().to_vec(),
+                    });
+                    let s = after.current().ok_or("no piece after the hold")?;
+                    if twenty_g {
+                        drop_to_floor(board, rules, s)
+                    } else {
+                        s
+                    }
+                }
+                Some(input) => press(g, s, input, twenty_g)
+                    .ok_or_else(|| format!("inputs[{i}]: {input:?} is blocked"))?,
+            };
+            steps.push((f, s));
+        }
+        let out = steps.iter().map(|&(_, s)| s).collect();
+        self.shown = Some(Shown {
+            steps,
+            held,
+            rows: garbage_rows(g),
+        });
+        Ok(out)
+    }
+
+    /// Nothing is shown any more: the piece is drawn where it is.
+    pub fn clear_shown(&mut self) {
+        self.shown = None;
+    }
+
+    /// After a frame: garbage that entered the board since the keys were found makes them stale. The piece then stays
+    /// where it was shown last until the keys of the new suggestion come (or, if that is inside the stack now, is
+    /// drawn where it is).
+    pub fn settle_shown(&mut self, g: &Game, frame: u32) {
+        let rows = garbage_rows(g);
+        if let Some(k) = self.shown.as_mut().filter(|k| k.rows != rows) {
+            k.rows = rows;
+            k.steps.retain(|&(f, _)| f < frame);
+            if k.steps
+                .last()
+                .is_none_or(|&(_, s)| collides(g.board(), g.rules(), s))
+            {
+                self.shown = None;
+            }
+        }
+    }
+
+    /// The piece as shown at match frame `frame` and what the hold changed, if a key was pressed before it.
+    pub fn shown(&self, frame: u32) -> Option<(PieceState, Option<&Held>)> {
+        let k = self.shown.as_ref()?;
+        let &(_, s) = k.steps.iter().rev().find(|&&(f, _)| f < frame)?;
+        Some((s, k.held.as_ref()))
     }
 
     /// Plays a worker's move for seat `seat` at the match's frame: strategy, hold, then `Match::lock` (hard drop
@@ -317,10 +484,10 @@ impl BotSeat {
         let entered = observed
             .as_ref()
             .map_or(0, |o| garbage_rows(g).saturating_sub(o.rows_in));
-        if let Some(s) = mv
-            .strategy
-            .or_else(|| mv.info.and_then(|i| strategy_at(m, seat, i.kill, i.target)))
-        {
+        if let Some(s) = mv.strategy.or_else(|| {
+            let i = mv.info.as_ref()?;
+            strategy_at(m, seat, i.kill, i.target)
+        }) {
             apply_strategy(m, seat, s);
         }
         if mv.hold {
@@ -345,11 +512,19 @@ impl BotSeat {
             r => r,
         }
         .map_err(|e| e.to_string())?;
-        self.kill = mv.info.map(|i| Kill {
+        self.shown = None;
+        self.kill = mv.info.as_ref().map(|i| Kill {
             kill: i.kill,
             spike: i.spike,
             frame: f,
         });
+        if let Some(what) = mv.info.as_ref().and_then(|i| i.missed.clone()) {
+            self.missed = Some(LetGo {
+                what,
+                frame: f,
+                count: self.missed.as_ref().map_or(0, |l| l.count) + 1,
+            });
+        }
         Ok(res)
     }
 }
@@ -369,6 +544,37 @@ impl Observed {
             }
         }
         (y - low) as i8
+    }
+}
+
+/// The piece after one key from `s` (the path contract, `movegen::Input`; the final drop included): None if the key
+/// moves nothing.
+fn press(g: &Game, s: PieceState, input: Input, twenty_g: bool) -> Option<PieceState> {
+    let (board, rules) = (g.board(), g.rules());
+    let slam = |s| {
+        if twenty_g {
+            drop_to_floor(board, rules, s)
+        } else {
+            s
+        }
+    };
+    let turn = |dir| try_rotate(board, rules, s, dir).map(|r| r.state);
+    match input {
+        Input::Left => try_shift(board, rules, s, -1).map(slam),
+        Input::Right => try_shift(board, rules, s, 1).map(slam),
+        Input::DasLeft | Input::DasRight => {
+            let dx = if input == Input::DasLeft { -1 } else { 1 };
+            let mut t = slam(try_shift(board, rules, s, dx)?);
+            while let Some(n) = try_shift(board, rules, t, dx) {
+                t = slam(n);
+            }
+            Some(t)
+        }
+        Input::Cw => turn(RotDir::Cw),
+        Input::Ccw => turn(RotDir::Ccw),
+        Input::Flip => turn(RotDir::Flip),
+        Input::SoftDrop => try_down(board, rules, s),
+        Input::SonicDrop | Input::HardDrop => Some(drop_to_floor(board, rules, s)),
     }
 }
 

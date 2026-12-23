@@ -55,7 +55,7 @@
 //!   `WeightSets::for_rules`: the set named like the rules, else `"default"`, else the built-in weights; the
 //!   built-in hand-set seed under a mod of `tb_bot::weights::SEED_MODS`); `pps` replaces the profile's.
 //! - `match_tick {inputs?: [{seat, events: [KeyEvent]}], strategy?: [{seat, strategy}], moves?: [{seat, hold,
-//!   placement: {location: {type, orientation, x, y}, spin}, strategy?, info?: {kill, spike, target}}]}` →
+//!   placement: {location: {type, orientation, x, y}, spin}, strategy?, info?: {kill, spike, target, missed?}}]}` →
 //!   `{frame, events, rejected: [{seat, reason}], needs_move: [seat], snapshot}`: exactly one frame (`world` module
 //!   docs give the order). `inputs` are for human seats, `moves` for bot seats: a TBP move as a worker's
 //!   suggestion names it (`bots` module docs: the stale-placement retry, the strategy derived from `info`).
@@ -68,6 +68,10 @@
 //!   (with `tb_bot::tbp`'s extensions, `last_cleared`, `twenty_g` and `current` included) for its worker's session,
 //!   whose suggestion is then `Bot::suggest` on that observation (`tests/bots.rs`); `frame` = the
 //!   match frame the move will be played at (`match_tick`; below 2^30, default now).
+//! - `show_keys {seat, inputs, at}` → `{cells: [[x0,y0,…]]}`: the bot seat's next move shown key by key on the
+//!   snapshot's `piece` (and `hold`, `queue`): `inputs` are the suggestion's `move_info.inputs`, `at` the match frame
+//!   each is pressed in, `cells` the piece after each. Display only; it ends with the seat's next lock, a new
+//!   `show_keys` or `match_run` (`bots::BotSeat::show_keys`).
 //! - `tbp_rules {seat}` → `{msg}`: the TBP `rules` message for a bot seat's worker session (ruleset, randomizer,
 //!   the seat's resolved profile and weights).
 //! - `tbp {id?, msg}` → `{out: [message]}`: one `tb_bot::tbp::Session` per id in this instance (a bot worker's);
@@ -99,8 +103,9 @@
 //! Play: {altitude, floor, floor_start, next_floor, rank, progress, bonus, targeting_factor, danger, grace,
 //! receive_multiplier, windup: [{frame, lines}], wounds: [clears left]}) or null, strategy, targets, targeted_by,
 //! clear: {text, piece, lines, scored_lines, spin, all_clear, b2b, combo, surge, sent, frame} or null, kill (bot
-//! seats: the last move's kill check {kill, spike, frame}) or null`. A bot seat's `piece` is its current piece where
-//! it spawned (lock 0) with the ghost below it.
+//! seats: the last move's kill check {kill, spike, frame}) or null, missed (bot seats: what `match_tick`'s moves let go
+//! on purpose: {what: the last `info.missed`, frame: that move's, count}) or null`. A bot seat's `piece` is its current
+//! piece where it spawned, or where `show_keys` has moved it (lock 0), with the ghost below it.
 
 mod bots;
 mod codes;
@@ -125,7 +130,7 @@ use tb_bot::{Profile, Profiles, WeightSets, Weights};
 use tb_engine::versus::{Strategy, MAX_PLAYERS};
 use tb_engine::{Piece, RuleConfig};
 
-use bots::{BotSpec, Move};
+use bots::{BotSpec, KeyName, Move};
 use tb_bot::de::{objects_only, parse, parse_config, variants};
 use world::{Input, Player, SeatKind, SeatSetup, SeatSpec, StrategyChange, World};
 
@@ -178,6 +183,11 @@ enum Request {
         seat: usize,
         #[serde(default)]
         frame: Option<u32>,
+    },
+    ShowKeys {
+        seat: usize,
+        inputs: Vec<KeyName>,
+        at: Vec<u32>,
     },
     TbpRules {
         seat: usize,
@@ -367,6 +377,12 @@ impl Api {
                 let world = self.world.as_mut().ok_or(NO_MATCH)?;
                 ok(&Observed {
                     start: world.observe(seat, frame)?,
+                })
+            }
+            Request::ShowKeys { seat, inputs, at } => {
+                let world = self.world.as_mut().ok_or(NO_MATCH)?;
+                ok(&ShownKeys {
+                    cells: world.show_keys(seat, &inputs, &at)?,
                 })
             }
             Request::TbpRules { seat } => {
@@ -648,6 +664,11 @@ struct Ran<'a> {
 #[derive(Serialize)]
 struct Observed {
     start: Value,
+}
+
+#[derive(Serialize)]
+struct ShownKeys {
+    cells: Vec<Vec<i8>>,
 }
 
 #[derive(Serialize)]
