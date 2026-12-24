@@ -29,10 +29,13 @@ export function formatTime(frames, digits = 3) {
 const number = (n) => n.toLocaleString('en-US');
 const lines = (n) => `${number(n)} line${n === 1 ? '' : 's'}`;
 
-/** Two heights in whole metres, or with the decimals it takes to tell them apart. */
+/** A height as the page shows it: with one decimal everywhere, so that it reads the same in every place. */
+export const metres = (m, digits = 1) => `${m.toFixed(digits)} m`;
+
+/** The two heights of a result: with two decimals when they are closer than 0.1 m. */
 function heights(a, b) {
-  const digits = [0, 1, 2].find((d) => a.toFixed(d) !== b.toFixed(d)) ?? 0;
-  return [a, b].map((m) => `${m.toFixed(digits)} m`);
+  const digits = Math.abs(a - b) < 0.1 ? 2 : 1;
+  return [metres(a, digits), metres(b, digits)];
 }
 
 /** The time of a timed objective in words: "2 minutes", "90 seconds". */
@@ -71,15 +74,13 @@ export function climbingOn(snap, rules, you) {
  *  under Expert reversed, where a climb sinks again. */
 export function climbText(snap, you, skipping) {
   const [me, bot] = [snap.seats[you], snap.seats[1 - you]].map((s) => s.zenith.altitude);
-  const m = me < bot ? Math.floor(me) : Math.ceil(me);
-  const b = bot < me ? Math.floor(bot) : Math.ceil(bot);
   if (snap.seats[you].alive) {
-    const on = `The bot is out at ${b} m. You are at ${m} m:`;
+    const on = `The bot is out at ${metres(bot)}. You are at ${metres(me)}:`;
     return me < bot ? `${on} climb past it. Give up ends the round here.` : `${on} stay above it.`;
   }
-  const goal = `It has to ${bot < me ? 'pass' : 'stay above'} your ${m} m.`;
-  if (skipping) return `Finishing the bot’s climb: ${b} m. ${goal}`;
-  return `The bot is at ${b} m. ${goal} Next round finishes its climb at once.`;
+  const goal = `It has to ${bot < me ? 'pass' : 'stay above'} your ${metres(me)}.`;
+  if (skipping) return `Finishing the bot’s climb: ${metres(bot)}. ${goal}`;
+  return `The bot is at ${metres(bot)}. ${goal} Next round finishes its climb at once.`;
 }
 
 /** The minutes the bot's climb is computed on for, at most, once you ask for the next round (NOTES.md §5). */

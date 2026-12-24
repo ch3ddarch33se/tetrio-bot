@@ -51,7 +51,7 @@ test('FFA Quick Play: attacks go through the Zenith pipeline to the other seats'
   expect(others.some((s) => s.zenith.grace > 0)).toBe(true);
   for (const s of snap.seats) expect(s.targets).toEqual([]);
   // the small boards show each seat's altitude and floor
-  await expect(page.locator('.view.small .foot .alt').first()).toHaveText(/^\d+ m · F\d+$/);
+  await expect(page.locator('.view.small .foot .alt').first()).toHaveText(/^\d+\.\d m F\d+$/);
 });
 
 test('the rule editor edits Quick Play mods through the engine and round-trips them', async ({ page }, testInfo) => {

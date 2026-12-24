@@ -163,8 +163,8 @@ test('Quick Play: out and higher, the bot climbs on, and Next round finishes tha
   const [you, bot] = await heights(page);
   expect(you).toBeGreaterThan(bot);
   const start = page.locator('#start');
-  const beat = `It has to pass your ${Math.ceil(you)} m\\. Next round finishes its climb at once\\.`;
-  await expect(page.locator('#goal')).toHaveText(new RegExp(`^The bot is at \\d+ m\\. ${beat}$`));
+  const beat = `It has to pass your ${you.toFixed(1)} m\\. Next round finishes its climb at once\\.`;
+  await expect(page.locator('#goal')).toHaveText(new RegExp(`^The bot is at \\d+\\.\\d m\\. ${beat}$`));
   await expect(start).toHaveText('Next round');
   await expect(start).toHaveAttribute('title', 'Finishes the bot’s climb at once. Then the next round starts.');
   await start.click();
@@ -179,6 +179,35 @@ test('Quick Play: out and higher, the bot climbs on, and Next round finishes tha
   await expect(countdown(page)).toHaveText('3', { timeout: 10_000 });
   await expect(result(page)).toHaveText(/^Last round: (You win|The bot wins) · /);
   expect((await seat(page)).stats.pieces).toBe(0);
+});
+
+test('Quick Play: a height reads the same wherever the page shows it', async ({ page }) => {
+  await open(page, `?mode=human&preset=quick-play&seed=3&autostart=1&${SLOW}`);
+  await climbAndTopOut(page);
+  /** Both heights, and those the page shows: in the goal line, on each board and in the bot's footer (one frame's). */
+  const look = () =>
+    page.evaluate(() => {
+      const shown = (q) => document.querySelector(q).textContent.match(/\d[\d.]* m\b/g);
+      return {
+        heights: window.__arena.snapshot().seats.map((s) => s.zenith.altitude),
+        goal: shown('#goal'),
+        you: [shown('.view.big [data-objective="altitude"]'), shown('.view.big .ov')].flat(),
+        bot: [shown('.view.small .ov'), shown('.view.small .foot')].flat(),
+        result: shown('#result'),
+      };
+    });
+  const metres = (m, digits = 1) => `${m.toFixed(digits)} m`;
+  const climbing = await look();
+  const [you, bot] = climbing.heights.map((m) => metres(m));
+  expect(climbing).toMatchObject({ goal: [bot, you], you: [you, you], bot: [null, bot], result: null });
+  await page.locator('#start').click();
+  await expect(result(page)).toHaveText(HEIGHTS);
+  // the result: two decimals for heights closer than 0.1 m, the winner's first
+  const end = await look();
+  const at = end.heights.map((m) => metres(m));
+  const digits = Math.abs(end.heights[0] - end.heights[1]) < 0.1 ? 2 : 1;
+  const both = [...end.heights].sort((a, b) => b - a).map((m) => metres(m, digits));
+  expect(end).toMatchObject({ goal: null, you: [at[0], at[0]], bot: [at[1], at[1]], result: both });
 });
 
 /**
@@ -221,7 +250,8 @@ test('Quick Play: nothing you set changes a round that only the bot still plays'
   const goal = page.locator('#goal');
   const touched = await steppedRound(page, 'train-b', async (step) => {
     // while it climbs before your eyes: another game, 30 PPS, another level
-    const climbs = /^The bot is at \d+ m\. It has to pass your \d+ m\. Next round finishes its climb at once\.$/;
+    const climbs =
+      /^The bot is at \d+\.\d m\. It has to pass your \d+\.\d m\. Next round finishes its climb at once\.$/;
     await page.locator('#game').selectOption('blitz');
     await expect(page.locator('#status')).toContainText('the new settings apply from the next game');
     await page.locator('#pps').fill('60');
@@ -293,7 +323,8 @@ test('Quick Play: while the rest is computed the page says so, draws none of it 
   await move();
   expect(await state(page)).toBe('skipping');
   await expect(page.locator('.view.big .ov .t')).toHaveText('FINISHING');
-  const goal = new RegExp(`^Finishing the bot’s climb: \\d+ m\\. It has to pass your ${Math.ceil(you)} m\\.$`);
+  const pass = `It has to pass your ${you.toFixed(1)} m\\.`;
+  const goal = new RegExp(`^Finishing the bot’s climb: \\d+\\.\\d m\\. ${pass}$`);
   await expect(page.locator('#goal')).toHaveText(goal);
   await expect(page.locator('#start')).toHaveText('Next round');
   await expect(page.locator('#start')).toBeDisabled();
@@ -370,7 +401,7 @@ test('Quick Play: the bot is out and higher: give up, climb past it, or R for ne
     await expect(start).toBeDisabled();
     while ((await seat(page, 1)).alive) await step();
     await expect(page.locator('#goal')).toHaveText(
-      /^The bot is out at \d+ m\. You are at \d+ m: climb past it\. Give up ends the round here\.$/,
+      /^The bot is out at \d+\.\d m\. You are at \d+\.\d m: climb past it\. Give up ends the round here\.$/,
     );
     await expect(start).toHaveText('Give up');
     await expect(start).toBeEnabled();
@@ -483,6 +514,8 @@ test('the words for every other end of a round, and for every kind of mistake', 
         end('tetra-league-s2', 0, s(null, 0), s('topped_out', 0)),
         end('tetra-league-s2', null, s('topped_out', 0), s('topped_out', 0)),
         end('quick-play', 0, s('topped_out', 0, 812.4), s('topped_out', 0, 640.2)),
+        end('quick-play', 0, s('topped_out', 0, 812.4), s('topped_out', 0, 812.3)),
+        // closer than 0.1 m: with two decimals
         end('quick-play', 1, s('topped_out', 0, 812.31), s('topped_out', 0, 812.38)),
         // the bot passed you, and the round was over; you topped out a hair above it
         end('quick-play', 1, s('topped_out', 0, 86.001), s(null, 0, 86.004)),
@@ -509,16 +542,17 @@ test('the words for every other end of a round, and for every kind of mistake', 
       time: [formatTime(3599.9, 1), formatTime(4344, 1), formatTime(61)],
     };
   });
-  expect(said.rounds.map((r) => r.winner)).toEqual([0, null, 0, 1, 1, 0, 1, 0, 0, 0, 0, 1, null]);
+  expect(said.rounds.map((r) => r.winner)).toEqual([0, null, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 1, null]);
   expect(said.rounds.map((r) => r.text)).toEqual([
     'You win by KO',
     'Draw',
-    'You win · 812 m to 640 m',
-    'The bot wins · 812.4 m to 812.3 m',
-    'The bot wins · 86 m to 86 m (by less than 1 cm)',
-    'You win · 86 m to 86 m (by less than 1 cm)',
-    'The bot wins · 1 m to 1 m (it stayed in longer)',
-    'You win · 1 m to 1 m (you stayed in longer)',
+    'You win · 812.4 m to 640.2 m',
+    'You win · 812.4 m to 812.3 m',
+    'The bot wins · 812.38 m to 812.31 m',
+    'The bot wins · 86.00 m to 86.00 m (by less than 1 cm)',
+    'You win · 86.00 m to 86.00 m (by less than 1 cm)',
+    'The bot wins · 1.20 m to 1.20 m (it stayed in longer)',
+    'You win · 1.20 m to 1.20 m (you stayed in longer)',
     'You win · 40 lines in 1:12.4',
     'You win · the bot topped out',
     'You win · 48,210 to 39,870 points',
@@ -571,20 +605,20 @@ test('Quick Play in words: who has to do what, and who has a round that ended un
     };
   });
   expect(said.goals).toEqual([
-    'The bot is at 640 m. It has to pass your 813 m. Next round finishes its climb at once.',
-    'Finishing the bot’s climb: 655 m. It has to pass your 813 m.',
-    'The bot is out at 813 m. You are at 640 m: climb past it. Give up ends the round here.',
-    'The bot is at 816 m. It has to stay above your 812 m. Next round finishes its climb at once.',
-    'Finishing the bot’s climb: 816 m. It has to stay above your 812 m.',
-    'The bot is out at 812 m. You are at 816 m: stay above it.',
+    'The bot is at 640.9 m. It has to pass your 812.3 m. Next round finishes its climb at once.',
+    'Finishing the bot’s climb: 655.1 m. It has to pass your 812.3 m.',
+    'The bot is out at 812.3 m. You are at 640.9 m: climb past it. Give up ends the round here.',
+    'The bot is at 815.2 m. It has to stay above your 812.3 m. Next round finishes its climb at once.',
+    'Finishing the bot’s climb: 815.2 m. It has to stay above your 812.3 m.',
+    'The bot is out at 812.3 m. You are at 815.2 m: stay above it.',
   ]);
   expect(said.ends).toEqual([
-    { winner: 1, text: 'The bot wins · 812 m to 641 m' },
-    { winner: 0, text: 'You win · 812 m to 641 m (stopped after 15 more minutes)' },
-    { winner: 1, text: 'The bot wins · 815 m to 812 m (stopped after 15 more minutes)' },
+    { winner: 1, text: 'The bot wins · 812.3 m to 640.9 m' },
+    { winner: 0, text: 'You win · 812.3 m to 640.9 m (stopped after 15 more minutes)' },
+    { winner: 1, text: 'The bot wins · 815.2 m to 812.3 m (stopped after 15 more minutes)' },
     // equal heights: the later to leave play, which is the one still climbing
-    { winner: 1, text: 'The bot wins · 812 m to 812 m (it stayed in longer, stopped after 15 more minutes)' },
-    { winner: 0, text: 'You win · 812 m to 812 m (you stayed in longer)' },
+    { winner: 1, text: 'The bot wins · 812.30 m to 812.30 m (it stayed in longer, stopped after 15 more minutes)' },
+    { winner: 0, text: 'You win · 812.30 m to 812.30 m (you stayed in longer)' },
   ]);
 });
 
@@ -866,11 +900,8 @@ test('a change of game every round leaves the other modes their own ruleset', as
 });
 
 test('the bot moves its piece key by key and notes what it let go, on a stepped clock', async ({ page }) => {
-  test.setTimeout(120_000);
-  // (seed 9: notes at frames 550 and 839)
-  const step = await steppedClock(page, '?mode=human&preset=40l&seed=9&profile=train-d&maxframes=900');
+  test.setTimeout(240_000);
   const { missedText } = await import('../../arena/js/versus.js');
-  await page.evaluate(() => window.__arena.start());
   const look = () =>
     page.evaluate(() => {
       const s = window.__arena.snapshot();
@@ -886,28 +917,35 @@ test('the bot moves its piece key by key and notes what it let go, on a stepped 
         stage: JSON.stringify([...document.querySelectorAll('canvas.board')].map((c) => c.getBoundingClientRect())),
       };
     });
-  let last = await look();
-  const { stage } = last;
-  const places = [new Set()];
-  let notes = 0;
-  while ((await step()) === 'running') {
-    const now = await look();
-    if (now.pieces > last.pieces) places.push(new Set());
-    if (now.cells) places.at(-1).add(now.cells);
-    const due = now.missed && now.frame - now.missed.frame <= 120;
-    expect(now.note, `frame ${now.frame}`).toBe(due ? missedText(now.missed.what) : null);
-    if (now.missed) {
-      expect(now.count).toBe(`${now.missed.count} mistake${now.missed.count === 1 ? '' : 's'}`);
-      notes = now.missed.count;
+  // ten seconds of Tetra League on one seed after the other until three of them have had a note: no single seed has to
+  // (with the bot of 2026-12-24 all but one of the first 30 seeds have)
+  let noted = 0;
+  for (let seed = 1; noted < 3; seed++) {
+    expect(seed, `${noted} of the first ${seed - 1} seeds had a note`).toBeLessThanOrEqual(8);
+    const url = `?mode=human&preset=tetra-league-s2&seed=${seed}&profile=train-b&maxframes=600`;
+    const step = await steppedClock(page, url);
+    await page.evaluate(() => window.__arena.start());
+    let last = await look();
+    const { stage } = last;
+    const places = [new Set()];
+    while ((await step()) === 'running') {
+      const now = await look();
+      const at = `seed ${seed}, frame ${now.frame}`;
+      if (now.pieces > last.pieces) places.push(new Set());
+      if (now.cells) places.at(-1).add(now.cells);
+      const due = now.missed && now.frame - now.missed.frame <= 120;
+      expect(now.note, at).toBe(due ? missedText(now.missed.what) : null);
+      const count = now.missed?.count;
+      expect(now.count, at).toBe(count ? `${count} mistake${count === 1 ? '' : 's'}` : '');
+      expect(now.stage, `${at}: nothing moves`).toBe(stage);
+      last = now;
     }
-    expect(now.stage, `frame ${now.frame}: nothing moves`).toBe(stage);
-    last = now;
+    if (last.missed) noted++;
+    // most pieces are seen in more places than where they spawn
+    const moved = places.slice(0, -1).filter((p) => p.size > 1).length;
+    expect(moved, `seed ${seed}`).toBeGreaterThan((places.length - 1) / 2);
+    expect(await page.evaluate(() => [window.__arena.unshown, window.__arena.rejected])).toEqual([0, 0]);
   }
-  expect(notes).toBeGreaterThan(0);
-  // most pieces are seen in more places than where they spawn
-  const moved = places.slice(0, -1).filter((p) => p.size > 1).length;
-  expect(moved).toBeGreaterThan((places.length - 1) / 2);
-  expect(await page.evaluate(() => [window.__arena.unshown, window.__arena.rejected])).toEqual([0, 0]);
 });
 
 test('a level without a human layer keeps its piece at the spawn until it locks', async ({ page }) => {
@@ -925,7 +963,7 @@ test('a level without a human layer keeps its piece at the spawn until it locks'
 });
 
 test('the notes can be turned off, and that is remembered in every mode', async ({ page }) => {
-  const step = await steppedClock(page, '?mode=human&preset=40l&seed=4&profile=train-d&maxframes=1800');
+  const step = await steppedClock(page, '?mode=human&preset=tetra-league-s2&seed=2&profile=train-b&maxframes=1800');
   await page.evaluate(() => window.__arena.start());
   const note = page.locator('.view[data-seat="1"] .note');
   while (!(await seat(page, 1)).missed) expect(await step()).toBe('running');
@@ -947,7 +985,7 @@ test('the notes can be turned off, and that is remembered in every mode', async 
 
 test('Duel and FFA show neither notes nor counts, for any bot', async ({ page }) => {
   for (const mode of ['duel', 'ffa']) {
-    const step = await steppedClock(page, `?mode=${mode}&preset=40l&seed=4&profile=train-d&maxframes=1800`);
+    const step = await steppedClock(page, `?mode=${mode}&preset=tetra-league-s2&seed=2&profile=train-b&maxframes=1800`);
     await page.evaluate(() => window.__arena.start());
     const letGo = () => page.evaluate(() => window.__arena.snapshot().seats.map((s) => s.missed !== null));
     while (!(await letGo()).slice(1).includes(true)) expect(await step()).toBe('running');

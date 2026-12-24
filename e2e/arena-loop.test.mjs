@@ -188,9 +188,9 @@ function watchSeat(engine, seat) {
 
 test('the keys of a training bot are seen at their times, and what it let go is counted', async () => {
   const engine = await load(wasmUrl());
-  const rules = engine.call({ op: 'preset', name: '40l' }).rules;
-  // (40 Lines: no garbage, so no plan goes stale)
-  const seats = [{ kind: 'bot', profile: 'train-d' }];
+  const rules = engine.call({ op: 'preset', name: 'tetra-league-s2' }).rules;
+  // (alone: no garbage, so no plan goes stale)
+  const seats = [{ kind: 'bot', profile: 'train-b' }];
   assert.ok(engine.call({ op: 'match_new', rules, seed: 4, seats }).ok);
   const pace = [paceOf(engine.call({ op: 'tbp_rules', seat: 0 }).msg.profile.pps)];
   let seen;

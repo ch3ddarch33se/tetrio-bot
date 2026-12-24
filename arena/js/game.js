@@ -200,7 +200,11 @@ export class Game {
     this.#human = seats.findIndex((s) => s.kind === 'human'); // the keyboard drives the first human seat
     this.#bots = seats.flatMap((s, seat) =>
       s.kind === 'bot'
-        ? [{ seat, pace: pace[seat] ?? 0, pace0: pace[seat] ?? 0, piece: -1, spawn: 0, last: null, lastKeys: 1, lastWasted: 0, human: false, obs: 0, at: 0, due: 0, rows: 0, seq: 0, start: null, early: false, asked: false, held: null, move: null, keys: 1, wasted: 0, retry: false, rejects: 0 }]
+        ? [{
+            seat, pace: pace[seat] ?? 0, pace0: pace[seat] ?? 0, piece: -1, spawn: 0, last: null, lastKeys: 1,
+            lastWasted: 0, human: false, obs: 0, at: 0, due: 0, rows: 0, seq: 0, start: null, early: false,
+            asked: false, held: null, move: null, keys: 1, wasted: 0, retry: false, rejects: 0,
+          }]
         : [],
     );
     this.#strategy = new Map();

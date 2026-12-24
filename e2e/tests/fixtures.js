@@ -58,32 +58,46 @@ export async function open(page, query = '') {
  * Opens `url` on a clock that only the test moves, independent of the machine's load: the page's clock
  * (requestAnimationFrame, performance.now) is Playwright's, and every bot request is answered before the next step (as
  * e2e/arena-loop.test.mjs does in node; a request the pool holds until its worker is up counts as the worker's hello,
- * answered by its reply without a bot id: {up}, or the load error). Returns the step: one animation frame (16 ms, at
- * most one game frame), which resolves to the arena's state after it.
+ * answered by its reply without a bot id: {up}, or the load error). The requests of a worker that is ended are over,
+ * and a match that is finished or stopped waits for none. Returns the step: one animation frame (16 ms, at most one
+ * game frame), which resolves to the arena's state after it.
  */
 export async function steppedClock(page, url) {
   await page.addInitScript(() => {
     window.__requests = 0;
     const Base = window.Worker;
     window.Worker = class extends Base {
+      #open = 0;
       constructor(...args) {
         super(...args);
         this.addEventListener('message', (e) => {
-          if (e.data?.seq !== undefined || e.data?.id === undefined) window.__requests--;
+          if (e.data?.seq !== undefined || e.data?.id === undefined) this.#count(-1);
         });
       }
       postMessage(message, ...rest) {
-        if (message?.seq !== undefined || message?.hello) window.__requests++;
+        if (message?.seq !== undefined || message?.hello) this.#count(1);
         super.postMessage(message, ...rest);
+      }
+      terminate() {
+        this.#count(-this.#open);
+        super.terminate();
+      }
+      #count(n) {
+        this.#open += n;
+        window.__requests += n;
       }
     };
   });
   await page.clock.install({ time: 0 });
   await open(page, url);
   await page.clock.pauseAt(10_000);
+  const settled = () => {
+    const { state } = window.__arena;
+    return window.__requests > 0 && state !== 'finished' && state !== 'stopped' ? null : state;
+  };
   const state = async () => {
     let s;
-    while ((s = await page.evaluate(() => (window.__requests > 0 ? null : window.__arena.state))) === null);
+    while ((s = await page.evaluate(settled)) === null);
     return s;
   };
   return async () => {
