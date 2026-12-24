@@ -153,9 +153,9 @@ train-u 0.790 [0.728, 0.841]. Against the standard levels (40 games from seed 97
 0.974], vs easy 0.000 [0.000, 0.088]; train-b vs easy 0.300 [0.181, 0.454], vs medium 0.000 [0.000, 0.088]; train-s vs
 medium 0.100 [0.040, 0.231], vs hard 0.000 [0.000, 0.088]; train-ss vs hard 0.000 [0.000, 0.088]; train-x vs hard 0.150
 [0.071, 0.291], vs expert 0.000 [0.000, 0.088]. Calm solo games of 300 pieces (`custom`, no garbage; as `bench solo
---preset custom --tests free --pieces 300` plays them): train-d 172 top outs in 4 000, train-c 14 in 2 000, train-b 2,
-train-a 3 and train-s 3 in 1 000, train-ss 2 in 400, train-u and train-x 0 in 300. PPS, APM, VS and habits of each
-level: NOTES.md §3.6.
+--preset custom --tests free --pieces 300 --seeds <N> --a level=<level>` plays them): train-d 172 top outs in 4 000,
+train-c 14 in 2 000, train-b 2, train-a 3 and train-s 3 in 1 000, train-ss 2 in 400, train-u and train-x 0 in 300. PPS,
+APM, VS and habits of each level: NOTES.md §3.6.
 
 ## Attack per piece per preset
 

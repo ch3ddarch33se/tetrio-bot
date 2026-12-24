@@ -1370,11 +1370,12 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
   2026-12-16T01:00Z, 35 767 ranked players). Asked (DECISION, 2026-12-24): PPS within 5 %, APM within 10 %. Measured on
   2026-12-24 on seeds no fit used (from 90010001, train-d from 91000001): the level against itself on `tetra-league-s2`
   with the shipped `weights.json`, matches played to their end, 3 000 at train-d, 600 at -c, 300 at -b, -a and -s, 200
-  at -ss, 150 at -u and -x; one standard error of the APM is 1 to 2 %. `bench duel --a level=<level> --games 200` plays
-  100 such matches (every seed from both sides, which for a level against itself is the same match twice). APM = attack
-  before cancelling per minute, as TETR.IO's `apm`; VS = 100 × (attack + garbage cleared) per second. These are averages
-  of a rank, not a promise of equal strength: a person of that rank attacks, defends and errs in other proportions. The
-  levels clear more garbage than their ranks (VS), most of all train-d, -c and -b.
+  at -ss, 150 at -u and -x; one standard error of the APM is 1 to 2 %. `bench duel --preset tetra-league-s2 --a
+  level=<level> --b level=<level> --games 200 --max-pieces 20000` plays 100 such matches (every seed from both sides,
+  which for a level against itself is the same match twice). APM = attack before cancelling per minute, as TETR.IO's
+  `apm`; VS = 100 × (attack + garbage cleared) per second. These are averages of a rank, not a promise of equal
+  strength: a person of that rank attacks, defends and errs in other proportions. The levels clear more garbage than
+  their ranks (VS), most of all train-d, -c and -b.
 
   | level | rank | PPS rank / duel | APM rank / duel | VS rank / duel | attack per piece rank / duel | in danger / else |
   |---|---|---:|---:|---:|---:|---:|
