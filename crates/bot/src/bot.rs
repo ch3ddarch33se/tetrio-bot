@@ -602,6 +602,7 @@ impl Bot {
                 kill: false,
                 spike: 0,
                 target: None,
+                buried: false,
                 nodes: 0,
             }
         };
@@ -731,7 +732,11 @@ impl Bot {
                     && no_worse(st)
                     && covered(st) <= cells_before
             };
-            match prof.human.filter(|_| calm || in_trouble) {
+            // (nor is anything let go while garbage already on its way puts the opponent out: nobody is spared then)
+            match prof
+                .human
+                .filter(|_| (calm || in_trouble) && !verdict.buried)
+            {
                 Some(_) if let_live => {
                     let quiet = self.weights.for_mode(danger, emergency, false);
                     let p = Params {

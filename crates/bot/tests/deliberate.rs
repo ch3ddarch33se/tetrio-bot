@@ -485,8 +485,9 @@ fn some_levels_let_things_go_in_danger_where_it_does_no_harm() {
             None => {
                 none += 1;
                 assert_eq!(a.played, a.best, "{k}");
-                // a chance is taken there only when nothing else keeps the stack down
-                if info.chance.is_some() && !info.kill && o.incoming.is_empty() && !o.well_left {
+                // a chance is taken there only when nothing else keeps the stack down (or the opponent is buried)
+                let drawn = !info.kill && o.incoming.is_empty() && !o.well_left;
+                if info.chance.is_some() && drawn && !buried(&rules, o) {
                     let other = (0..a.roots.len()).any(|i| {
                         a.roots[i].2 > -5e6 && !is_chance(&a.roots[i].3) && a.heights[i] <= a.height
                     });
@@ -749,7 +750,7 @@ fn miss_0_plays_the_best_root_and_miss_1_never_takes_a_chance() {
         assert_eq!(a.s.info.missed, None, "{k}");
         taken += a.s.info.chance.is_some() as u32;
         let a = ask(&rules, w, with(base, 1.0, 0, 0.5), k as u64, o);
-        let blow = a.s.info.kill || a.s.info.missed == Some(Missed::Finish);
+        let blow = a.s.info.kill || a.s.info.missed == Some(Missed::Finish) || buried(&rules, o);
         // (an open well given up before is taken)
         let well = o.well_left && a.s.info.chance == Some(Chance::FourLines);
         let alternative = (0..a.roots.len())
@@ -813,8 +814,9 @@ fn deliberate_rates_match_the_profile() {
     for (k, o) in obs.iter().enumerate() {
         let a = ask(&rules, w, p, k as u64, o);
         let info = &a.s.info;
-        // (in danger, in the middle of a kill and at a well left before nothing is drawn)
-        let drawn = info.danger.max(a.ahead) < 0.5 && !info.kill;
+        // (in danger, in the middle of a kill, against an opponent already buried and at a well left before nothing is
+        // drawn)
+        let drawn = info.danger.max(a.ahead) < 0.5 && !info.kill && !buried(&rules, o);
         let well = o.well_left && info.chance == Some(Chance::FourLines);
         if !drawn || well || info.missed == Some(Missed::Finish) {
             continue;
@@ -892,10 +894,10 @@ fn skimmed_lines_match_the_profile() {
             assert_eq!(all.s, none.s, "{k}");
             assert_eq!(part.s, none.s, "{k}");
             // no line to skim was left standing on a calm board: each covers a cell or leaves a stack in danger
-            // (going for a kill the bot skims nothing)
+            // (going for a kill or against an opponent already buried the bot skims nothing)
             let best = &all.roots[all.best].3;
             let calm = all.s.info.danger.max(all.ahead) < 0.3 && !all.s.info.kill;
-            if calm && best.lines == 0 && !is_chance(best) {
+            if calm && !buried(&rules, o) && best.lines == 0 && !is_chance(best) {
                 let line = (0..all.roots.len()).find(|&i| {
                     all.roots[i].2.is_finite()
                         && plain_single(&all.roots[i].3)
@@ -1040,11 +1042,70 @@ fn out_after(rules: &RuleConfig, o: &OpponentView, lines: u32) -> bool {
         .any(|&p| collides(&b, rules, spawn_state(rules, p)))
 }
 
+/// The garbage pending at the only opponent already reaches their need (`Sim::need`, whichever piece they spawn next):
+/// they are out without another attack.
+fn buried(rules: &RuleConfig, o: &Observation) -> bool {
+    let foe = &o.opponents[0];
+    let spawns = if foe.hold.is_none() { 1..3 } else { 1..2 };
+    foe.pending >= Sim::new(rules, o, 1, 0).need(&foe.board, &foe.queue[spawns])
+}
+
+/// An opponent whom the garbage already on its way buries is not spared (NOTES.md §3.6). At every such position of whole
+/// duels a bot that would let everything go plays its best move and reports nothing; so it does at the blows it holds
+/// back once as many lines as the opponent needs are pending there. One line fewer, and the opponent is spared again.
+#[test]
+fn an_opponent_already_buried_is_not_spared() {
+    let (mut met, mut blows, mut held) = (0, 0, 0);
+    for (name, seeds) in [("train-c", 1..11), ("train-s", 1..11), ("train-ss", 1..6)] {
+        let all = skimming(with(level(name), 1.0, 1, 0.8), 1.0);
+        let (rules, obs) = blow_positions(level(name), seeds);
+        let w = shipped(&rules);
+        for (k, o) in obs.iter().enumerate() {
+            let a = ask(&rules, w, all, k as u64, o);
+            if buried(&rules, o) {
+                met += 1;
+                blows += a.s.info.kill as u32;
+                assert_eq!((a.played, a.s.info.missed), (a.best, None), "{name} {k}");
+                continue;
+            }
+            if a.s.info.missed != Some(Missed::Finish) {
+                continue;
+            }
+            // the same blow with ever more garbage on its way: held back until it is not needed any more
+            let mut more = o.clone();
+            while !buried(&rules, &more) {
+                held += 1;
+                let b = ask(&rules, w, all, k as u64, &more);
+                assert_eq!(
+                    b.s.info.missed,
+                    Some(Missed::Finish),
+                    "{name} {k}: {:?}",
+                    more.opponents[0].pending
+                );
+                more.opponents[0].pending += 1;
+            }
+            let b = ask(&rules, w, all, k as u64, &more);
+            assert_eq!(
+                (b.played, b.s.info.missed),
+                (b.best, None),
+                "{name} {k}: buried"
+            );
+            blows += b.s.info.kill as u32;
+        }
+    }
+    println!("{met} moves against an opponent already buried, {blows} blows on that are not needed, {held} held back");
+    assert!(
+        met >= 30 && blows >= 30 && held >= 30,
+        "{met} {blows} {held}"
+    );
+}
+
 /// The rule for a finishing blow (NOTES.md §3.6) on positions of duels in which the kill check finds one. While the
 /// decision to let the opponent live holds, the bot plays another move than the same bot without mistakes, and one
 /// that does not send the attack that puts the opponent out as far as the observation tells: with what is pending
 /// there and what the move sends in their board, the next piece still spawns. `Missed::Finish` is reported for exactly
-/// these moves: not when the decision is to go for the kill, not without a blow, not in danger.
+/// these moves: not when the decision is to go for the kill, not without a blow, not in danger, not against an opponent
+/// who is already buried.
 #[test]
 fn a_finishing_blow_let_go_is_really_let_go() {
     let (mut spared, mut sent, mut taken, mut quiet) = (0, 0, 0, 0);
@@ -1078,7 +1139,7 @@ fn a_finishing_blow_let_go_is_really_let_go() {
             }
             let a = ask(&rules, w, p, seed, o);
             let calm = a.s.info.danger.max(a.ahead) < 0.5;
-            let lives = blow && calm && finish_missed(seed, o.pieces, 0.5);
+            let lives = blow && calm && !buried(&rules, o) && finish_missed(seed, o.pieces, 0.5);
             assert_eq!(
                 a.s.info.missed == Some(Missed::Finish),
                 lives,
@@ -1121,10 +1182,10 @@ fn a_finishing_blow_let_go_is_really_let_go() {
 }
 
 /// The same rule over whole duels: the last attack before a knockout never carries the report, no move goes for the kill
-/// while the decision holds, and the bot does not play harder to make up for it: the two pieces after a blow let go score
-/// a chance no more often than any two pieces of the level, and the next answer, its time included, is that of a fresh
-/// bot which has not seen what was let go. (A blow that is on is plain to see, taken or not: such pieces take a little
-/// less time than the others.)
+/// while the decision holds (an opponent already buried ends it), and the bot does not play harder to make up for it:
+/// the two pieces after a blow let go score a chance no more often than any two pieces of the level, and the next
+/// answer, its time included, is that of a fresh bot which has not seen what was let go. (A blow that is on is plain to
+/// see, taken or not: such pieces take a little less time than the others.)
 #[test]
 fn an_opponent_let_live_is_not_finished_at_once() {
     /// The blow was let go, lines sent, a chance scored, time in piece times, a blow was on.
@@ -1141,7 +1202,7 @@ fn an_opponent_let_live_is_not_finished_at_once() {
         let p = level(name);
         let miss = p.human.unwrap().miss;
         let fpp = frames_per_piece(p.pps) as f64;
-        for seed in 1..=16 {
+        for seed in 1..=36 {
             let mut m = Match::new(Arc::clone(&rules), 2, seed);
             let mut ds: Vec<Driver> = (0..2)
                 .map(|s| {
@@ -1165,7 +1226,8 @@ fn an_opponent_let_live_is_not_finished_at_once() {
                         "{name} {seed}: after a blow let go"
                     );
                 }
-                let holds = finish_missed(bot_seed(seed, seat), l.len() as u32, miss);
+                let holds =
+                    finish_missed(bot_seed(seed, seat), l.len() as u32, miss) && !buried(&rules, o);
                 let root = State::root(o);
                 let ahead = eval.danger(&w, &root, 2 * frames_per_piece(p.pps));
                 assert!(
@@ -1224,7 +1286,7 @@ fn an_opponent_let_live_is_not_finished_at_once() {
         time(1, 1)
     );
     assert!(
-        knockouts == 32 && spared >= 25 && later >= 20,
+        knockouts == 72 && spared >= 25 && later >= 20,
         "{knockouts} {spared} {later}"
     );
     let sd = (rate(1) * (1.0 - rate(1)) / n[0] as f64).sqrt();
