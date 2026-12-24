@@ -410,7 +410,7 @@ impl Profiles {
                 3,
                 0.556,
                 Lets {
-                    miss: [0.61, 0.05, 0.05, 0.9],
+                    miss: [0.2, 0.05, 0.05, 0.9],
                     in_danger: false,
                     weaker: (16, 1.0),
                     skim: 0.0,
@@ -423,7 +423,7 @@ impl Profiles {
                 4,
                 0.568,
                 Lets {
-                    miss: [0.58, 0.05, 0.05, 0.95],
+                    miss: [0.15, 0.05, 0.05, 0.95],
                     in_danger: false,
                     weaker: (18, 1.0),
                     skim: 0.0,
@@ -436,7 +436,7 @@ impl Profiles {
                 5,
                 0.613,
                 Lets {
-                    miss: [0.52, 0.05, 0.05, 1.0],
+                    miss: [0.1, 0.05, 0.05, 1.0],
                     in_danger: false,
                     weaker: (20, 1.0),
                     skim: 0.0,
