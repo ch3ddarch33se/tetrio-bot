@@ -3,7 +3,7 @@
 // (src/compiler.ts), a missing library (src/library.ts), a token on the command line.
 import "./compiler";
 import { afterAll, expect, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { optimizerOn } from "../src/compiler";
@@ -15,7 +15,18 @@ const ROOM = resolve(import.meta.dir, "..");
 /** What a child gets of the environment: not the switch these tests run with. */
 const ENV = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" };
 
-function child(extra: string[], role = "bot", start = ["bun", "start", "--"], terminal?: object) {
+interface ChildOptions {
+  role?: string;
+  start?: string[];
+  /** The child gets a terminal of its own (`Bun.spawn`) instead of pipes. */
+  terminal?: object;
+  env?: Record<string, string>;
+}
+
+function child(
+  extra: string[],
+  { role = "bot", start = ["bun", "start", "--"], terminal, env }: ChildOptions = {}
+) {
   const a = makeAccount("standin-bot", role);
   const tokenFile = join(TMP, `token-${role}`);
   writeFileSync(tokenFile, a.token);
@@ -29,7 +40,8 @@ function child(extra: string[], role = "bot", start = ["bun", "start", "--"], te
       CARGO_NET_OFFLINE: "true",
       BUN_OPTIONS: "--preload=./test/child.ts", // reaches the program through `bun start` too
       STANDIN_ROLE: role,
-      STANDIN_LOG: log
+      STANDIN_LOG: log,
+      ...env
     }
   });
   let text = "";
@@ -86,13 +98,15 @@ test("terminal commands, then Ctrl-C leaves the room and closes the connection",
 
 /** The connector has left the room and closed the connection, and its processes have ended. */
 async function hasLeft(log: string) {
-  const t0 = Date.now();
-  while (!existsSync(log)) {
-    if (Date.now() - t0 > 10_000) throw new Error("the program ended without leaving, or did not end");
-    await Bun.sleep(10);
+  let seen: any;
+  for (const t0 = Date.now(); !seen; await Bun.sleep(10)) {
+    try {
+      seen = JSON.parse(readFileSync(log, "utf8")); // written at the program's end
+    } catch {
+      if (Date.now() - t0 > 10_000) throw new Error("the program ended without leaving, or did not end");
+    }
   }
-  await Bun.sleep(100); // the file is written at the program's end
-  const { commands, open, violations } = JSON.parse(readFileSync(log, "utf8"));
+  const { commands, open, violations } = seen;
   expect(commands.slice(commands.indexOf("room.join") + 1)).toContain("room.leave");
   expect([open, violations]).toEqual([0, []]);
 }
@@ -110,9 +124,8 @@ for (const [signal, line] of [["SIGTERM", "Stopped"], ["SIGHUP", "The terminal w
 }
 
 test("Ctrl-C while the bot signs in: it ends at once and closes the connection", async () => {
-  const c = child(["--level", "train-b"]);
-  await c.waitFor("TETR.IO confirms");
-  await Bun.sleep(30);
+  const c = child(["--level", "train-b"], { env: { STANDIN_SILENT: "server.authorize" } });
+  await c.waitFor("Not answered: server.authorize");
   c.p.kill("SIGINT");
   expect(await c.p.exited).toBe(0);
   await c.reader;
@@ -124,7 +137,7 @@ test("Ctrl-C while the bot signs in: it ends at once and closes the connection",
 test("closing the terminal's window leaves the room", async () => {
   let text = "";
   const terminal = { data: (_: unknown, chunk: Uint8Array) => void (text += new TextDecoder().decode(chunk)) };
-  const c = child(["--level", "train-b"], "bot", ["bun", "start", "--"], terminal);
+  const c = child(["--level", "train-b"], { terminal });
   const t0 = Date.now();
   while (!text.includes("Joined room ABCD.") && Date.now() - t0 < 20_000) await Bun.sleep(10);
   expect(text).toContain("Joined room ABCD.");
@@ -144,7 +157,7 @@ test("quit from the terminal", async () => {
 }, 60_000);
 
 test("a user account: stops before connecting, exit code 1", async () => {
-  const c = child(["--level", "train-b"], "user");
+  const c = child(["--level", "train-b"], { role: "user" });
   expect(await c.p.exited).toBe(1);
   await c.reader;
   expect(c.text()).toContain("not marked as a bot");
@@ -166,7 +179,7 @@ test("started the way `bun start` starts the program, the engine's fault does no
 
 /** The program started by `start` prints one sentence and has read and opened nothing. */
 async function refuses(start: string[], extra: string[], sentence: RegExp) {
-  const c = child(extra, "bot", start);
+  const c = child(extra, { start });
   expect(await c.p.exited).toBe(2);
   await c.reader;
   expect(c.text()).toMatch(sentence);

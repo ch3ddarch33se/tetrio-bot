@@ -2071,7 +2071,8 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
   the terminal (the owner's chat cannot do it); while silenced it writes nothing in the chat. Why a first connection
   fails is in the library's event `client.ribbon.error` only, which comes with `logging` "none" too: its first line is
   added to "Stopped: Failed to connect: Connection timeout", without addresses, query strings and anything like a token
-  (`cause` in `account.ts`).
+  (`cause` in `account.ts`). A bare "Error" is left out: bun loses an error's message from `stack` when a garbage
+  collection runs before the first look at it (1.3.11, seen in the tests).
   src: `classes/ribbon/index.ts` `#runMessage`, `#onError`, `types/events/in/staff.ts`
 - **Requests.** The library waits for ever for an answer and fails only on a notification of type "err"
   (`classes/client/index.ts` `wrap`). DECISION: signing in may take 20 s, entering a room 10 s, any other request 5 s;
@@ -2141,8 +2142,8 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
   most one change per 30 frames (the client's cooldown, §2.7). DECISION: no payback, which needs to know who targets
   the bot. With one opponent nothing is sent but the library's own first message ("even").
 - **Rules each round.** `rules` carries the round's options as `tetrio_options` (TBP extension, `tbp.rs`), without
-  `seed`, `username` and `gameid`: the hidden queue follows from the seed, and the program needs none of them (14
-  suggestions were the same with the seed, with another and with none). They are imported like
+  `seed`, `username` and `gameid`: the hidden queue follows from the seed, and the program needs none of them (review of
+  2026-12-24: 14 suggestions were the same with the seed, with another and with none). They are imported like
   `RuleConfig::from_tetrio_options`, but unknown options are ignored and listed in `ready.ignored`; the connector prints
   one warning naming them (not `presets`, the preset's name). DECISION: `seed` is a new random number each round (the
   same one if the program is restarted in the round). The bot draws its deliberate mistakes and the wander of its pace
@@ -2257,10 +2258,10 @@ Tests (`cd room && bun run test`; plain `bun test` says so and stops, see `troub
   with their reasons, a token that is not accepted; joining, hosting and each command refused or not answered; a full
   room, a freed seat, a refused one; moved out and back by somebody else (it plays, also when the round starts at once);
   moved back while it sits out for a reason of its own (it leaves again, one chat line); `play` in a room it cannot
-  play; a bot program that hangs in a round, between two, and twice; pieces without a plan; the winner with and without
-  `game.advance`, a round whose end was not heard; the connection lost twice in a round (same boards on both sides
-  afterwards); a move to another worker while joining; no connection at the sign-in, with and without a known cause; no
-  network at all.
+  play, and a warning that comes while `play` is answered; a bot program that hangs in a round, between two, and twice;
+  pieces without a plan; the winner with and without `game.advance`, a round whose end was not heard; the connection
+  lost twice in a round (same boards on both sides afterwards); a move to another worker while joining; no connection at
+  the sign-in, with and without a known cause; no network at all.
   A fault of the runtime behind an earlier form of that test (2026-12-24): after a wait (`await`, `yield`) an `async`
   function or a generator may leave its inner functions with old values of its variables. A full garbage collection
   drops the code of a function that is not running once that code is 5 s old (15 s once it has run often): the age of

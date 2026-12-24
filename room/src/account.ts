@@ -31,7 +31,7 @@ const secretLike = (s: string) => /[a-z]/.test(s) && (/\d/.test(s) || (s.length 
 export const cause = (text: unknown) => {
   const line = plain(String(text ?? "").split("\n")[0])
     .replace(/^(Connection error:|Connect error:|\[\d+\]|Aggregated Connect Errors:)\s*/, "")
-    .replace(/^\w*Error: /, "")
+    .replace(/^\w*Error(: |$)/, "") // the name alone is no cause
     // an address with the word before it: "connection to 'wss://…' failed"
     .replace(/(\s+(to|at|from))?\s*['"(<]*(\w[\w+.-]*:\/\/[^\s'"<>)]*|\b\d+(\.\d+){3}(:\d+)?)['">)]*/gi, "")
     .replace(/\?[^\s'"?]*=[^\s'"]*/g, "");

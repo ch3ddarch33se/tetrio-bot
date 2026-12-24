@@ -273,6 +273,7 @@ test("the cause of a failed connection: no address, no query string, nothing lik
       "Expected 101 status code for /ribbon/abc"],
     ["Connection error: ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION", "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION"],
     ["Connection error: \u001b[31mred\u0007", "red"],
+    ["Connection error: Error\n    at connect (x.ts:1:2)", ""], // bun's `stack` after a garbage collection
     ["Aggregated Connect Errors:", ""],
     ["Connection error: ", ""]
   ];

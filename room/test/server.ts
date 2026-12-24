@@ -368,8 +368,9 @@ export class StandIn {
     const c = new Conn(this, url);
     this.socketsOpened++;
     if (this.refuseSockets || this.offline) {
-      const error = this.socketError && new Error(this.socketError);
       setTimeout(() => {
+        // made here, as bun does: a garbage collection before the first look at `stack` takes the message out of it
+        const error = this.socketError && new Error(this.socketError);
         if (error) c.onerror?.(new ErrorEvent("error", { message: error.message, error }));
         c.close(1006);
       }, 1);
