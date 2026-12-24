@@ -892,8 +892,8 @@ fn duel(o: &Opts) -> Result<(), String> {
 
 /// A side's play as TETR.IO counts it, over its minutes of play (each seat's own): PPS, APM (attack before
 /// cancelling per minute), VS (100 × (attack + garbage cleared) per second), the share of the attack by the kind of
-/// lock that sent it, the T pieces that scored a T-spin, the clears of one line; with the human layer the chances met and given up, the
-/// weaker placements, the skims and the moves that let a finishing blow go.
+/// lock that sent it, the T pieces that scored a T-spin, the clears of one line; with the human layer the chances met and
+/// given up, the weaker placements, the skims and the moves that let a finishing blow go.
 fn play_lines(name: &str, p: &Play, pieces: u64) {
     let seconds = p.frames.max(1) as f64 / 60.0;
     let share = |x: u32| 100.0 * x as f64 / p.raw.max(1) as f64;
@@ -1090,8 +1090,8 @@ fn solo_tests(o: &Opts) -> Result<(), String> {
                 let minutes: f64 = ms.iter().map(|r| r.m.frame() as f64 / 3600.0).sum();
                 let received: u32 = ms.iter().map(|r| r.received).sum();
                 println!(
-                    "  {test} ({} pieces{}): pieces {:.1}, attack/piece {:.3}, lines/piece {:.3}, PPS {:.3}, {deaths} top \
-                     outs",
+                    "  {test} ({} pieces{}): pieces {:.1}, attack/piece {:.3}, lines/piece {:.3}, PPS {:.3}, \
+                     {deaths} top outs",
                     o.pieces,
                     if lpm > 0.0 {
                         format!(
@@ -1114,11 +1114,13 @@ fn solo_tests(o: &Opts) -> Result<(), String> {
                 let ms = parallel(seeds.len(), o.threads, usize::MAX, |k| {
                     solo(&rules, s, seeds[k], 1_000, 0.0, 0)
                 });
-                let won: Vec<&tb_cli::Solo> = ms.iter().filter(|r| r.m.winner() == Some(0)).collect();
+                let won: Vec<&tb_cli::Solo> =
+                    ms.iter().filter(|r| r.m.winner() == Some(0)).collect();
                 let done: Vec<u32> = won.iter().map(|r| r.locks).collect();
                 let k = won.len().max(1) as f64;
                 println!(
-                    "  40l: mean {:.2} pieces, best {}, worst {}, {} unfinished; time {:.1} s, {:.0}% of lines by quads",
+                    "  40l: mean {:.2} pieces, best {}, worst {}, {} unfinished; time {:.1} s, {:.0}% of lines by \
+                     quads",
                     done.iter().sum::<u32>() as f64 / done.len().max(1) as f64,
                     done.iter().min().copied().unwrap_or(0),
                     done.iter().max().copied().unwrap_or(0),

@@ -1098,8 +1098,8 @@ mod tests {
             diversity: 0,
             bag,
             speculate: true,
-        root_filter: None,
-    };
+            root_filter: None,
+        };
         // Every spawn but the I's is blocked.
         let o = Outcome {
             piece: Piece::T,
@@ -1217,8 +1217,8 @@ mod tests {
                 diversity: 0,
                 bag: [1.0 / 7.0; 7],
                 speculate: true,
-            root_filter: None,
-        };
+                root_filter: None,
+            };
             assert!(!Search::dies(&p, &only_i5_blocked, 1), "{}", rules.name);
             assert_eq!(
                 Search::dies(&p, &only_i5_blocked, 2),
@@ -1264,8 +1264,8 @@ mod tests {
             diversity: 0,
             bag: [1.0 / 7.0; 7],
             speculate: true,
-        root_filter: None,
-    };
+            root_filter: None,
+        };
         let full = Params {
             depth: 2,
             speculate: false,

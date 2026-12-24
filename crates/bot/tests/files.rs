@@ -106,7 +106,9 @@ fn profile_json_equals_the_builtin_levels() {
     for (i, group) in [&LEVELS[..6], &LEVELS[6..]].into_iter().enumerate() {
         let levels: Vec<_> = group.iter().map(|l| p.get(l).unwrap()).collect();
         for w in levels.windows(2) {
-            assert!(w[1].pps > w[0].pps && w[1].max_depth >= w[0].max_depth && w[1].nodes >= w[0].nodes);
+            assert!(w[1].pps > w[0].pps && w[1].max_depth >= w[0].max_depth);
+            // (`max` is time-bound: 0 nodes)
+            assert!(w[1].nodes >= w[0].nodes || w[1].think_ms > 0);
             assert!(i == 1 || w[1].max_depth > w[0].max_depth);
             assert!(w[1].eval_noise < w[0].eval_noise || w[1].eval_noise == 0.0);
             assert!(w[1].misdrop < w[0].misdrop || w[1].misdrop == 0.0);

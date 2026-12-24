@@ -14,9 +14,9 @@ use tb_bot::{
 };
 use tb_engine::config::Mode;
 use tb_engine::game::{LockResult, Outcome};
-use tb_engine::{Piece, Spin};
 use tb_engine::versus::Match;
 use tb_engine::RuleConfig;
+use tb_engine::{Piece, Spin};
 
 /// A finished solo run: the match and what its locks did (Zen restarts the game's piece and line counters at every
 /// zen level, so they are counted here).
@@ -94,7 +94,13 @@ pub fn solo(
 
 /// The kinds of lock attack is counted by (`Play::by_source`), in this order: a combo, B2B or surge line goes with
 /// the clear that sent it.
-pub const SOURCES: [&str; 5] = ["T-spins", "other spins", "quads", "all clears", "plain clears"];
+pub const SOURCES: [&str; 5] = [
+    "T-spins",
+    "other spins",
+    "quads",
+    "all clears",
+    "plain clears",
+];
 
 /// The kind of lock `r` is (an index into `SOURCES`): an all clear, else a T-spin or another spin that cleared
 /// lines, else a quad (four or more lines scored), else a plain clear (or no clear).

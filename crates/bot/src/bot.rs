@@ -251,8 +251,9 @@ const TIME_DRAWS: usize = 8;
 /// `spread`, `z()` a standard normal draw) × (1 − hesitation × `mean_difficulty` + hesitation × `d`) × (1 +
 /// pressure × `danger`) × (1 + drift × `drift`), rounded, plus `KEY_FRAMES` per wasted key. Its least time leaves
 /// room for the keys: `driver::human_floor(fpp)` + `KEY_FRAMES` per key after the first (`keys`: the hold and the
-/// wasted keys included). A time below it draws the factor again (up to `TIME_DRAWS` draws); then the least time
-/// plus a small jitter (0 to 4 frames, most often 2), so that no single time piles up.
+/// wasted keys included). A time below it, or below a piece's own edge up to 2 frames later, draws the factor again (up
+/// to `TIME_DRAWS` draws); then the least time plus a small jitter (0 to 4 frames, most often 2): no single time piles
+/// up, neither at the least time nor right after a sharp edge.
 #[allow(clippy::too_many_arguments)]
 pub fn piece_frames(
     h: &Human,
@@ -273,11 +274,12 @@ pub fn piece_frames(
         * (1.0 + h.drift as f64 * drift as f64);
     let least = human_floor(fpp) + KEY_FRAMES * (keys.max(1) as u32 - 1);
     let wasted = wasted as u32 * KEY_FRAMES;
+    let edge = least + (z() + 1.0).round().clamp(0.0, 2.0) as u32;
     (0..TIME_DRAWS)
         .map(|_| {
             (base * fmath::exp(spread * z() as f64 - spread * spread / 2.0)).round() as u32 + wasted
         })
-        .find(|&t| t >= least)
+        .find(|&t| t >= edge)
         .unwrap_or_else(|| least + (z() + 2.0).round().clamp(0.0, 4.0) as u32)
 }
 
@@ -288,13 +290,18 @@ pub fn piece_frames(
 /// and locks half a lock delay after landing at the latest. Never below the time the keys need.
 pub fn self_lock_cap(rules: &RuleConfig, obs: &Observation, fpp: u32, keys: usize) -> u32 {
     let least = human_floor(fpp) + KEY_FRAMES * (keys.max(1) as u32 - 1);
-    let fall = (obs.current.y as i32 - drop_to_floor(&obs.board, rules, obs.current).y as i32).unsigned_abs();
+    let fall = (obs.current.y as i32 - drop_to_floor(&obs.board, rules, obs.current).y as i32)
+        .unsigned_abs();
     let g = if obs.twenty_g {
         f64::INFINITY
     } else {
         rules.gravity.at(obs.frame)
     };
-    let lands = if g > 0.0 { fall as f64 / g } else { f64::INFINITY };
+    let lands = if g > 0.0 {
+        fall as f64 / g
+    } else {
+        f64::INFINITY
+    };
     let wait = lands + rules.lock_delay.at(obs.frame) / 2.0;
     let cap = human_floor(fpp) as f64 + wait.min(1e6);
     (cap as u32).max(least)
@@ -327,7 +334,10 @@ pub fn key_times(
     let room = time.saturating_sub(floor);
     while gaps.iter().sum::<u32>() > room {
         // the largest gap, the last of equals (the hover first)
-        let Some(i) = (0..gaps.len()).filter(|&i| gaps[i] > KEY_FRAMES).max_by_key(|&i| gaps[i]) else {
+        let Some(i) = (0..gaps.len())
+            .filter(|&i| gaps[i] > KEY_FRAMES)
+            .max_by_key(|&i| gaps[i])
+        else {
             break;
         };
         gaps[i] -= 1;
@@ -608,7 +618,8 @@ impl Bot {
             }
             best
         };
-        // the median root that survives: the fixed score of a death (`DEAD`) says nothing about how close the others are
+        // the median root that survives: the fixed score of a death (`DEAD`) says nothing about how close the others
+        // are
         let mut alive: Vec<f32> = out
             .roots
             .iter()
@@ -634,12 +645,10 @@ impl Bot {
                 .collect();
             let best = out.best;
             chance = is_chance(&after[best].1);
-            let roots = Roots {
-                out,
-                after: &after,
-            };
-            // a deliberate move covers no new cell and leaves the stack out of danger: placements that cover cells pile up
-            // into a board the bot no longer clears (calm solo games topped out by the dozen; NOTES.md §3.6)
+            let roots = Roots { out, after: &after };
+            // a weaker placement and a skim cover no new cell and leave the stack out of danger: placements that cover
+            // cells pile up into a board the bot no longer clears (calm solo games topped out by the dozen; NOTES.md
+            // §3.6)
             let covered = |st: &State| {
                 let f = self.eval.features(st);
                 f.holes + f.overhangs
@@ -777,14 +786,9 @@ impl Bot {
                 wasted,
             )
             .min(self_lock_cap(rules, obs, fpp, keys));
-            let at = key_times(
-                time,
-                human_floor(fpp),
-                fpp,
-                keys,
-                deviated,
-                &mut || r.gaussian(),
-            );
+            let at = key_times(time, human_floor(fpp), fpp, keys, deviated, &mut || {
+                r.gaussian()
+            });
             (time, at)
         });
         let (time, key_times) = timing.unzip();
@@ -846,7 +850,10 @@ fn give_up(
             && plain(pl, held)
     };
     let mut nodes = 0;
-    for filter in [&elsewhere as &dyn Fn(Placement, Option<Piece>) -> bool, &plain] {
+    for filter in [
+        &elsewhere as &dyn Fn(Placement, Option<Piece>) -> bool,
+        &plain,
+    ] {
         let p = Params {
             root_filter: Some(filter),
             ..params.clone()
@@ -856,7 +863,12 @@ fn give_up(
         let mut order: Vec<usize> = (0..out.roots.len())
             .filter(|&i| out.roots[i].score.is_finite())
             .collect();
-        order.sort_by(|&a, &b| out.roots[b].score.total_cmp(&out.roots[a].score).then(a.cmp(&b)));
+        order.sort_by(|&a, &b| {
+            out.roots[b]
+                .score
+                .total_cmp(&out.roots[a].score)
+                .then(a.cmp(&b))
+        });
         let quiet = order.iter().copied().find(|&i| !pv_scores(params, out, i));
         if let Some(i) = quiet.or(order.first().copied()) {
             return Some((out.roots[i], out.pv(i).to_vec(), nodes));
@@ -900,11 +912,16 @@ impl Roots<'_> {
     /// put elsewhere wrecks the stack built for it: calm solo games topped out about twice as often), the one whose
     /// relative loss (best − it) / (best − `median`) is nearest to `size` and within 0.15 of it, whose resulting
     /// state is `safe`. (root, relative loss); None when no root qualifies or every root scores alike.
-    fn weaker(&self, median: f32, size: f32, safe: impl Fn(&State) -> bool) -> Option<(usize, f32)> {
+    fn weaker(
+        &self,
+        median: f32,
+        size: f32,
+        safe: impl Fn(&State) -> bool,
+    ) -> Option<(usize, f32)> {
         let roots = &self.out.roots;
         let top = roots[self.out.best].score;
         let lead = top - median;
-        if !(lead > 0.0) {
+        if lead <= 0.0 {
             return None;
         }
         let mut near: Vec<(f32, usize, f32)> = (0..roots.len())

@@ -306,13 +306,14 @@ member `royale`).
 The `quick-play` run cannot be continued: it has finished (criterion met, final validation complete), so `--resume`
 reports "nothing to do" and changes nothing.
 
-**2026-12-15: the `tetra-league-s2` run continued, no gain shown.** It ran from iteration 1 832 to 2 250 (45 800 games in
-all); its checkpoint is `tuning/2026-12-15/tetra-league-s2/`. Its final validation against the hand-set seed gave 0.693
-[0.646, 0.736] (the shipped set: 0.708 [0.661, 0.750]). Direct matches of the continued set against the shipped `default`,
-8 000 nodes a side, score [95 % interval]: `tetra-league-s2` 0.555 [0.506, 0.603] (W222 L178, seed 9150001) and 0.482
-[0.434, 0.531] (W193 L207, seed 9150999), pooled 0.519 over 800 games; `tetra-league-s1` 0.530 [0.461, 0.598] (200 games),
-`custom` 0.475 [0.407, 0.544] (200), `enforced-delays` 0.535 [0.466, 0.603] (200), `arcade` 0.455 [0.387, 0.524] (200). The
-first match alone would have looked like a gain; the second did not repeat it. `weights.json` is unchanged.
+**2026-12-15: the `tetra-league-s2` run continued, no gain shown.** It ran from iteration 1 832 to 2 250 (45 800 games
+in all); its checkpoint is `tuning/2026-12-15/tetra-league-s2/`. Its final validation against the hand-set seed gave
+0.693 [0.646, 0.736] (the shipped set: 0.708 [0.661, 0.750]). Direct matches of the continued set against the shipped
+`default`, 8 000 nodes a side, score [95 % interval]: `tetra-league-s2` 0.555 [0.506, 0.603] (W222 L178, seed 9150001)
+and 0.482 [0.434, 0.531] (W193 L207, seed 9150999), pooled 0.519 over 800 games; `tetra-league-s1` 0.530 [0.461, 0.598]
+(200 games), `custom` 0.475 [0.407, 0.544] (200), `enforced-delays` 0.535 [0.466, 0.603] (200), `arcade` 0.455 [0.387,
+0.524] (200). The first match alone would have looked like a gain; the second did not repeat it. `weights.json` is
+unchanged.
 
 ### New runs on the shipped tree, and tuning from the hand-set seed again
 

@@ -1367,10 +1367,14 @@ fn missed_json(m: Missed) -> Value {
             lines,
             spin,
             all_clear,
-        } => json!({"what": "chance", "piece": piece, "lines": lines, "spin": spin, "all_clear": all_clear}),
+        } => {
+            json!({"what": "chance", "piece": piece, "lines": lines, "spin": spin, "all_clear": all_clear})
+        }
         Missed::Finish => json!({"what": "finish"}),
         // two decimals: the relative loss is a rough measure
-        Missed::Placement { loss } => json!({"what": "placement", "loss": (loss as f64 * 100.0).round() / 100.0}),
+        Missed::Placement { loss } => {
+            json!({"what": "placement", "loss": (loss as f64 * 100.0).round() / 100.0})
+        }
         Missed::Skim => json!({"what": "skim"}),
     }
 }

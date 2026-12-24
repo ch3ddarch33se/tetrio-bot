@@ -1007,21 +1007,8 @@ fn bot_requests_are_checked() {
     assert_eq!(
         cfg["levels"],
         json!([
-            "beginner",
-            "easy",
-            "medium",
-            "hard",
-            "expert",
-            "max",
-            "train-d",
-            "train-c",
-            "train-b",
-            "train-a",
-            "train-s",
-            "train-ss",
-            "train-u",
-            "train-x",
-            "turbo"
+            "beginner", "easy", "medium", "hard", "expert", "max", "train-d", "train-c", "train-b",
+            "train-a", "train-s", "train-ss", "train-u", "train-x", "turbo"
         ])
     );
     assert_eq!(cfg["weight_sets"], json!(["default", "spiky"]));
@@ -1122,20 +1109,8 @@ fn info_lists_the_bot_levels() {
     assert_eq!(
         info["levels"],
         json!([
-            "beginner",
-            "easy",
-            "medium",
-            "hard",
-            "expert",
-            "max",
-            "train-d",
-            "train-c",
-            "train-b",
-            "train-a",
-            "train-s",
-            "train-ss",
-            "train-u",
-            "train-x"
+            "beginner", "easy", "medium", "hard", "expert", "max", "train-d", "train-c", "train-b",
+            "train-a", "train-s", "train-ss", "train-u", "train-x"
         ])
     );
     assert_eq!(info["default_level"], "medium");

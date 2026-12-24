@@ -180,8 +180,8 @@ pub struct Profiles(pub BTreeMap<String, Profile>);
 /// Level names: the six standard levels weakest first, then the eight training levels (with `human`) weakest first,
 /// named after TETR.IO's letter ranks.
 pub const LEVELS: [&str; 14] = [
-    "beginner", "easy", "medium", "hard", "expert", "max", "train-d", "train-c", "train-b", "train-a", "train-s",
-    "train-ss", "train-u", "train-x",
+    "beginner", "easy", "medium", "hard", "expert", "max", "train-d", "train-c", "train-b",
+    "train-a", "train-s", "train-ss", "train-u", "train-x",
 ];
 
 fn mean_difficulty() -> f32 {
@@ -292,16 +292,16 @@ impl Profiles {
             p(3.5, 0, 100_000, 400, 8, 0.05, 0.0, 0.001, 0.01),
             // max: 6 PPS, time-bound search at full width, no noise.
             p(6.0, 150, 0, 0, 12, 0.0, 0.0, 0.0, 0.0),
-            // the training levels, rank D to X: pps, nodes, width, depth, pressure, miss, mistake every and size,
+            // the training levels, rank D to X: pps, nodes, width, depth, pressure, miss, mistake every and size, skim,
             // mean difficulty (calibration: NOTES.md §3.6)
-            training(0.9, 2000, 16, 3, 0.4, 0.9, 3, 1.0, 0.0, 0.486),
-            training(1.0, 2000, 16, 3, 0.4, 0.6, 3, 1.0, 0.0, 0.477),
-            training(1.12, 2000, 32, 3, 0.4, 0.3, 4, 1.0, 0.0, 0.517),
-            training(1.274, 3000, 64, 3, 0.4, 0.4, 4, 1.0, 0.0, 0.603),
-            training(1.61, 5000, 32, 3, 0.4, 0.257, 6, 1.0, 0.0, 0.548),
-            training(1.957, 6000, 64, 4, 0.4, 0.44, 10, 1.0, 0.0, 0.558),
-            training(2.333, 10_000, 96, 5, 0.4, 0.449, 12, 1.0, 0.0, 0.578),
-            training(2.945, 16_000, 128, 6, 0.4, 0.445, 12, 1.0, 0.0, 0.749),
+            training(0.814, 8_000, 128, 2, 0.4, 0.8, 10, 1.0, 1.0, 0.31),
+            training(0.952, 8_000, 128, 2, 0.4, 0.8, 12, 1.0, 1.0, 0.403),
+            training(1.117, 8_000, 128, 2, 0.4, 0.53, 12, 1.0, 1.0, 0.435),
+            training(1.337, 8_000, 128, 2, 0.4, 0.27, 12, 1.0, 0.8, 0.449),
+            training(1.6, 8_000, 128, 2, 0.4, 0.45, 14, 1.0, 0.0, 0.56),
+            training(1.957, 8_000, 64, 4, 0.4, 0.61, 16, 1.0, 0.0, 0.55),
+            training(2.333, 10_000, 96, 5, 0.4, 0.58, 18, 1.0, 0.0, 0.57),
+            training(2.9, 16_000, 128, 6, 0.4, 0.52, 20, 1.0, 0.0, 0.74),
         ];
         Profiles(LEVELS.iter().map(|n| n.to_string()).zip(levels).collect())
     }

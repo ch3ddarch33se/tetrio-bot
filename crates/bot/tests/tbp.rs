@@ -2296,7 +2296,12 @@ fn double_hole_reversed_plays_the_hand_set_seed() {
 /// 1 against an opponent our triple kills).
 #[test]
 fn tbp_reports_what_was_let_go_and_the_key_times() {
-    let row = |s: &str| -> Value { json!(s.chars().map(|c| (c == 'X').then_some("G")).collect::<Vec<_>>()) };
+    let row = |s: &str| -> Value {
+        json!(s
+            .chars()
+            .map(|c| (c == 'X').then_some("G"))
+            .collect::<Vec<_>>())
+    };
     let empty = || json!(vec![Value::Null; 10]);
     let board = |rows: &[&str]| -> Vec<Value> {
         let mut b: Vec<Value> = rows.iter().map(|r| row(r)).collect();
@@ -2321,7 +2326,10 @@ fn tbp_reports_what_was_let_go_and_the_key_times() {
             weights: WeightSets::default(),
             seed: 3,
         });
-        let r = s.handle(&json!({"type": "rules", "profile": profile}).to_string(), &mut || false);
+        let r = s.handle(
+            &json!({"type": "rules", "profile": profile}).to_string(),
+            &mut || false,
+        );
         assert!(r[0].contains("ready"), "{r:?}");
         assert!(s.handle(&start.to_string(), &mut || false).is_empty());
         let r = s.handle(r#"{"type":"suggest"}"#, &mut || false);
@@ -2334,9 +2342,16 @@ fn tbp_reports_what_was_let_go_and_the_key_times() {
         v
     };
     // a quad ready in the right well, a garbage row below it (no all clear)
-    let quad = board(&["XXXXXXXX.X", "XXXXXXXXX.", "XXXXXXXXX.", "XXXXXXXXX.", "XXXXXXXXX."]);
+    let quad = board(&[
+        "XXXXXXXX.X",
+        "XXXXXXXXX.",
+        "XXXXXXXXX.",
+        "XXXXXXXXX.",
+        "XXXXXXXXX.",
+    ]);
     let start_with = |queue: [&str; 6], b: &Vec<Value>| {
-        json!({"type": "start", "hold": null, "queue": queue, "combo": 0, "back_to_back": false, "board": b})
+        json!({"type": "start", "hold": null, "queue": queue, "combo": 0,
+            "back_to_back": false, "board": b})
     };
     let start = |b: &Vec<Value>| start_with(["I", "O", "S", "Z", "L", "J"], b);
     let taken = ask(with(0.0, 0), start(&quad));
@@ -2349,12 +2364,18 @@ fn tbp_reports_what_was_let_go_and_the_key_times() {
     );
     assert_eq!(given["moves"][0]["location"]["type"], "I", "{given}");
     // a weaker placement on an empty board (never of the I): about the median root move's loss
-    let weaker = ask(with(0.0, 1), start_with(["O", "L", "S", "Z", "I", "J"], &board(&[])));
+    let weaker = ask(
+        with(0.0, 1),
+        start_with(["O", "L", "S", "Z", "I", "J"], &board(&[])),
+    );
     let m = &weaker["move_info"]["missed"];
     assert_eq!(m["what"], "placement", "{weaker}");
     let loss = m["loss"].as_f64().unwrap();
     assert!((0.85..=1.15).contains(&loss), "{weaker}");
-    assert!(((loss * 100.0).round() - loss * 100.0).abs() < 1e-9, "two decimals: {weaker}");
+    assert!(
+        ((loss * 100.0).round() - loss * 100.0).abs() < 1e-9,
+        "two decimals: {weaker}"
+    );
     // a line skimmed: one two-wide gap in the bottom row, a stack to build on beside it
     let ledge = board(&["XXXX..XXXX", "XXXX...XXX", "XX.......X"]);
     let skimming = |skim: f32| {
@@ -2365,7 +2386,11 @@ fn tbp_reports_what_was_let_go_and_the_key_times() {
     let built = skimming(0.0);
     assert!(built["move_info"].get("missed").is_none(), "{built}");
     let skimmed = skimming(1.0);
-    assert_eq!(skimmed["move_info"]["missed"], json!({"what": "skim"}), "{skimmed}");
+    assert_eq!(
+        skimmed["move_info"]["missed"],
+        json!({"what": "skim"}),
+        "{skimmed}"
+    );
     assert_ne!(skimmed["moves"], built["moves"]);
     // a finishing blow: our I in a three-row well sends 2 lines, enough against an opponent at 19 rows whose meter
     // holds 2 (tests/opponents.rs `takes_a_lethal_spike`)
@@ -2382,5 +2407,9 @@ fn tbp_reports_what_was_let_go_and_the_key_times() {
     assert_eq!(kill["move_info"]["kill"], true, "{kill}");
     let spared = blow(1.0);
     assert_eq!(spared["move_info"]["kill"], false, "{spared}");
-    assert_eq!(spared["move_info"]["missed"], json!({"what": "finish"}), "{spared}");
+    assert_eq!(
+        spared["move_info"]["missed"],
+        json!({"what": "finish"}),
+        "{spared}"
+    );
 }

@@ -198,7 +198,7 @@ test('training seats of a match begun at PPS max keep the new pace once the slid
   // main.js at "max": seat pps 60, pace 0
   const seats = [0, 1].map(() => ({ kind: 'bot', profile: 'train-b', pps: 60 }));
   const pace = paceOf(1.08);
-  const switchAt = 300;
+  const switchAt = 60;
   const moveSlider = (g) => g.frame === switchAt && g.setPace([pace, pace]);
   const rt = await realtime(rules, 3, seats, [0, 0], 1500, false, moveSlider);
   for (const seat of [0, 1]) {

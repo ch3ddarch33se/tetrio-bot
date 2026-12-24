@@ -179,7 +179,10 @@ fn training_levels_make_no_accidents() {
     }
     for name in ["beginner", "easy", "medium", "hard", "expert"] {
         let p = level(name);
-        assert!(p.human.is_none() && p.misdrop > 0.0 && p.eval_noise > 0.0, "{name}");
+        assert!(
+            p.human.is_none() && p.misdrop > 0.0 && p.eval_noise > 0.0,
+            "{name}"
+        );
     }
     // the levels get faster rank by rank
     let pps: Vec<f32> = TRAINING.iter().map(|n| level(n).pps).collect();
@@ -273,8 +276,14 @@ fn human_fields_are_range_checked() {
     // the deliberate mistakes and the mean difficulty may be left out (a layer written before them: no deliberate
     // mistakes, the common mean difficulty)
     v["human"] = json!({"spread": 0.1, "hesitation": 1, "pressure": 0.5, "drift": 0.05});
-    let old = serde_json::from_value::<Profile>(v.clone()).unwrap().human.unwrap();
-    assert_eq!((old.miss, old.mistake_every, old.mistake_size, old.skim), (0.0, 0, 0.0, 0.0));
+    let old = serde_json::from_value::<Profile>(v.clone())
+        .unwrap()
+        .human
+        .unwrap();
+    assert_eq!(
+        (old.miss, old.mistake_every, old.mistake_size, old.skim),
+        (0.0, 0, 0.0, 0.0)
+    );
     assert_eq!(old.mean_difficulty, MEAN_DIFFICULTY as f32);
     v["human"]["mistake_every"] = json!(-1);
     assert!(serde_json::from_value::<Profile>(v).is_err());
@@ -398,13 +407,14 @@ fn piece_time_follows_difficulty_danger_and_drift() {
     assert_eq!(t(0.0, 0.0, 0.0, -9.0, 2, 0), 18 + KEY_FRAMES);
     assert_eq!(t(0.0, 0.0, 0.0, -9.0, 9, 0), 18 + 8 * KEY_FRAMES);
     assert!(t(0.5, 0.0, 0.0, 2.0, 2, 0) > calm);
+    // (the first draw sets the piece's edge, 0 to 2 frames after the least time: here 0)
     // a time below it is drawn again; only a run of such draws falls back to the least time plus 0 to 4 frames
-    let mut draws = [-9.0, -9.0, z0].into_iter();
+    let mut draws = [-9.0, -9.0, -9.0, z0].into_iter();
     let again = piece_frames(&h, fpp, 0.5, 0.0, 0.0, &mut || draws.next().unwrap(), 2, 0);
     assert_eq!(again, calm);
     let least = 18 + 11 * KEY_FRAMES;
     for (jitter, want) in [(-3.0, 0), (-0.6, 1), (0.0, 2), (0.6, 3), (3.0, 4)] {
-        let mut draws = std::iter::repeat_n(-9.0, 8).chain([jitter]);
+        let mut draws = std::iter::repeat_n(-9.0, 9).chain([jitter]);
         let t = piece_frames(&h, fpp, 0.0, 0.0, 0.0, &mut || draws.next().unwrap(), 12, 0);
         assert_eq!(t, least + want, "jitter draw {jitter}");
     }
@@ -416,7 +426,8 @@ fn piece_time_follows_difficulty_danger_and_drift() {
 /// below 3 frames, never before the floor.
 #[test]
 fn key_times_of_hand_made_moves() {
-    let calm = |time, fpp, keys, hover| key_times(time, human_floor(fpp), fpp, keys, hover, &mut || 0.0);
+    let calm =
+        |time, fpp, keys, hover| key_times(time, human_floor(fpp), fpp, keys, hover, &mut || 0.0);
     assert_eq!(calm(43, 43, 4, false), vec![31, 35, 39, 43]);
     assert_eq!(calm(43, 43, 1, false), vec![43]);
     assert_eq!(calm(43, 43, 0, false), Vec::<u32>::new());
@@ -425,14 +436,25 @@ fn key_times_of_hand_made_moves() {
     assert_eq!(calm(120, 82, 3, false), vec![108, 114, 120]);
     // outlying draws: a frame more or less
     let mut z = [2.0f32, -2.0, 0.5].into_iter();
-    assert_eq!(key_times(43, 18, 43, 4, false, &mut || z.next().unwrap()), vec![31, 36, 39, 43]);
+    assert_eq!(
+        key_times(43, 18, 43, 4, false, &mut || z.next().unwrap()),
+        vec![31, 36, 39, 43]
+    );
     // hover: a third of the time before the drop
     assert_eq!(calm(60, 43, 4, true), vec![32, 36, 40, 60]);
     // no room: the hover shrinks first, then the gaps, down to 3 frames
     assert_eq!(calm(30, 43, 4, true), vec![18, 22, 26, 30]);
     assert_eq!(calm(27, 43, 4, false), vec![18, 21, 24, 27]);
-    assert_eq!(calm(18 + 3 * 8, 43, 9, false), (0..9).map(|k| 18 + 3 * k).collect::<Vec<_>>());
-    for (time, fpp, keys, hover) in [(50, 20, 7, true), (21, 20, 5, false), (200, 82, 12, true), (9, 20, 1, true)] {
+    assert_eq!(
+        calm(18 + 3 * 8, 43, 9, false),
+        (0..9).map(|k| 18 + 3 * k).collect::<Vec<_>>()
+    );
+    for (time, fpp, keys, hover) in [
+        (50, 20, 7, true),
+        (21, 20, 5, false),
+        (200, 82, 12, true),
+        (9, 20, 1, true),
+    ] {
         let at = calm(time, fpp, keys, hover);
         assert_eq!(at.len(), keys);
         assert_eq!(*at.last().unwrap(), time);
@@ -496,17 +518,19 @@ struct Piece_ {
     deviated: bool,
 }
 
-/// Paced solo runs (`RuleConfig::default()` with its shipped weights, no garbage, 3 600 frames, seeds `seeds`): each
-/// piece and the sustained PPS (pieces ÷ game seconds).
+/// Paced solo runs (`RuleConfig::default()` with its shipped weights, no garbage, seeds `seeds`), each as long as
+/// 300 pieces take at the level's `pps`, the games `mean_difficulty` is measured on (the first minute, on a board still
+/// empty, runs slower): each piece and the sustained PPS (pieces ÷ game seconds).
 fn paced(profile: Profile, seeds: std::ops::Range<u32>) -> (Vec<Piece_>, f64) {
     let rules = Arc::new(RuleConfig::default());
     let w = shipped().for_rules(&rules);
     let (mut pieces, mut seconds) = (Vec::new(), 0.0);
+    let frames = (300.0 * 60.0 / profile.pps as f64) as u32;
     for seed in seeds {
         let mut m = Match::new(Arc::clone(&rules), 1, seed);
         let bot = Bot::new(Arc::clone(&rules), w, profile, bot_seed(seed, 0));
         let mut d = [Driver::new(bot, 0, profile.pps)];
-        run(&mut m, &mut d, 3_599, &mut |_, _, s, _| {
+        run(&mut m, &mut d, frames - 1, &mut |_, _, s, _| {
             pieces.push(Piece_ {
                 time: s.time.expect("a human level's time"),
                 keys: s.keys(),
@@ -520,9 +544,9 @@ fn paced(profile: Profile, seeds: std::ops::Range<u32>) -> (Vec<Piece_>, f64) {
             });
         });
         let f = if m.game(0).outcome().is_some() {
-            m.frame().min(3_600)
+            m.frame().min(frames)
         } else {
-            3_600
+            frames
         };
         seconds += f as f64 / 60.0;
     }
@@ -536,9 +560,15 @@ fn shipped() -> WeightSets {
 
 /// A4's criteria over `pieces` of level `name`: the time leaves room for the keys and the key times follow A5; of
 /// the pieces slower than 1.75 × the normal piece time, at least 97 % have a reason (difficulty ≥ 0.5, danger ≥ 0.3
-/// or a deliberate miss); no frame count holding at least `min_count` pieces holds more than twice its neighbours' mean
-/// share (fewer pieces are sampling noise). Returns (slow pieces, those without a reason).
-fn pauses_have_a_reason(name: &str, pieces: &[Piece_], min_count: f64) -> (usize, usize) {
+/// or a deliberate miss; `slack` pieces are allowed in a small sample); no frame count holding at least `min_count`
+/// pieces holds more than twice its neighbours' mean share (fewer pieces are sampling noise). Returns (slow pieces,
+/// those without a reason).
+fn pauses_have_a_reason(
+    name: &str,
+    pieces: &[Piece_],
+    min_count: f64,
+    slack: f64,
+) -> (usize, usize) {
     let p = level(name);
     let fpp = frames_per_piece(p.pps);
     let floor = human_floor(fpp);
@@ -552,16 +582,23 @@ fn pauses_have_a_reason(name: &str, pieces: &[Piece_], min_count: f64) -> (usize
         assert_eq!(x.at.len(), x.keys, "{name}");
         assert_eq!(*x.at.last().unwrap(), x.time, "{name}: {:?}", x.at);
         assert!(x.at[0] >= floor, "{name}: {:?}", x.at);
-        assert!(x.at.windows(2).all(|w| w[1] >= w[0] + KEY_FRAMES), "{name}: {:?}", x.at);
+        assert!(
+            x.at.windows(2).all(|w| w[1] >= w[0] + KEY_FRAMES),
+            "{name}: {:?}",
+            x.at
+        );
     }
     let normal = 60.0 / p.pps as f64;
-    let slow: Vec<&Piece_> = pieces.iter().filter(|x| x.time as f64 > 1.75 * normal).collect();
+    let slow: Vec<&Piece_> = pieces
+        .iter()
+        .filter(|x| x.time as f64 > 1.75 * normal)
+        .collect();
     let reasonless = slow
         .iter()
         .filter(|x| x.d < 0.5 && x.danger < 0.3 && !x.deviated)
         .count();
     assert!(
-        reasonless as f64 <= 0.03 * slow.len() as f64,
+        reasonless as f64 <= (0.03 * slow.len() as f64).max(slack),
         "{name}: {reasonless} of {} slow pieces without a reason",
         slow.len()
     );
@@ -571,23 +608,26 @@ fn pauses_have_a_reason(name: &str, pieces: &[Piece_], min_count: f64) -> (usize
         let c = count(t);
         if c >= min_count {
             let around = (count(t - 1) + count(t + 1)) / 2.0;
-            assert!(c <= 2.0 * around, "{name}: {c} pieces at {t} frames, {around} around it");
+            assert!(
+                c <= 2.0 * around,
+                "{name}: {c} pieces at {t} frames, {around} around it"
+            );
         }
     }
     (slow.len(), reasonless)
 }
 
 /// A4: a training level averages its `pps` on a calm board (within 5 %), its pieces vary, slow pieces have a reason,
-/// and every time leaves room for its keys (A5). A sample at the level's own budget (8 seeds); the acceptance over
+/// and every time leaves room for its keys (A5). A sample at the level's own budget (6 games); the acceptance over
 /// 20 000 pieces per level is `pauses_have_a_reason_over_20_000_pieces` (ignored by default, run by the calibration
 /// script).
 #[test]
 fn training_levels_average_their_pps_with_reasoned_pauses() {
-    for name in TRAINING {
+    let check = |name: &str| {
         let p = level(name);
         let fpp = frames_per_piece(p.pps);
-        let (pieces, sustained) = paced(p, 1..9);
-        let (slow, reasonless) = pauses_have_a_reason(name, &pieces, 40.0);
+        let (pieces, sustained) = paced(p, 1..7);
+        let (slow, reasonless) = pauses_have_a_reason(name, &pieces, 40.0, 2.0);
         let mut t: Vec<f64> = pieces.iter().map(|x| x.time as f64).collect();
         t.sort_by(f64::total_cmp);
         let n = t.len();
@@ -606,7 +646,17 @@ fn training_levels_average_their_pps_with_reasoned_pauses() {
             (sustained / p.pps as f64 - 1.0).abs() <= 0.05,
             "{name}: {sustained:.3} PPS"
         );
-        assert!((0.1..=0.8).contains(&(sd / mean)), "{name}: sd {sd:.1} of {mean:.1}");
+        assert!(
+            (0.1..=0.8).contains(&(sd / mean)),
+            "{name}: sd {sd:.1} of {mean:.1}"
+        );
+    };
+    for levels in TRAINING.chunks(4) {
+        std::thread::scope(|s| {
+            for &name in levels {
+                s.spawn(move || check(name));
+            }
+        });
     }
 }
 
@@ -615,24 +665,26 @@ fn training_levels_average_their_pps_with_reasoned_pauses() {
 #[test]
 #[ignore]
 fn pauses_have_a_reason_over_20_000_pieces() {
-    std::thread::scope(|s| {
-        for name in TRAINING {
-            s.spawn(move || {
-                let p = level(name);
-                let runs = (20_000.0 / (60.0 * p.pps as f64)).ceil() as u32;
-                let (pieces, sustained) = paced(p, 1001..1001 + runs);
-                let (slow, reasonless) = pauses_have_a_reason(name, &pieces, 100.0);
-                println!(
-                    "{name}: {} pieces, {sustained:.3} PPS (pps {}), {slow} slower than 1.75 × {:.1} frames, \
-                     {reasonless} of them without a reason",
-                    pieces.len(),
-                    p.pps,
-                    60.0 / p.pps
-                );
-                assert!(pieces.len() >= 20_000, "{name}");
-            });
-        }
-    });
+    for levels in TRAINING.chunks(4) {
+        std::thread::scope(|s| {
+            for &name in levels {
+                s.spawn(move || {
+                    let p = level(name);
+                    let (pieces, sustained) = paced(p, 1001..1073);
+                    let (slow, reasonless) = pauses_have_a_reason(name, &pieces, 100.0, 0.0);
+                    println!(
+                        "{name}: {} pieces, {sustained:.3} PPS (pps {}), {slow} slower than 1.75 x {:.1} frames, \
+                         {reasonless} of them without a reason",
+                        pieces.len(),
+                        p.pps,
+                        60.0 / p.pps
+                    );
+                    assert!(pieces.len() >= 20_000, "{name}");
+                    assert!((sustained / p.pps as f64 - 1.0).abs() <= 0.05, "{name}");
+                });
+            }
+        });
+    }
 }
 
 /// D5: a human level's suggestion, its time included, is a function of (seed, observation): the same in any order of
@@ -677,7 +729,10 @@ fn human_suggestions_depend_on_seed_and_observation_only() {
     let s = Bot::new(Arc::clone(&rules), Weights::default(), plain, 5)
         .suggest(&obs[0], &mut || false)
         .unwrap();
-    assert_eq!((s.time, s.key_times, s.info.missed, s.info.difficulty), (None, None, None, None));
+    assert_eq!(
+        (s.time, s.key_times, s.info.missed, s.info.difficulty),
+        (None, None, None, None)
+    );
 }
 
 /// One seat of the D6 reference: the pacing rule written from its statement, played beside the `Driver`.
@@ -889,14 +944,27 @@ fn tbp_reports_the_time_with_the_human_layer_only() {
         );
         assert!(v["wasted"].is_u64());
         let at: Vec<u64> = serde_json::from_value(v["key_times"].clone()).unwrap();
-        assert_eq!(at.len(), v["move_info"]["inputs"].as_array().unwrap().len(), "{name}: {v}");
+        assert_eq!(
+            at.len(),
+            v["move_info"]["inputs"].as_array().unwrap().len(),
+            "{name}: {v}"
+        );
         assert_eq!(*at.last().unwrap(), ms, "{name}: {v}");
-        let f: Vec<u32> = at.iter().map(|&ms| (ms as f64 * 0.06).round() as u32).collect();
-        assert!(f.windows(2).all(|w| w[1] >= w[0] + KEY_FRAMES), "{name}: {v}");
+        let f: Vec<u32> = at
+            .iter()
+            .map(|&ms| (ms as f64 * 0.06).round() as u32)
+            .collect();
+        assert!(
+            f.windows(2).all(|w| w[1] >= w[0] + KEY_FRAMES),
+            "{name}: {v}"
+        );
     }
     for name in ["easy", "expert"] {
         let v = suggest(name);
-        assert!(v.get("time").is_none() && v.get("key_times").is_none(), "{v}");
+        assert!(
+            v.get("time").is_none() && v.get("key_times").is_none(),
+            "{v}"
+        );
         assert!(v["move_info"].get("missed").is_none(), "{v}");
     }
 }

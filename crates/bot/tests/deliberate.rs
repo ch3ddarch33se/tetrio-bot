@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use tb_bot::bot::{chance_missed, finish_missed, mistake_due, CHANCE_RUN, FINISH_RUN};
 use tb_bot::{
-    act_due, bot_seed, frames_per_piece, is_chance, run, Bot, Driver, Evaluator, Human, Missed, Observation, Outcome, Profile,
-    Profiles, Sim, State, Suggestion, WeightSets, Weights,
+    act_due, bot_seed, frames_per_piece, is_chance, run, Bot, Driver, Evaluator, Human, Missed,
+    Observation, Outcome, Profile, Profiles, Sim, State, Suggestion, WeightSets, Weights,
 };
 use tb_engine::piece::cells;
 use tb_engine::presets::preset;
@@ -62,14 +62,24 @@ fn covered(rules: &RuleConfig, st: &State) -> u16 {
 
 /// Observations of `tetra-league-s2` duels between two bots of `profile` (shipped weights), seeds `seeds`, up to
 /// `frames` frames: every observation a seat makes (its own position at a frame at which it is due).
-fn duel_positions(profile: Profile, seeds: std::ops::Range<u32>, frames: u32) -> (Arc<RuleConfig>, Vec<Observation>) {
+fn duel_positions(
+    profile: Profile,
+    seeds: std::ops::Range<u32>,
+    frames: u32,
+) -> (Arc<RuleConfig>, Vec<Observation>) {
     let rules = Arc::new(preset("tetra-league-s2").unwrap());
     let w = shipped(&rules);
     let mut out = Vec::new();
     for seed in seeds {
         let mut m = Match::new(Arc::clone(&rules), 2, seed);
         let mut ds: Vec<Driver> = (0..2)
-            .map(|s| Driver::new(Bot::new(Arc::clone(&rules), w, profile, bot_seed(seed, s)), s, profile.pps))
+            .map(|s| {
+                Driver::new(
+                    Bot::new(Arc::clone(&rules), w, profile, bot_seed(seed, s)),
+                    s,
+                    profile.pps,
+                )
+            })
             .collect();
         while !m.finished() && m.frame() < frames {
             let f = m.frame();
@@ -120,8 +130,16 @@ fn ask(rules: &Arc<RuleConfig>, w: Weights, p: Profile, seed: u64, o: &Observati
         .iter()
         .map(|r| {
             let held = r.hold.then_some(o.current.piece);
-            after.push(covered(rules, &sim.advance_search(&root, r.placement, held).0));
-            (r.hold, r.placement, r.score, sim.advance(&root, r.placement, held).1)
+            after.push(covered(
+                rules,
+                &sim.advance_search(&root, r.placement, held).0,
+            ));
+            (
+                r.hold,
+                r.placement,
+                r.score,
+                sim.advance(&root, r.placement, held).1,
+            )
         })
         .collect();
     let played = roots
@@ -161,43 +179,85 @@ fn every_deviation_is_a_reported_deliberate_miss() {
             let info = &a.s.info;
             assert_eq!(info.chance, is_chance(&best.3), "{name} {k}");
             if info.danger >= 0.5 {
-                assert!(!deviated && info.missed.is_none(), "{name} {k}: in danger {:?}", info.missed);
+                assert!(
+                    !deviated && info.missed.is_none(),
+                    "{name} {k}: in danger {:?}",
+                    info.missed
+                );
             }
             match info.missed {
-                None | Some(Missed::Finish) => assert!(!deviated, "{name} {k}: an unreported deviation"),
-                Some(Missed::Chance { piece, lines, spin, all_clear }) => {
+                None | Some(Missed::Finish) => {
+                    assert!(!deviated, "{name} {k}: an unreported deviation")
+                }
+                Some(Missed::Chance {
+                    piece,
+                    lines,
+                    spin,
+                    all_clear,
+                }) => {
                     chances += 1;
-                    assert!(deviated && is_chance(&best.3) && !is_chance(&played.3), "{name} {k}");
+                    assert!(
+                        deviated && is_chance(&best.3) && !is_chance(&played.3),
+                        "{name} {k}"
+                    );
                     let o = &best.3;
-                    assert_eq!((piece, lines, spin, all_clear), (o.piece, o.lines, o.spin, o.pc), "{name} {k}");
+                    assert_eq!(
+                        (piece, lines, spin, all_clear),
+                        (o.piece, o.lines, o.spin, o.pc),
+                        "{name} {k}"
+                    );
                     let elsewhere = |r: &(bool, tb_engine::movegen::Placement, f32, Outcome)| {
                         r.1.state.piece == best.1.state.piece
                             && cells_of(&rules, r.1.state) != cells_of(&rules, best.1.state)
                     };
                     // (the restricted search may find a root the main search left unscored)
                     let any_elsewhere = a.roots.iter().any(|r| !is_chance(&r.3) && elsewhere(r));
-                    assert!(elsewhere(played) || !any_elsewhere, "{name} {k}: another piece although one existed");
+                    assert!(
+                        elsewhere(played) || !any_elsewhere,
+                        "{name} {k}: another piece although one existed"
+                    );
                 }
                 Some(Missed::Placement { loss }) => {
                     placements += 1;
-                    assert!(deviated && !is_chance(&best.3) && !is_chance(&played.3), "{name} {k}");
+                    assert!(
+                        deviated && !is_chance(&best.3) && !is_chance(&played.3),
+                        "{name} {k}"
+                    );
                     let want = (best.2 - played.2) / (best.2 - median(&a));
-                    assert!((loss - want).abs() < 1e-4, "{name} {k}: {loss} reported, {want}");
+                    assert!(
+                        (loss - want).abs() < 1e-4,
+                        "{name} {k}: {loss} reported, {want}"
+                    );
                     assert!((loss - 0.8).abs() <= 0.15 + 1e-6, "{name} {k}: {loss}");
-                    assert!(mistake_due(k as u64, o.pieces, 3), "{name} {k}: not its run's piece");
+                    assert!(
+                        mistake_due(k as u64, o.pieces, 3),
+                        "{name} {k}: not its run's piece"
+                    );
                 }
                 Some(Missed::Skim) => {
                     skims += 1;
-                    assert!(deviated && best.3.lines == 0 && !is_chance(&best.3), "{name} {k}");
+                    assert!(
+                        deviated && best.3.lines == 0 && !is_chance(&best.3),
+                        "{name} {k}"
+                    );
                     assert!(plain_single(&played.3), "{name} {k}: {:?}", played.3);
-                    assert!(a.after[a.played] <= a.before, "{name} {k}: a new covered cell");
+                    assert!(
+                        a.after[a.played] <= a.before,
+                        "{name} {k}: a new covered cell"
+                    );
                     // the best-scoring line there is that covers no new cell (and leaves the stack out of danger)
                     let better = (0..a.roots.len()).filter(|&i| {
-                        a.roots[i].2 > played.2 && plain_single(&a.roots[i].3) && a.after[i] <= a.before
+                        a.roots[i].2 > played.2
+                            && plain_single(&a.roots[i].3)
+                            && a.after[i] <= a.before
                     });
                     assert_eq!(better.count(), 0, "{name} {k}: a better line to skim");
                     // a quick, easy move: no extra pause
-                    assert!(info.difficulty.unwrap() <= 0.75, "{name} {k}: {:?}", info.difficulty);
+                    assert!(
+                        info.difficulty.unwrap() <= 0.75,
+                        "{name} {k}: {:?}",
+                        info.difficulty
+                    );
                 }
             }
             if let Some(Missed::Chance { .. } | Missed::Placement { .. }) = info.missed {
@@ -206,11 +266,14 @@ fn every_deviation_is_a_reported_deliberate_miss() {
         }
     }
     println!("{chances} chances given up, {placements} weaker placements, {skims} skims");
-    assert!(chances >= 20 && placements >= 20 && skims >= 20, "{chances} {placements} {skims}");
+    assert!(
+        chances >= 20 && placements >= 20 && skims >= 20,
+        "{chances} {placements} {skims}"
+    );
 }
 
-/// A8: with `miss` 0, `skim` 0 and `mistake_every` 0 the bot plays the search's best root every time and lets nothing go; with
-/// `miss` 1 it never scores a chance on a calm board when another root exists.
+/// A8: with `miss` 0, `skim` 0 and `mistake_every` 0 the bot plays the search's best root every time and lets
+/// nothing go; with `miss` 1 it never scores a chance on a calm board when another root exists.
 #[test]
 fn miss_0_plays_the_best_root_and_miss_1_never_takes_a_chance() {
     let base = level("train-b");
@@ -223,9 +286,13 @@ fn miss_0_plays_the_best_root_and_miss_1_never_takes_a_chance() {
         assert_eq!(a.s.info.missed, None, "{k}");
         taken += a.s.info.chance as u32;
         let a = ask(&rules, w, with(base, 1.0, 0, 0.5), k as u64, o);
-        let alternative = (0..a.roots.len()).any(|i| i != a.best && a.roots[i].2.is_finite() && !is_chance(&a.roots[i].3));
+        let alternative = (0..a.roots.len())
+            .any(|i| i != a.best && a.roots[i].2.is_finite() && !is_chance(&a.roots[i].3));
         if a.s.info.danger < 0.5 && alternative && a.s.info.missed != Some(Missed::Finish) {
-            assert!(!is_chance(&a.roots[a.played].3), "{k}: scored a chance at miss 1");
+            assert!(
+                !is_chance(&a.roots[a.played].3),
+                "{k}: scored a chance at miss 1"
+            );
             given += a.s.info.chance as u32;
         }
     }
@@ -242,13 +309,18 @@ fn deliberate_rates_match_the_profile() {
     for every in [1u32, 4, 10] {
         for seed in [0u64, 7, 99] {
             for run in 0..300u32 {
-                let due = (run * every..(run + 1) * every).filter(|&n| mistake_due(seed, n, every)).count();
+                let due = (run * every..(run + 1) * every)
+                    .filter(|&n| mistake_due(seed, n, every))
+                    .count();
                 assert_eq!(due, 1, "every {every} seed {seed} run {run}");
             }
         }
     }
     assert!((0..1000).all(|n| !mistake_due(3, n, 0)));
-    for (missed, run) in [(finish_missed as fn(u64, u32, f32) -> bool, FINISH_RUN), (chance_missed, CHANCE_RUN)] {
+    for (missed, run) in [
+        (finish_missed as fn(u64, u32, f32) -> bool, FINISH_RUN),
+        (chance_missed, CHANCE_RUN),
+    ] {
         let rate = (0..20_000u64).filter(|&s| missed(s, 3, 0.3)).count() as f64 / 20_000.0;
         assert!((rate - 0.3).abs() < 0.015, "{rate}");
         // the decision holds over a run of pieces
@@ -258,8 +330,12 @@ fn deliberate_rates_match_the_profile() {
         assert!((0..1000).all(|n| !missed(n, n as u32, 0.0) && missed(n, n as u32, 1.0)));
     }
     assert_ne!(
-        (0..64).map(|s| finish_missed(s, 0, 0.5)).collect::<Vec<_>>(),
-        (0..64).map(|s| chance_missed(s, 0, 0.5)).collect::<Vec<_>>()
+        (0..64)
+            .map(|s| finish_missed(s, 0, 0.5))
+            .collect::<Vec<_>>(),
+        (0..64)
+            .map(|s| chance_missed(s, 0, 0.5))
+            .collect::<Vec<_>>()
     );
 
     let base = level("train-a");
@@ -275,8 +351,8 @@ fn deliberate_rates_match_the_profile() {
             continue;
         }
         if info.chance {
-            let alternative =
-                (0..a.roots.len()).any(|i| i != a.best && a.roots[i].2.is_finite() && !is_chance(&a.roots[i].3));
+            let alternative = (0..a.roots.len())
+                .any(|i| i != a.best && a.roots[i].2.is_finite() && !is_chance(&a.roots[i].3));
             if alternative {
                 eligible += 1;
                 given += matches!(info.missed, Some(Missed::Chance { .. })) as u32;
@@ -292,8 +368,14 @@ fn deliberate_rates_match_the_profile() {
     let sd = (miss as f64 * (1.0 - miss as f64) / eligible as f64).sqrt();
     println!("given up {given} of {eligible} chances ({rate:.3}, miss {miss}); weaker {weaker} of {due} due pieces");
     assert!(eligible >= 50, "{eligible}");
-    assert!((rate - miss as f64).abs() <= 3.0 * sd, "{rate:.3} for miss {miss} over {eligible}");
-    assert!(weaker as f64 >= 0.6 * due as f64 && due >= 50, "{weaker} of {due}");
+    assert!(
+        (rate - miss as f64).abs() <= 3.0 * sd,
+        "{rate:.3} for miss {miss} over {eligible}"
+    );
+    assert!(
+        weaker as f64 >= 0.6 * due as f64 && due >= 50,
+        "{weaker} of {due}"
+    );
 }
 
 /// A3b and A8: at a calm move whose best clears nothing, where a line to skim exists, it is skimmed at the rate `skim`
@@ -324,7 +406,9 @@ fn skimmed_lines_match_the_profile() {
             let best = &all.roots[all.best].3;
             if all.s.info.danger < 0.3 && best.lines == 0 && !is_chance(best) {
                 let line = (0..all.roots.len()).find(|&i| {
-                    all.roots[i].2.is_finite() && plain_single(&all.roots[i].3) && all.after[i] <= all.before
+                    all.roots[i].2.is_finite()
+                        && plain_single(&all.roots[i].3)
+                        && all.after[i] <= all.before
                 });
                 assert_eq!(line, None, "{k}: a line that was not skimmed");
             }
@@ -354,11 +438,20 @@ fn a_given_up_chance_is_not_made_up_at_once() {
         for seed in 1..=4 {
             let mut m = Match::new(Arc::clone(&rules), 2, seed);
             let mut ds: Vec<Driver> = (0..2)
-                .map(|s| Driver::new(Bot::new(Arc::clone(&rules), w, p, bot_seed(seed, s)), s, p.pps))
+                .map(|s| {
+                    Driver::new(
+                        Bot::new(Arc::clone(&rules), w, p, bot_seed(seed, s)),
+                        s,
+                        p.pps,
+                    )
+                })
                 .collect();
             let mut locks: [Vec<(bool, bool)>; 2] = Default::default();
             run(&mut m, &mut ds, 7_200, &mut |seat, _, s, r| {
-                locks[seat].push((matches!(s.info.missed, Some(Missed::Chance { .. })), scored(r)));
+                locks[seat].push((
+                    matches!(s.info.missed, Some(Missed::Chance { .. })),
+                    scored(r),
+                ));
             });
             for l in &locks {
                 for (i, &(missed, _)) in l.iter().enumerate() {
@@ -387,7 +480,10 @@ fn the_scale_of_the_weights_does_not_matter() {
     let w = shipped(&rules);
     let scaled = |k: f32| {
         let mut s = w;
-        let last = Weights::fields().iter().position(|f| f.0 == "reward_decay").unwrap();
+        let last = Weights::fields()
+            .iter()
+            .position(|f| f.0 == "reward_decay")
+            .unwrap();
         for i in 0..last {
             s.set(i, w.get(i) * k);
         }
@@ -395,20 +491,40 @@ fn the_scale_of_the_weights_does_not_matter() {
     };
     let (mut events, mut flips) = (0, 0);
     for (k, o) in obs.iter().enumerate() {
-        let ask_with = |w: Weights| Bot::new(Arc::clone(&rules), w, p, k as u64).suggest(o, &mut || false).unwrap();
+        let ask_with = |w: Weights| {
+            Bot::new(Arc::clone(&rules), w, p, k as u64)
+                .suggest(o, &mut || false)
+                .unwrap()
+        };
         let (a, b, c) = (ask_with(w), ask_with(scaled(8.0)), ask_with(scaled(10.0)));
-        assert_eq!((a.hold, a.placement, a.time, &a.key_times), (b.hold, b.placement, b.time, &b.key_times), "{k}");
+        assert_eq!(
+            (a.hold, a.placement, a.time, &a.key_times),
+            (b.hold, b.placement, b.time, &b.key_times),
+            "{k}"
+        );
         assert_eq!(a.info.missed, b.info.missed, "{k}");
         events += a.info.missed.is_some() as u32;
         if (a.hold, a.placement) != (c.hold, c.placement) {
             flips += 1;
         } else {
-            assert!(a.time.unwrap().abs_diff(c.time.unwrap()) <= 1, "{k}: {:?} {:?}", a.time, c.time);
+            assert!(
+                a.time.unwrap().abs_diff(c.time.unwrap()) <= 1,
+                "{k}: {:?} {:?}",
+                a.time,
+                c.time
+            );
         }
     }
-    println!("{events} deliberate moves, {flips} flips of {} placements at 10 x the weights", obs.len());
+    println!(
+        "{events} deliberate moves, {flips} flips of {} placements at 10 x the weights",
+        obs.len()
+    );
     assert!(events >= 10, "{events}");
-    assert!(flips as f64 <= 0.005 * obs.len() as f64, "{flips} of {}", obs.len());
+    assert!(
+        flips as f64 <= 0.005 * obs.len() as f64,
+        "{flips} of {}",
+        obs.len()
+    );
 }
 
 /// A2: a custom profile with the human layer and a misdrop chance slips at the plain flat rate (no difficulty or
@@ -418,11 +534,18 @@ fn a_human_profile_misdrops_at_the_flat_rate() {
     let base = with(level("train-b"), 0.0, 0, 0.5);
     let (rules, obs) = duel_positions(base, 1..4, 5_400);
     let w = shipped(&rules);
-    let sloppy = Profile { misdrop: 0.2, ..base };
+    let sloppy = Profile {
+        misdrop: 0.2,
+        ..base
+    };
     let (mut n, mut slips) = (0, 0);
     for (k, o) in obs.iter().enumerate() {
-        let a = Bot::new(Arc::clone(&rules), w, base, k as u64).suggest(o, &mut || false).unwrap();
-        let b = Bot::new(Arc::clone(&rules), w, sloppy, k as u64).suggest(o, &mut || false).unwrap();
+        let a = Bot::new(Arc::clone(&rules), w, base, k as u64)
+            .suggest(o, &mut || false)
+            .unwrap();
+        let b = Bot::new(Arc::clone(&rules), w, sloppy, k as u64)
+            .suggest(o, &mut || false)
+            .unwrap();
         n += 1;
         slips += (a.placement != b.placement) as u32;
     }

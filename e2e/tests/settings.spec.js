@@ -233,13 +233,14 @@ test('realtime pacing matches match_run: a duel at 3.5 PPS on a fake clock is th
 
 test('realtime pacing of a training level matches match_run: each piece on its own time', async ({ page }) => {
   // train-ss: about 2 PPS on average, each piece taking its own time (`time` in its suggestions)
-  const turbo = await realtimeIsTurbo(page, '?mode=duel&preset=tetra-league-s2&seed=3&profile=train-ss&nodes=300&maxframes=900');
+  const query = '?mode=duel&preset=tetra-league-s2&seed=3&profile=train-ss&nodes=300&maxframes=900';
+  const turbo = await realtimeIsTurbo(page, query);
   // 900 frames at an average of 30 frames a piece: about 30 pieces, never more than the 40 % floor allows
   for (const s of turbo) expect(s.pieces).toBeGreaterThanOrEqual(20);
   for (const s of turbo) expect(s.pieces).toBeLessThan(40);
   // the training levels are in the level menu, and their seats are bot seats
   const levels = await page.locator('#profile option').evaluateAll((o) => o.map((x) => x.value));
-  expect(levels.slice(-8)).toEqual(['train-d', 'train-c', 'train-b', 'train-a', 'train-s', 'train-ss', 'train-u', 'train-x']);
+  expect(levels.slice(-8)).toEqual(['d', 'c', 'b', 'a', 's', 'ss', 'u', 'x'].map((r) => `train-${r}`));
   expect(await page.evaluate(() => window.__arena.seats.map((s) => [s.kind, s.profile.human !== undefined]))).toEqual([
     ['bot', true],
     ['bot', true],
