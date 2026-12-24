@@ -2089,8 +2089,8 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
   frame's number, and the soft drop is released at the lock.
   Keys go to the library one frame at a time, and each frame the live piece is compared with the plan's copy: a piece
   that left the plan (garbage, a lock by itself) voids it, held keys are released and the bot is asked again.
-- **When the bot is asked.** The arena asks a training level `human_floor` frames after the last lock (F: about 30
-  frames at the slowest level, 9 at the quickest), and the first key may be due at that very frame; here the answer
+- **When the bot is asked.** The arena asks a training level `human_floor` frames after the last lock (F: 38 frames at
+  the slowest level, 9 at the quickest), and the first key may be due at that very frame; here the answer
   comes a frame or more later, so such a piece was late by construction. DECISION: ask 5 frames before F
   (`ASK_AHEAD`), not at the lock: the bot counts how long a piece can wait from what it sees at F (`self_lock_cap`,
   which leaves half a lock delay, 15 frames, of slack). DECISION: or 5 frames before the piece would lock where it
@@ -2174,8 +2174,9 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
   takes some ms, 134 ms at the 99th percentile of the slowest match): it is killed and counts as one that exited.
   The new program gets the round's rules and seed again, and every position states what the bot knows of the last open
   well (`well_left`, §3.8): without that it gave up the next well too (found on 2026-12-24 by the test in
-  `play.test.ts`). In a match at `train-d` whose program was replaced in mid-round (real time, 4 rounds, 113 pieces, 2
-  wells let go) all 115 answers are those of one session that was never replaced.
+  `play.test.ts`). In two matches at `train-d` whose program was replaced in mid-round (4 rounds, 113 pieces, in real
+  time; 28 rounds, 1 241 pieces, at twice the speed, replaced right after a well was let go) all 115 and 1 262 answers
+  are those of one session that was never replaced.
 - **The end of a round.** `client.game.over` with the reason "end" comes with `game.advance`, before the message that
   names the winner (`game.score`, `game.end`), if the server sends it: the library's replay recorder expects it there
   (`classes/room/index.ts`). So the round's line waits for the winner, one second at most. A round whose end was not
@@ -2298,6 +2299,13 @@ Both runs had the optimizing compiler on. Without it (2026-12-24, one match each
 side, load averages 4 to 8): `train-b` 305 pieces in 8 rounds, `train-x` 655 in 12. Once more 0 pieces elsewhere than
 suggested, 0 rounds that differ in the server's replay, 0 refused keys, 0 pieces without a plan, and no late answer;
 answers: median 5 and 11 ms, 99th percentile 25 and 47 ms.
+With the final bot (tag `bot-final`, 2026-12-24, without the compiler, load averages 2 to 17): the default run of the
+tests, 39 rounds with 1 040 pieces, and one match at each of the four levels through `bun start` itself, side by side,
+26 rounds with 1 208. Again 0 pieces elsewhere than suggested, 0 rounds that differ in the server's replay, 0 refused
+keys, 0 pieces without a plan and no late answer; 39 of 39 rounds exact in our engine. 24 and 31 first plans failed, one
+ended as a plain drop; 45 of them at `train-d` (17 of 212 and 28 of 141 pieces): at its new pace no key is due before
+the 38th frame after a lock, and a piece that rests on a stack at the spawn locks by itself after 31, so it is played
+with quicker keys. Answers: median 0 to 21 ms, 99th percentile 1 to 84 ms.
 
 Assumptions about the real server that the stand-in cannot prove (it was built from the library, not from tetr.io):
 - Sign-in: the JSON transport and a token taken from the browser are accepted (`new`, `session`, `server.authorize`);
