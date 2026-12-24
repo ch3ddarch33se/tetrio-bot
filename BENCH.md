@@ -149,10 +149,13 @@ Training levels (2026-12-24), head to head on `tetra-league-s2` at the levels' o
 each against the level below it (200 games each, seeds 92000001, 92001001, … from train-c up): train-c vs train-d 0.835
 [0.777, 0.880], train-b vs train-c 0.895 [0.845, 0.930], train-a vs train-b 0.730 [0.665, 0.787], train-s vs train-a
 0.800 [0.739, 0.850], train-ss vs train-s 0.725 [0.659, 0.782], train-u vs train-ss 0.765 [0.702, 0.818], train-x vs
-train-u 0.790 [0.728, 0.841]. Against the standard levels (40 games from seed 970001): @@STANDARD@@. Calm solo games of
-300 pieces (`custom`, no garbage; as `bench solo --preset custom --tests free --pieces 300` plays them): train-d 172 top
-outs in 4 000, train-c 14 in 2 000, train-b 2, train-a 3 and train-s 3 in 1 000, train-ss 2 in 400, train-u and train-x
-0 in 300. PPS, APM, VS and habits of each level: NOTES.md §3.6.
+train-u 0.790 [0.728, 0.841]. Against the standard levels (40 games from seed 970001): train-d vs beginner 0.925 [0.801,
+0.974], vs easy 0.000 [0.000, 0.088]; train-b vs easy 0.300 [0.181, 0.454], vs medium 0.000 [0.000, 0.088]; train-s vs
+medium 0.100 [0.040, 0.231], vs hard 0.000 [0.000, 0.088]; train-ss vs hard 0.000 [0.000, 0.088]; train-x vs hard 0.150
+[0.071, 0.291], vs expert 0.000 [0.000, 0.088]. Calm solo games of 300 pieces (`custom`, no garbage; as `bench solo
+--preset custom --tests free --pieces 300` plays them): train-d 172 top outs in 4 000, train-c 14 in 2 000, train-b 2,
+train-a 3 and train-s 3 in 1 000, train-ss 2 in 400, train-u and train-x 0 in 300. PPS, APM, VS and habits of each
+level: NOTES.md §3.6.
 
 ## Attack per piece per preset
 

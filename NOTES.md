@@ -1344,7 +1344,14 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
     minutes than on average, and why more `pressure` had no clear effect on them in danger. Nothing keeps a piece alive
     on the ground with small moves, as a person would (left out on purpose).
   - Measured over at least 20 000 pieces per level (72 calm solo games as long as 300 pieces, default rules, shipped
-    weights; test `pauses_have_a_reason_over_20_000_pieces`, ignored, minutes): @@PAUSES@@
+    weights; test `pauses_have_a_reason_over_20_000_pieces`, ignored, minutes in release): the first two minutes at
+    0.644, 0.872, 1.095, 1.322, 1.561, 1.990, 2.297 and 2.787 PPS from train-d to -x, within 2.6 % of `pps`. 0.8 to 5.4
+    % of the pieces are slow (longer than 1.75 × fpp); all but 3 of the 5 920 (at train-x) have a reason: a hard
+    decision (difficulty 0.5 and above; a T-spin or an all clear on offer and a close call count 1) or danger (0.3 and
+    above). 22, 38, 37, 27, 29, 24, 18 and 15 % of them are deliberate deviations (before, 84 to 99 %). A T-spin or an
+    all clear on offer made a slow piece in 14, 25, 29, 37, 45, 38, 36 and 28 % of the cases when the bot took it and in
+    8, 20, 26, 55, 47, 29, 45 and 25 % when it gave it up: the same within three standard errors, as in the larger
+    sample of the tables below.
   - Key times (`Suggestion::key_times`, `bot::key_times`): the frame of every key (the hold, then `inputs`) after the
     last lock. The piece waits, then moves with a steady gap of a tenth of fpp (3 to 6 frames, a frame more or less now
     and then), the drop at `time`; in one of the hardest decisions (d = 1) it hovers a third of its time before the
@@ -1406,27 +1413,27 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
   | level | `pps` | first two minutes | over 300 pieces | top outs | slow pieces | deliberate | slow, taken / given up | vs one below |
   |---|---:|---:|---:|---:|---:|---:|---:|---:|
   | train-d | 0.64 | 0.64 (+0.2 %) | 0.72 (+12.7 %) | 172 of 4 000 | 0.9 % | 27 % | 12 / 13 % | – |
-  | train-c | 0.87 | 0.88 (+0.5 %) | 0.92 (+5.9 %) | 14 of 2 000 | 1.5 % | 37 % | 21 / 22 % | – |
-  | train-b | 1.1 | 1.10 (+0.1 %) | 1.13 (+2.7 %) | 2 of 1 000 | 2.4 % | 36 % | 28 / 28 % | – |
-  | train-a | 1.32 | 1.33 (+0.6 %) | 1.34 (+1.4 %) | 3 of 1 000 | 3.5 % | 24 % | 41 / 39 % | – |
-  | train-s | 1.6 | 1.57 (-1.6 %) | 1.58 (-1.1 %) | 3 of 1 000 | 5.1 % | 26 % | 44 / 46 % | – |
-  | train-ss | 2 | 2.01 (+0.7 %) | 2.01 (+0.6 %) | 2 of 400 | 5.2 % | 21 % | 36 / 34 % | – |
-  | train-u | 2.333 | 2.30 (-1.5 %) | 2.30 (-1.6 %) | 0 of 300 | 4.7 % | 20 % | 34 / 37 % | – |
-  | train-x | 2.86 | 2.81 (-1.9 %) | 2.81 (-1.9 %) | 0 of 300 | 3.9 % | 15 % | 28 / 28 % | – |
+  | train-c | 0.87 | 0.88 (+0.5 %) | 0.92 (+5.9 %) | 14 of 2 000 | 1.5 % | 37 % | 21 / 22 % | 0.835 |
+  | train-b | 1.1 | 1.10 (+0.1 %) | 1.13 (+2.7 %) | 2 of 1 000 | 2.4 % | 36 % | 28 / 28 % | 0.895 |
+  | train-a | 1.32 | 1.33 (+0.6 %) | 1.34 (+1.4 %) | 3 of 1 000 | 3.5 % | 24 % | 41 / 39 % | 0.730 |
+  | train-s | 1.6 | 1.57 (-1.6 %) | 1.58 (-1.1 %) | 3 of 1 000 | 5.1 % | 26 % | 44 / 46 % | 0.800 |
+  | train-ss | 2 | 2.01 (+0.7 %) | 2.01 (+0.6 %) | 2 of 400 | 5.2 % | 21 % | 36 / 34 % | 0.725 |
+  | train-u | 2.333 | 2.30 (-1.5 %) | 2.30 (-1.6 %) | 0 of 300 | 4.7 % | 20 % | 34 / 37 % | 0.765 |
+  | train-x | 2.86 | 2.81 (-1.9 %) | 2.81 (-1.9 %) | 0 of 300 | 3.9 % | 15 % | 28 / 28 % | 0.790 |
 
   In the other modes, each with its own weight set: Quick Play, 8 matches of four seats of the level; 40L and Blitz, 8
   games each.
 
   | level | Quick Play, mean altitude | 40L time (quad share) | Blitz score |
   |---|---:|---:|---:|
-  | train-d | 468 m | 138.2 s (0 %) | 18 855 |
-  | train-c | 612 m | 106.0 s (0 %) | 30 675 |
-  | train-b | 838 m | 79.1 s (0 %) | 47 232 |
-  | train-a | 1012 m | 65.5 s (0 %) | 79 844 |
-  | train-s | 1220 m | 51.2 s (0 %) | 168 686 |
-  | train-ss | 1698 m | 40.9 s (0 %) | 237 141 |
-  | train-u | 2204 m | 35.6 s (0 %) | 337 521 |
-  | train-x | 3048 m | 30.3 s (0 %) | 502 889 |
+  | train-d | 277 m | 154.0 s (2 %) | 17 904 |
+  | train-c | 446 m | 110.6 s (1 %) | 33 071 |
+  | train-b | 790 m | 88.2 s (0 %) | 54 083 |
+  | train-a | 978 m | 69.7 s (0 %) | 83 471 |
+  | train-s | 1 244 m | 52.5 s (0 %) | 196 818 |
+  | train-ss | 1 610 m | 40.2 s (0 %) | 368 804 |
+  | train-u | 2 145 m | 34.4 s (0 %) | 471 852 |
+  | train-x | 2 730 m | 30.8 s (0 %) | 697 024 |
 
   - What the levels are made of (`profile.json`): `pps`; the search (train-d one ply and train-c two, both with 4 000
     nodes and no tail; -b and -a two and -s and -ss three with 8 000 and the tail; -u four with 10 000, -x five with
