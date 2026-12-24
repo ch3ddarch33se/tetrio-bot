@@ -117,7 +117,7 @@
     }
   },
   "train-c": {
-    "pps": 0.91,
+    "pps": 0.885,
     "nodes": 8000,
     "max_width": 128,
     "diversity": 4,
