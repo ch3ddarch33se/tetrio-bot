@@ -93,14 +93,11 @@ Six standard levels, weakest first, then eight training levels (the file holds t
 placement), `finesse_error` (chance of a wasted key pair), `spins`, `hold`, `kill_logic`, `speculate` (bag
 look-ahead), `human`. Out-of-range values are refused, naming the field. Without `human`, `pps` caps the pace.
 
-| level | PPS | nodes | depth | noise | misdrop | kill logic |
-|---|---:|---:|---:|---:|---:|---|
-| beginner | 0.6 | 300 | 2 | 0.6 | 5% | no |
-| easy | 1.0 | 1 500 | 3 | 0.5 | 4% | no |
-| medium | 1.6 | 6 000 | 4 | 0.4 | 1.5% | no |
-| hard | 2.4 | 25 000 | 6 | 0.15 | 0.4% | yes |
-| expert | 3.5 | 100 000 | 8 | 0.05 | 0.1% | yes |
-| max | 6.0 | 150 ms | 12 | 0 | 0 | yes |
+| level | PPS | nodes | depth | noise | misdrop | level (with kill logic) | PPS | nodes | depth | noise | misdrop |
+|---|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|
+| beginner | 0.6 | 300 | 2 | 0.6 | 5% | hard | 2.4 | 25 000 | 6 | 0.15 | 0.4% |
+| easy | 1.0 | 1 500 | 3 | 0.5 | 4% | expert | 3.5 | 100 000 | 8 | 0.05 | 0.1% |
+| medium | 1.6 | 6 000 | 4 | 0.4 | 1.5% | max | 6.0 | 150 ms | 12 | 0 | 0 |
 
 A training level aims at the average speed (PPS) and attack (APM) of one TETR.IO League rank, D to X, not at that
 rank's strength. Measured in duels against itself (NOTES.md §3.6); the rank's average of 2026-12-16 in brackets:
@@ -112,12 +109,16 @@ rank's strength. Measured in duels against itself (NOTES.md §3.6); the rank's a
 | train-b | 1.08 (1.08) | 20.7 (19.7) | train-u | 2.40 (2.39) | 104.3 (100.7) |
 | train-a | 1.31 (1.29) | 30.8 (29.2) | train-x | 2.98 (2.94) | 148.4 (141.1) |
 
-train-d attacks about 60 % more than its rank: it defends itself properly, so its games last. The `human` object makes
-the bot play worse on purpose, never in danger, and pause for a reason. `miss`: chance that it lets a quad, a spin, an
-all clear or a finishing blow go. `skim`: chance that it clears a single line early instead of building on.
-`mistake_every`: one piece in so many goes to a worse spot (0 = never); `mistake_size`: how much worse (1 = an average
-move). `spread`, `hesitation`, `pressure`, `drift` and `mean_difficulty` shape the times; `pps` is the average on a calm
-board. Easier: raise `miss` or `skim`, lower `pps`; harder: the opposite. TBP: `time`, `key_times`, `move_info.missed`.
+The `human` object makes the bot play worse on purpose and pause for a reason. Chance that it lets a clear go:
+`miss_four_lines` (it takes the next four), `miss_t_spin` (all clears too), `miss_spin` (other pieces), `miss` (a
+finishing blow, and every kind without a rate of its own). `skim`: chance that it clears a single line early instead
+of building on. `mistake_every`: at most one piece in so many goes to a worse spot (0 = never); `mistake_size`: how
+much worse (1 = an average move). It does none of this when the stack is high or garbage about to come in would make it
+so; with `miss_in_danger` (train-d, train-c) it still lets clears go under a high stack where that does no harm.
+`spread`, `hesitation`, `pressure`, `drift` and `mean_difficulty` shape the times. `pps` is the pace of a round's first
+two minutes; later gravity forces the pieces, so pauses get shorter and the pace rises (@@README_LATER@@). Easier: raise
+the chances or `skim`, lower `pps`; harder: the opposite. Below train-a T-spins are rare, as at those ranks; for more
+of them lower `miss_t_spin`: @@README_T@@. TBP: `time`, `key_times`, `move_info.missed`.
 
 Pick a level: arena menu (`profile=`), `tbp --profile`, TBP `rules.profile`, `bench --a level=`; a file: `--profiles`.
 

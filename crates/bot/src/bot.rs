@@ -61,6 +61,15 @@ pub enum Chance {
     Spin,
 }
 
+impl Chance {
+    pub const ALL: [Chance; 4] = [
+        Chance::FourLines,
+        Chance::TSpin,
+        Chance::AllClear,
+        Chance::Spin,
+    ];
+}
+
 /// Something the bot let go on purpose (`Profile::human`, NOTES.md §3.6).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Missed {

@@ -537,8 +537,8 @@ thread count when the machine gets busier or freer.
 
 Searches below 8 000 nodes skip the bag-expectation tail (`search::MIN_TAIL_BUDGET`); at 8 000 nodes the 1v1 bot
 sends 1.05 attack per piece against 0.91 at 4 000. Every deployed level from `hard` up searches with the tail (so do
-the training levels), so the default node budget is 8 000: the smallest budget that plays the same search as the
-deployed bot.
+the training levels from `train-b` up), so the default node budget is 8 000: the smallest budget that plays the same
+search as the deployed bot.
 
 ### Smoke runs
 

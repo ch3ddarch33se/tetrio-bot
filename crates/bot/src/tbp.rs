@@ -138,13 +138,14 @@
 //! - With `"human"`, `suggestion` also carries `"key_times"` beside `"time"`: one entry per entry of
 //!   `move_info.inputs` (the hold first), the whole milliseconds after the last lock at which that key is pressed
 //!   (`Suggestion::key_times`; frames = round(ms × 0.06)): strictly increasing, at least 3 frames apart, the first
-//!   not before `driver::human_floor`, the last equal to `"time"`. The piece waits, then moves key by key, and after
-//!   a deliberate mistake it hovers before the drop. A frontend that animates the bot's piece or presses real keys
-//!   follows them; the lock still comes at `"time"`.
+//!   not before `driver::human_floor`, the last equal to `"time"`. The piece waits, then moves key by key, and in a
+//!   hard decision (`SearchInfo::difficulty` 1) it hovers before the drop. A frontend that animates the bot's piece
+//!   or presses real keys follows them; the lock still comes at `"time"`.
 //! - With `"human"`, `move_info` carries `"missed"` when the bot let something go on purpose at this move
 //!   (`SearchInfo::missed`, NOTES.md §3.6), absent otherwise: `{"what": "chance", "piece": "T", "lines": 2, "spin":
-//!   "full", "all_clear": false}` (its best move was an all clear, a quad or a spin that clears, and it played
-//!   another; piece and spin spelled as in moves, `lines` as the lock scores them), `{"what": "finish"}` (the
+//!   "full", "all_clear": false}` (its best move was four lines, an all clear or a spin that clears and sends a
+//!   line, and it played another; piece and spin spelled as in moves, `lines` as the lock scores them; four lines are
+//!   not let go twice running, which the session remembers from its own answers since `rules`), `{"what": "finish"}` (the
 //!   kill check saw a finishing blow and it let the opponent live: another move than the one that goes for the kill,
 //!   and one that finishes nobody as the boards stand), `{"what": "placement", "loss": 0.31}` (a deliberately weaker
 //!   placement: (best − it) / (best − median root move) over the search scores, two decimals) or `{"what": "skim"}` (a

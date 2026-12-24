@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tb_bot::{
-    act_due, bot_seed, frames_per_piece, human_floor, run, Bot, Driver, Missed, Profile, Profiles,
-    Suggestion, WeightSets, Weights,
+    act_due, bot_seed, frames_per_piece, human_floor, run, Bot, Chance, Driver, Missed, Profile,
+    Profiles, Suggestion, WeightSets, Weights,
 };
 use tb_engine::config::Mode;
 use tb_engine::game::{LockResult, Outcome};
@@ -136,10 +136,10 @@ pub struct Play {
     /// Locks that cleared lines, and those that cleared one.
     pub clears: u32,
     pub singles: u32,
-    /// Moves whose best root was a scoring chance (`SearchInfo::chance`, human levels); chances given up, weaker
-    /// placements, skimmed lines and moves that let a finishing blow go (`SearchInfo::missed`).
-    pub chances: u32,
-    pub given_up: u32,
+    /// Moves whose best root was a scoring chance (`SearchInfo::chance`, human levels) and those of them given up, by
+    /// `Chance::ALL`; weaker placements, skimmed lines and moves that let a finishing blow go (`SearchInfo::missed`).
+    pub chances: [u32; 4],
+    pub given_up: [u32; 4],
     pub weaker: u32,
     pub skims: u32,
     pub finishes: u32,
@@ -158,9 +158,13 @@ impl Play {
         }
         self.clears += (r.lines > 0) as u32;
         self.singles += (r.lines == 1) as u32;
-        self.chances += s.info.chance.is_some() as u32;
+        let kind = Chance::ALL.iter().position(|&c| s.info.chance == Some(c));
+        if let Some(k) = kind {
+            self.chances[k] += 1;
+            self.given_up[k] += matches!(s.info.missed, Some(Missed::Chance { .. })) as u32;
+        }
         match s.info.missed {
-            Some(Missed::Chance { .. }) => self.given_up += 1,
+            Some(Missed::Chance { .. }) => {}
             Some(Missed::Placement { .. }) => self.weaker += 1,
             Some(Missed::Skim) => self.skims += 1,
             Some(Missed::Finish) => self.finishes += 1,
@@ -180,8 +184,10 @@ impl Play {
         self.t_spins += o.t_spins;
         self.clears += o.clears;
         self.singles += o.singles;
-        self.chances += o.chances;
-        self.given_up += o.given_up;
+        for k in 0..self.chances.len() {
+            self.chances[k] += o.chances[k];
+            self.given_up[k] += o.given_up[k];
+        }
         self.weaker += o.weaker;
         self.skims += o.skims;
         self.finishes += o.finishes;

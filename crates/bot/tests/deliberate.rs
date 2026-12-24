@@ -385,10 +385,11 @@ fn an_open_well_is_never_left_twice_running() {
     }
 }
 
-/// `o` with `lines` garbage lines that may enter with the next lock.
-fn threatened(o: &Observation, lines: u16) -> Observation {
+/// `o` with `lines` garbage lines that a lock `wait` frames from now or later lets in.
+fn threatened(o: &Observation, lines: u16, wait: u32) -> Observation {
     let mut o = o.clone();
-    o.incoming.insert(0, Incoming::ready_at(lines, o.frame, 1));
+    o.incoming
+        .insert(0, Incoming::ready_at(lines, o.frame + wait, 1));
     o
 }
 
@@ -416,21 +417,19 @@ fn garbage_about_to_come_in_ends_the_mistakes() {
         };
         // (the search's weights stay those of the stack alone: it prices the garbage itself)
         let lines = 14;
-        let near = threatened(o, lines);
-        for p in [base, careless] {
-            let b = ask(&rules, w, p, k as u64, &near);
+        // (it may come in at once, or only at the end of the two pieces)
+        for (wait, p) in [(0, base), (0, careless), (soon, base), (soon, careless)] {
+            let b = ask(&rules, w, p, k as u64, &threatened(o, lines, wait));
             assert!(b.ahead >= 0.5 && b.due >= lines as u32, "{k}");
-            assert_eq!((b.played, b.s.info.missed), (b.best, None), "{k}");
+            assert_eq!((b.played, b.s.info.missed), (b.best, None), "{k} {wait}");
         }
         kinds[match missed {
             Missed::Chance { .. } => 0,
             Missed::Placement { .. } => 1,
             _ => 2,
         }] += 1;
-        // the same garbage due long after the next two pieces does not count
-        let mut far = near;
-        far.incoming[0] = Incoming::ready_at(lines, o.frame + soon + 600, 1);
-        let c = ask(&rules, w, base, k as u64, &far);
+        // the same garbage due after the next two pieces does not count
+        let c = ask(&rules, w, base, k as u64, &threatened(o, lines, soon + 1));
         late += c.s.info.missed.is_some() as u32;
     }
     println!(

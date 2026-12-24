@@ -893,7 +893,7 @@ fn duel(o: &Opts) -> Result<(), String> {
 /// A side's play as TETR.IO counts it, over its minutes of play (each seat's own): PPS, APM (attack before
 /// cancelling per minute), VS (100 × (attack + garbage cleared) per second), the share of the attack by the kind of
 /// lock that sent it, the T pieces that scored a T-spin, the clears of one line; with the human layer the chances met and
-/// given up, the weaker placements, the skims and the moves that let a finishing blow go.
+/// given up by kind, the weaker placements, the skims and the moves that let a finishing blow go.
 fn play_lines(name: &str, p: &Play, pieces: u64) {
     let seconds = p.frames.max(1) as f64 / 60.0;
     let share = |x: u32| 100.0 * x as f64 / p.raw.max(1) as f64;
@@ -914,13 +914,19 @@ fn play_lines(name: &str, p: &Play, pieces: u64) {
         100.0 * p.singles as f64 / p.clears.max(1) as f64,
         p.clears
     );
-    if p.chances + p.weaker + p.skims + p.finishes > 0 {
+    if p.chances.iter().sum::<u32>() + p.weaker + p.skims + p.finishes > 0 {
+        // in the order of `Chance::ALL`
+        let kinds: Vec<String> = ["four lines", "T-spins", "all clears", "other spins"]
+            .iter()
+            .zip(p.given_up.iter().zip(p.chances))
+            .map(|(name, (given, of))| {
+                let rate = 100.0 * *given as f64 / of.max(1) as f64;
+                format!("{name} {given} of {of} ({rate:.0}%)")
+            })
+            .collect();
         println!(
-            "     chances {}, given up {} ({:.0}%), weaker placements {} ({:.1}% of pieces), skims {} ({:.1}%), \
-             finish let go {} moves",
-            p.chances,
-            p.given_up,
-            100.0 * p.given_up as f64 / p.chances.max(1) as f64,
+            "     given up: {}; weaker placements {} ({:.1}% of pieces), skims {} ({:.1}%), finish let go {} moves",
+            kinds.join(", "),
             p.weaker,
             100.0 * p.weaker as f64 / pieces.max(1) as f64,
             p.skims,

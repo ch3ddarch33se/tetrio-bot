@@ -52,8 +52,8 @@ pub struct Profile {
 }
 
 /// How a level plays like a person (NOTES.md §3.6): each piece takes its own time (`Suggestion::time`), longer for
-/// a harder decision (`bot::difficulty`), for a deliberate mistake and under danger, and the bot sometimes lets a
-/// chance go on purpose (`SearchInfo::missed`).
+/// a harder decision (`bot::difficulty`; hardest with a T-spin or an all clear on offer, taken or not) and under
+/// danger, and the bot sometimes lets a chance go on purpose (`SearchInfo::missed`).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Human {
@@ -338,78 +338,78 @@ impl Profiles {
             p(6.0, 150, 0, 0, 12, 0.0, 0.0, 0.0, 0.0),
             // the training levels, rank D to X (calibration: NOTES.md §3.6): pps, nodes, width, depth, mean difficulty
             training(
-                0.665,
+                0.65,
                 4_000,
                 128,
                 1,
-                0.387,
+                0.379,
                 Lets {
-                    miss: [0.77, 0.3, 0.9, 1.0],
+                    miss: [0.77, 0.25, 0.8, 1.0],
                     in_danger: true,
                     weaker: (0, 1.0),
                     skim: 1.0,
                 },
             ),
             training(
-                0.85,
-                8_000,
+                0.87,
+                4_000,
                 128,
                 2,
-                0.471,
+                0.415,
                 Lets {
-                    miss: [0.8, 0.15, 0.6, 1.0],
+                    miss: [0.8, 0.15, 0.5, 1.0],
                     in_danger: true,
                     weaker: (20, 0.6),
                     skim: 1.0,
                 },
             ),
             training(
-                1.08,
+                1.1,
                 8_000,
                 128,
                 2,
-                0.452,
+                0.46,
                 Lets {
-                    miss: [0.53, 0.1, 0.35, 1.0],
+                    miss: [0.53, 0.1, 0.45, 1.0],
                     in_danger: false,
                     weaker: (12, 1.0),
                     skim: 1.0,
                 },
             ),
             training(
-                1.3,
+                1.32,
                 8_000,
                 128,
                 2,
-                0.464,
+                0.475,
                 Lets {
-                    miss: [0.27, 0.05, 0.1, 0.7],
+                    miss: [0.27, 0.05, 0.05, 0.85],
                     in_danger: false,
                     weaker: (12, 1.0),
                     skim: 0.8,
                 },
             ),
             training(
-                1.604,
+                1.6,
                 8_000,
                 128,
-                2,
-                0.509,
+                3,
+                0.534,
                 Lets {
-                    miss: [0.27, 0.05, 0.05, 0.5],
+                    miss: [0.27, 0.05, 0.05, 1.0],
                     in_danger: false,
-                    weaker: (14, 1.0),
+                    weaker: (8, 1.0),
                     skim: 0.2,
                 },
             ),
             training(
-                1.957,
+                2.0,
                 8_000,
                 64,
-                2,
-                0.508,
+                3,
+                0.556,
                 Lets {
-                    miss: [0.61, 0.05, 0.15, 0.15],
+                    miss: [0.61, 0.05, 0.05, 0.9],
                     in_danger: false,
                     weaker: (16, 1.0),
                     skim: 0.0,
@@ -419,10 +419,10 @@ impl Profiles {
                 2.333,
                 10_000,
                 96,
-                2,
-                0.51,
+                4,
+                0.568,
                 Lets {
-                    miss: [0.58, 0.05, 0.15, 0.15],
+                    miss: [0.58, 0.05, 0.05, 0.95],
                     in_danger: false,
                     weaker: (18, 1.0),
                     skim: 0.0,
@@ -432,10 +432,10 @@ impl Profiles {
                 2.9,
                 16_000,
                 128,
-                3,
-                0.528,
+                5,
+                0.609,
                 Lets {
-                    miss: [0.52, 0.05, 0.15, 0.15],
+                    miss: [0.52, 0.05, 0.05, 1.0],
                     in_danger: false,
                     weaker: (20, 1.0),
                     skim: 0.0,
