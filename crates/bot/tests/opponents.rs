@@ -130,30 +130,102 @@ fn takes_a_lethal_spike() {
     assert_eq!((l.piece, l.lines), (Piece::I, 3), "{l:?}");
 }
 
-/// A3.2: a training level lets the same lethal spike go with probability `miss` (the kill overrides are not applied,
-/// `SearchInfo::missed` says so); at `miss` 0 it takes it like any level with kill logic.
+/// `train-s` with `miss`, 10 000 nodes, no weaker placements and no skims.
+fn sparing(miss: f32) -> Profile {
+    let base = *Profiles::builtin().get("train-s").unwrap();
+    Profile {
+        nodes: 10_000,
+        human: Some(tb_bot::Human {
+            miss,
+            mistake_every: 0,
+            skim: 0.0,
+            ..base.human.unwrap()
+        }),
+        ..base
+    }
+}
+
+/// A3.2: a training level lets the same lethal spike go with probability `miss`: it plays another move than the triple,
+/// one that sends nothing here, and `SearchInfo::missed` says so; at `miss` 0 it takes the blow like any level with kill
+/// logic.
 #[test]
 fn a_training_level_may_let_a_finishing_blow_go() {
     let rules = Arc::new(RuleConfig::default());
     let g = triple_position(&rules);
-    let base = Profile {
-        nodes: 10_000,
-        ..*Profiles::builtin().get("train-s").unwrap()
-    };
-    let with = |miss| Profile {
-        human: Some(tb_bot::Human {
-            miss,
-            ..base.human.unwrap()
-        }),
-        ..base
-    };
     let opp = || vec![opponent(well(19), &OS, 2, true)];
-    let s = suggest_vs(&rules, &g, with(0.0), opp());
+    let s = suggest_vs(&rules, &g, sparing(0.0), opp());
     assert!(s.info.kill && s.info.missed.is_none(), "{:?}", s.info);
-    let s = suggest_vs(&rules, &g, with(1.0), opp());
+    let l = play(&mut g.clone(), &s, FRAME);
+    assert_eq!((l.piece, l.lines), (Piece::I, 3), "{l:?}");
+    let s = suggest_vs(&rules, &g, sparing(1.0), opp());
     assert!(!s.info.kill, "{:?}", s.info);
     assert_eq!(s.info.missed, Some(tb_bot::Missed::Finish));
+    assert_eq!(s.info.difficulty, Some(1.0));
     assert_eq!(s.target, Some(0), "the target is still chosen");
+    let l = play(&mut g.clone(), &s, FRAME);
+    assert_eq!((l.lines, l.raw_attack.total()), (0, 0), "{l:?}");
+}
+
+/// A move that would finish the opponent as well is no way to let them live: in a combo every single sends lines, one
+/// line is enough here, and the O and (through hold) the L clear one each. The bot clears nothing.
+#[test]
+fn a_spared_opponent_is_not_finished_by_another_move() {
+    let rules = Arc::new(RuleConfig::default());
+    let g = game_with(
+        &rules,
+        Board::from_strings(&["XXXXXXXX.."]),
+        &[Piece::O, Piece::L],
+    );
+    let mut obs = Observation::from_game(&g, FRAME, vec![opponent(well(19), &OS, 2, true)]);
+    obs.combo = 6;
+    obs.targeted_by = 1;
+    let mut bot = Bot::new(Arc::clone(&rules), Weights::default(), sparing(1.0), 1);
+    let s = bot.suggest(&obs, &mut || false).unwrap();
+    assert_eq!(s.info.missed, Some(tb_bot::Missed::Finish), "{:?}", s.info);
+    let sim = tb_bot::Sim::new(&rules, &obs, 20, 0);
+    let root = tb_bot::State::root(&obs);
+    let sends = |hold: bool, p| sim.advance(&root, p, hold.then_some(Piece::O)).1.attack();
+    let finishing: Vec<Piece> = bot
+        .last_search()
+        .roots
+        .iter()
+        .filter(|r| sends(r.hold, r.placement) > 0)
+        .map(|r| r.placement.state.piece)
+        .collect();
+    assert!(
+        finishing.contains(&Piece::O) && finishing.contains(&Piece::L),
+        "{finishing:?}"
+    );
+    assert_eq!(sends(s.hold, s.placement), 0);
+}
+
+/// No other move exists: under 20G without hold the O falls into a pit four rows deep, and its double is the blow. A
+/// bot that would let the opponent live then plays its best and reports nothing.
+#[test]
+fn the_only_move_is_played_even_if_it_finishes() {
+    let rules = Arc::new(RuleConfig {
+        hold: false,
+        ..RuleConfig::default()
+    });
+    let pit = Board::from_strings(&["XXXX..XXXX"; 4]);
+    let g = game_with(&rules, pit, &[Piece::O]);
+    let mut obs = Observation::from_game(&g, FRAME, vec![opponent(well(19), &OS, 3, true)]);
+    obs.twenty_g = true;
+    obs.targeted_by = 1;
+    let w = Weights {
+        kill_margin: 0.0,
+        ..Weights::default()
+    };
+    let ask = |miss| {
+        let mut bot = Bot::new(Arc::clone(&rules), w, sparing(miss), 1);
+        let s = bot.suggest(&obs, &mut || false).unwrap();
+        assert_eq!(bot.last_search().roots.len(), 1, "one placement");
+        s
+    };
+    let (free, only) = (ask(0.0), ask(1.0));
+    assert!(free.info.kill, "{:?}", free.info);
+    assert_eq!(only, free);
+    assert_eq!(only.info.missed, None);
 }
 
 /// The same lethal spike with our own stack at 17 of 20 rows (above `kill_safe_height`): no kill mode, the target

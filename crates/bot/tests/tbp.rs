@@ -2292,8 +2292,7 @@ fn double_hole_reversed_plays_the_hand_set_seed() {
 /// A7: `move_info.missed` says what a training level let go on purpose, absent otherwise, and `key_times` (whole
 /// milliseconds) has one entry per entry of `move_info.inputs`, the last one at `time`. A quad given up (`miss` 1),
 /// a weaker placement (`mistake_every` 1, `mistake_size` 1: the median root move), a skimmed line (`skim` 1), a
-/// finishing blow let go (`miss`
-/// 1 against an opponent our triple kills).
+/// finishing blow let go (`miss` 1 against an opponent our triple kills).
 #[test]
 fn tbp_reports_what_was_let_go_and_the_key_times() {
     let row = |s: &str| -> Value {
@@ -2412,4 +2411,5 @@ fn tbp_reports_what_was_let_go_and_the_key_times() {
         json!({"what": "finish"}),
         "{spared}"
     );
+    assert_ne!(spared["moves"], kill["moves"]);
 }
