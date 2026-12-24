@@ -140,7 +140,7 @@ export function missedText(m) {
       return `Passed up ${/^[ILOS]/.test(m.piece) ? 'an' : 'a'} ${spin}`;
     }
     case 'finish':
-      return 'Let you live';
+      return 'Held back a finishing attack';
     case 'placement':
       return 'Placed it badly on purpose';
     case 'skim':

@@ -163,7 +163,7 @@ test("what the bot let go: chances by kind, a finishing blow over several pieces
   };
   const records = Array.from({ length: 30 }, (_, piece) => ({ piece, missed: missed[piece] }));
   expect(letGo({ records })).toBe(
-    "Let go: 3 T-spins, 1 quad, 2 finishes, 1 all clear; 2 weak placements; 2 early line clears."
+    "Let go: 3 T-spins, 1 quad, 2 finishing attacks, 1 all clear; 2 weak placements; 2 early line clears."
   );
   expect(letGo({ records: records.slice(20, 21) })).toBe("Let go: 1 early line clear.");
   expect(letGo({ records: records.slice(24) })).toBe("Let go: nothing.");

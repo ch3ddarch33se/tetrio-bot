@@ -54,7 +54,7 @@ series against the bot it deals new pieces or goes on to the next round. **Turbo
   named by the rank they play like). **First to** 1, 3, 5 or 7 rounds, **Change game every round** if you like. R or
   **Next round** goes on without the wait: if you are out in Quick Play and the bot still climbs, its climb is finished
   at once, and whoever ends higher has the round. If the bot is out and higher, **Give up** ends the round. **Show
-  deliberate mistakes** notes beside the bot's board what it let go on purpose.
+  deliberate mistakes** notes beside the bot's board what it let go on purpose ("Held back a finishing attack").
 
 Links can preset everything: `?mode=solo|duel|ffa|human&preset=<name>&bots=<2..16>&profile=<level>&pps=<0.5..30|max>`
 `&nodes=<n>&seed=<n>&human=0|1&turbo=1&autostart=1&maxframes=<n>`; `profile`, `pps` and `nodes` apply to bot seats and

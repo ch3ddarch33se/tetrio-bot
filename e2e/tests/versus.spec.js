@@ -531,7 +531,7 @@ test('the words for every other end of a round, and for every kind of mistake', 
     'Passed up an S-spin double',
     'Passed up a quad',
     'Passed up an all clear',
-    'Let you live',
+    'Held back a finishing attack',
     'Placed it badly on purpose',
     'Cleared a line early',
   ]);

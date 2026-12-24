@@ -753,16 +753,16 @@ export class Connector {
   }
 }
 
-/** "Let go: 3 T-spins, 1 quad; 2 weak placements; 5 early line clears." from the moves' `move_info.missed`. A
- *  finishing blow is let go by one decision, move after move while it is on: moves in a row that report it count
- *  once (as in the arena). */
+/** "Let go: 3 T-spins, 1 quad, 1 finishing attack; 2 weak placements; 5 early line clears." from the moves'
+ *  `move_info.missed`. A finishing blow is let go by one decision, move after move while it is on: moves in a row that
+ *  report it count once (as in the arena). */
 export function letGo(p: { records: Pick<PieceRecord, "piece" | "missed">[] }): string {
   const counts = new Map<string, number>();
   const count = (kind: string) => counts.set(kind, (counts.get(kind) ?? 0) + 1);
   const list = (kinds: string[]) =>
     kinds.flatMap((k) => {
       const n = counts.get(k);
-      return n ? [`${n} ${n === 1 ? k : k.endsWith("sh") ? `${k}es` : `${k}s`}`] : [];
+      return n ? [`${n} ${k}${n === 1 ? "" : "s"}`] : [];
     });
   let finish = NaN; // the piece of the last move that let a finishing blow go
   for (const { piece, missed: m } of p.records) {
@@ -770,7 +770,7 @@ export function letGo(p: { records: Pick<PieceRecord, "piece" | "missed">[] }): 
     if (m.what === "placement") count("weak placement");
     else if (m.what === "skim") count("early line clear");
     else if (m.what === "finish") {
-      if (piece !== finish + 1) count("finish");
+      if (piece !== finish + 1) count("finishing attack");
       finish = piece;
     } else if (m.all_clear) count("all clear");
     else if (m.spin && m.spin !== "none") count(m.piece === "T" ? "T-spin" : "spin");

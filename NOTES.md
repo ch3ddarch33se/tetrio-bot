@@ -1893,7 +1893,11 @@ time left at the session's measured pace (+25 %). Pitfalls:
   row that report it are one note and count once (display.rs). The page shows a note for two seconds of match time and
   the count, in the free column beside the board, outside the layout; on a window too narrow for that column over the
   top of the board. "Show deliberate mistakes" is for both; the other modes show neither. A kind it does not know reads
-  "Made a mistake on purpose".
+  "Made a mistake on purpose". DECISION: for a finishing blow the note reads "Held back a finishing attack" (until
+  2026-12-24 "Let you live"), and the line of the room connector counts "finishing attacks". That is what the bot knows:
+  the kill check saw such an attack and it was not played. Whether it would have ended the game is another matter: in
+  358 of 845 such decisions (42 %, the bot's review of 2026-12-24) the bot without mistakes would not have had the
+  opponent out within 8 s either.
 - **The large board's side column** (queue, then the objective) could be taller than the board (Quick Play at
   1280 × 720), which pushed the other seats below the window. The queue now takes the room the objective leaves
   (`View.layout`; versus.spec.js "both boards fit"). In a window lower than that the column is still longer than the
@@ -2059,7 +2063,8 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
   presets, default, both Tetra League ones, quickplay and 4wide are played. An option our importer does not know is
   ignored with a warning line: whether it changes the game cannot be told.
 - **What it let go** (the line after each round) counts `move_info.missed`; a finishing blow is let go by one decision,
-  move after move, so moves in a row that report it count once, as in the arena.
+  move after move, so moves in a row that report it count once, as in the arena ("1 finishing attack", for the reason
+  given there).
 - **Bot program.** One request at a time (each waits for the previous reply), so a `stop` is sent only when a game is
   open; found by the matches: a `stop` sent after a round ended with a suggestion still open was answered with
   an error that the next request took as its reply. A program that exits is restarted once per round; a second exit
@@ -2121,14 +2126,15 @@ fails, and one test checks that it does):
   that never answers is killed.
 - `garbage.test.ts`: confirms in another order than the attacks: garbage still enters in arrival order; every part of
   an attack counts as sent.
-- `match.test.ts`: whole matches (first to 99) against the stand-in's rival, which plays plain drops and sends
-  garbage at random intervals; per piece the placement is the suggested one, the server's own replay of the bot's
-  frames locks the same cells into the same board, no key is refused; every message is one the library sends. Each
-  round is written as a `.ttr` (the client's frames plus a `full` snapshot after each lock) and replayed by
-  `crates/engine/tests/replay.rs`. Six rooms: the five presets the bot plays, and default without hard drop. Then calm
-  matches: the pieces per second of `profile.json` through the whole connector. Real time, so the default is short (30
-  pieces per level and preset, one calm match); the long run below is several processes with `ROOM_PIECES`,
-  `ROOM_LEVELS`, `ROOM_PRESETS`, `ROOM_CALM`, `ROOM_CALM_LEVELS` and an `ROOM_OUT` each.
+- `match.test.ts`: whole matches (first to 99) against the stand-in's rival, which plays plain drops and sends garbage
+  at random intervals; per piece the placement is the suggested one, the server's own replay of the bot's frames locks
+  the same cells into the same board, no key is refused; every message is one the library sends. Each round is written
+  as a `.ttr` (the client's frames plus a `full` snapshot after each lock) and replayed by
+  `crates/engine/tests/replay.rs`; the files stay only in `ROOM_OUT`, if it is given (§7). Six rooms: the five presets
+  the bot plays, and default without hard drop. Then calm matches: the pieces per second of `profile.json` through the
+  whole connector. Real time, so the default is short (30 pieces per level and preset, one calm match); the long run
+  below is several processes with `ROOM_PIECES`, `ROOM_LEVELS`, `ROOM_PRESETS`, `ROOM_CALM`, `ROOM_CALM_LEVELS` and an
+  `ROOM_OUT` each.
 
 The long run (2026-12-23, real time, the levels of tag `bot-api`, one process per preset, load averages 10 to 46): 5 616
 pieces in 184 rounds, first to 99, the presets Tetra League, Tetra League season 1, default, Quick Play and 4-wide at
@@ -2385,7 +2391,8 @@ ShouldFallFaster (rotation resets > lock resets + 15), input during a lost life.
   file. Replays stay outside the project.
 - Cargo profiles: release is `opt-level 3`, fat LTO, one codegen unit; the test profile uses `opt-level 2` (the
   random sweeps and the replay test would be too slow unoptimised).
-- Five tests are `#[ignore]`d and run by name with `--ignored`: bot `speed.rs::advance_and_eval_throughput`, engine
+- Six tests are `#[ignore]`d and run by name with `--ignored`: bot `speed.rs::advance_and_eval_throughput` and
+  `human.rs::pauses_have_a_reason_over_20_000_pieces` (minutes), engine
   `movegen.rs::differential_random_boards_sweep` (1 000 000 cases), `versus.rs::throughput` and
   `zenith.rs::quick_play_throughput`, and bot `files.rs::weights_json_is_the_2026_12_08_result` (the shipped
   `weights.json` is exactly the 2026-12-08 result; expected to fail once the project is re-tuned).
@@ -2397,5 +2404,15 @@ ShouldFallFaster (rotation resets > lock resets + 15), input during a lost life.
   script), then the node tests (`wasm-api.test.mjs`, the real `tb.wasm`; `arena-loop.test.mjs`, the arena's realtime
   loop) and Playwright on Chromium, Firefox and WebKit; `WORKERS` defaults to 6. `npm ci` and `npx playwright install`
   need the network once per machine.
+- `arena/build.sh` may run several times at once (both node test files run it, and the arena server when the module is
+  stale). Cargo puts `tb_wasm.wasm` in its place anew at every build, on macOS also when nothing changed, so beside
+  another build the file is missing for a moment; the script then looks again. Before, `npm test` failed that way now
+  and then ("cp: … No such file or directory", then every test of the file). Loops of builds side by side: 2 of 600
+  failed; with the second look 0 of 3 100, 35 of which found no file at the first.
+- Tests leave nothing in the system's temporary folder, passed or failed. A folder goes as soon as its files have been
+  read, so a killed run leaves at most what one test wrote: `wasm-api.test.mjs` 64 MB, `room/test/settings.test.ts`
+  about 85 kB a game (466 MB with `ROOM_SETTINGS=20`), `room/test/match.test.ts` the replays of its rounds. Rust unit
+  tests use a guard that removes the folder (`TempDir`, `crates/tuner/src/lib.rs`), integration tests fixed names
+  under `target/tmp`, which the next run replaces.
 - Long CPU jobs on a shared machine: `nice -n 15` and at most 4 threads; results of bench, tuner and tests do not
   depend on the thread count.
