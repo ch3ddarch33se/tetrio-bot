@@ -163,8 +163,8 @@ test('Quick Play: out and higher, the bot climbs on, and Next round finishes tha
   const [you, bot] = await heights(page);
   expect(you).toBeGreaterThan(bot);
   const start = page.locator('#start');
-  const beat = `It has to pass your ${Math.ceil(you)} m\\. Next round finishes its climb at once\\.`;
-  await expect(page.locator('#goal')).toHaveText(new RegExp(`^The bot is at \\d+ m\\. ${beat}$`));
+  const beat = `It has to pass your ${you.toFixed(1)} m\\. Next round finishes its climb at once\\.`;
+  await expect(page.locator('#goal')).toHaveText(new RegExp(`^The bot is at \\d+\\.\\d m\\. ${beat}$`));
   await expect(start).toHaveText('Next round');
   await expect(start).toHaveAttribute('title', 'Finishes the bot’s climb at once. Then the next round starts.');
   await start.click();
@@ -179,6 +179,35 @@ test('Quick Play: out and higher, the bot climbs on, and Next round finishes tha
   await expect(countdown(page)).toHaveText('3', { timeout: 10_000 });
   await expect(result(page)).toHaveText(/^Last round: (You win|The bot wins) · /);
   expect((await seat(page)).stats.pieces).toBe(0);
+});
+
+test('Quick Play: a height reads the same wherever the page shows it', async ({ page }) => {
+  await open(page, `?mode=human&preset=quick-play&seed=3&autostart=1&${SLOW}`);
+  await climbAndTopOut(page);
+  /** Both heights, and those the page shows: in the goal line, on each board and in the bot's footer (one frame's). */
+  const look = () =>
+    page.evaluate(() => {
+      const shown = (q) => document.querySelector(q).textContent.match(/\d[\d.]* m\b/g);
+      return {
+        heights: window.__arena.snapshot().seats.map((s) => s.zenith.altitude),
+        goal: shown('#goal'),
+        you: [shown('.view.big [data-objective="altitude"]'), shown('.view.big .ov')].flat(),
+        bot: [shown('.view.small .ov'), shown('.view.small .foot')].flat(),
+        result: shown('#result'),
+      };
+    });
+  const metres = (m, digits = 1) => `${m.toFixed(digits)} m`;
+  const climbing = await look();
+  const [you, bot] = climbing.heights.map((m) => metres(m));
+  expect(climbing).toMatchObject({ goal: [bot, you], you: [you, you], bot: [null, bot], result: null });
+  await page.locator('#start').click();
+  await expect(result(page)).toHaveText(HEIGHTS);
+  // the result: two decimals for heights closer than 0.1 m, the winner's first
+  const end = await look();
+  const at = end.heights.map((m) => metres(m));
+  const digits = Math.abs(end.heights[0] - end.heights[1]) < 0.1 ? 2 : 1;
+  const both = [...end.heights].sort((a, b) => b - a).map((m) => metres(m, digits));
+  expect(end).toMatchObject({ goal: null, you: [at[0], at[0]], bot: [at[1], at[1]], result: both });
 });
 
 /**
@@ -221,7 +250,8 @@ test('Quick Play: nothing you set changes a round that only the bot still plays'
   const goal = page.locator('#goal');
   const touched = await steppedRound(page, 'train-b', async (step) => {
     // while it climbs before your eyes: another game, 30 PPS, another level
-    const climbs = /^The bot is at \d+ m\. It has to pass your \d+ m\. Next round finishes its climb at once\.$/;
+    const climbs =
+      /^The bot is at \d+\.\d m\. It has to pass your \d+\.\d m\. Next round finishes its climb at once\.$/;
     await page.locator('#game').selectOption('blitz');
     await expect(page.locator('#status')).toContainText('the new settings apply from the next game');
     await page.locator('#pps').fill('60');
@@ -293,7 +323,8 @@ test('Quick Play: while the rest is computed the page says so, draws none of it 
   await move();
   expect(await state(page)).toBe('skipping');
   await expect(page.locator('.view.big .ov .t')).toHaveText('FINISHING');
-  const goal = new RegExp(`^Finishing the bot’s climb: \\d+ m\\. It has to pass your ${Math.ceil(you)} m\\.$`);
+  const pass = `It has to pass your ${you.toFixed(1)} m\\.`;
+  const goal = new RegExp(`^Finishing the bot’s climb: \\d+\\.\\d m\\. ${pass}$`);
   await expect(page.locator('#goal')).toHaveText(goal);
   await expect(page.locator('#start')).toHaveText('Next round');
   await expect(page.locator('#start')).toBeDisabled();
@@ -370,7 +401,7 @@ test('Quick Play: the bot is out and higher: give up, climb past it, or R for ne
     await expect(start).toBeDisabled();
     while ((await seat(page, 1)).alive) await step();
     await expect(page.locator('#goal')).toHaveText(
-      /^The bot is out at \d+ m\. You are at \d+ m: climb past it\. Give up ends the round here\.$/,
+      /^The bot is out at \d+\.\d m\. You are at \d+\.\d m: climb past it\. Give up ends the round here\.$/,
     );
     await expect(start).toHaveText('Give up');
     await expect(start).toBeEnabled();
@@ -483,6 +514,8 @@ test('the words for every other end of a round, and for every kind of mistake', 
         end('tetra-league-s2', 0, s(null, 0), s('topped_out', 0)),
         end('tetra-league-s2', null, s('topped_out', 0), s('topped_out', 0)),
         end('quick-play', 0, s('topped_out', 0, 812.4), s('topped_out', 0, 640.2)),
+        end('quick-play', 0, s('topped_out', 0, 812.4), s('topped_out', 0, 812.3)),
+        // closer than 0.1 m: with two decimals
         end('quick-play', 1, s('topped_out', 0, 812.31), s('topped_out', 0, 812.38)),
         // the bot passed you, and the round was over; you topped out a hair above it
         end('quick-play', 1, s('topped_out', 0, 86.001), s(null, 0, 86.004)),
@@ -509,16 +542,17 @@ test('the words for every other end of a round, and for every kind of mistake', 
       time: [formatTime(3599.9, 1), formatTime(4344, 1), formatTime(61)],
     };
   });
-  expect(said.rounds.map((r) => r.winner)).toEqual([0, null, 0, 1, 1, 0, 1, 0, 0, 0, 0, 1, null]);
+  expect(said.rounds.map((r) => r.winner)).toEqual([0, null, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 1, null]);
   expect(said.rounds.map((r) => r.text)).toEqual([
     'You win by KO',
     'Draw',
-    'You win · 812 m to 640 m',
-    'The bot wins · 812.4 m to 812.3 m',
-    'The bot wins · 86 m to 86 m (by less than 1 cm)',
-    'You win · 86 m to 86 m (by less than 1 cm)',
-    'The bot wins · 1 m to 1 m (it stayed in longer)',
-    'You win · 1 m to 1 m (you stayed in longer)',
+    'You win · 812.4 m to 640.2 m',
+    'You win · 812.4 m to 812.3 m',
+    'The bot wins · 812.38 m to 812.31 m',
+    'The bot wins · 86.00 m to 86.00 m (by less than 1 cm)',
+    'You win · 86.00 m to 86.00 m (by less than 1 cm)',
+    'The bot wins · 1.20 m to 1.20 m (it stayed in longer)',
+    'You win · 1.20 m to 1.20 m (you stayed in longer)',
     'You win · 40 lines in 1:12.4',
     'You win · the bot topped out',
     'You win · 48,210 to 39,870 points',
@@ -571,20 +605,20 @@ test('Quick Play in words: who has to do what, and who has a round that ended un
     };
   });
   expect(said.goals).toEqual([
-    'The bot is at 640 m. It has to pass your 813 m. Next round finishes its climb at once.',
-    'Finishing the bot’s climb: 655 m. It has to pass your 813 m.',
-    'The bot is out at 813 m. You are at 640 m: climb past it. Give up ends the round here.',
-    'The bot is at 816 m. It has to stay above your 812 m. Next round finishes its climb at once.',
-    'Finishing the bot’s climb: 816 m. It has to stay above your 812 m.',
-    'The bot is out at 812 m. You are at 816 m: stay above it.',
+    'The bot is at 640.9 m. It has to pass your 812.3 m. Next round finishes its climb at once.',
+    'Finishing the bot’s climb: 655.1 m. It has to pass your 812.3 m.',
+    'The bot is out at 812.3 m. You are at 640.9 m: climb past it. Give up ends the round here.',
+    'The bot is at 815.2 m. It has to stay above your 812.3 m. Next round finishes its climb at once.',
+    'Finishing the bot’s climb: 815.2 m. It has to stay above your 812.3 m.',
+    'The bot is out at 812.3 m. You are at 815.2 m: stay above it.',
   ]);
   expect(said.ends).toEqual([
-    { winner: 1, text: 'The bot wins · 812 m to 641 m' },
-    { winner: 0, text: 'You win · 812 m to 641 m (stopped after 15 more minutes)' },
-    { winner: 1, text: 'The bot wins · 815 m to 812 m (stopped after 15 more minutes)' },
+    { winner: 1, text: 'The bot wins · 812.3 m to 640.9 m' },
+    { winner: 0, text: 'You win · 812.3 m to 640.9 m (stopped after 15 more minutes)' },
+    { winner: 1, text: 'The bot wins · 815.2 m to 812.3 m (stopped after 15 more minutes)' },
     // equal heights: the later to leave play, which is the one still climbing
-    { winner: 1, text: 'The bot wins · 812 m to 812 m (it stayed in longer, stopped after 15 more minutes)' },
-    { winner: 0, text: 'You win · 812 m to 812 m (you stayed in longer)' },
+    { winner: 1, text: 'The bot wins · 812.30 m to 812.30 m (it stayed in longer, stopped after 15 more minutes)' },
+    { winner: 0, text: 'You win · 812.30 m to 812.30 m (you stayed in longer)' },
   ]);
 });
 

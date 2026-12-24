@@ -11,7 +11,7 @@
 // Boards are drawn in device pixels with integer cell sizes (devicePixelRatio-aware, crisp at any zoom) from
 // bevelled cell sprites prepared once per size; text lives in the DOM and is only written when it changes.
 
-import { formatTime, missedText } from './versus.js';
+import { formatTime, metres, missedText } from './versus.js';
 
 /** Rows drawn above the visible matrix (pieces spawn there). */
 const BUFFER_ROWS = 3;
@@ -37,7 +37,6 @@ const FLOORS = [
   'ABANDONED OFFICES', 'THE LABORATORY', 'THE CORE', 'CORRUPTION', 'PLATFORM OF THE GODS',
 ];
 const floorName = (f) => FLOORS[f - 1] ?? '';
-const metres = (m) => `${m.toFixed(1)} m`;
 
 /** Width of a hold / next slot in preview cells: the widest piece (the I5: 5) and a margin. */
 const slotCells = (shapes) => Math.max(4, ...Object.values(shapes).map((s) => s.w)) + 0.6;
@@ -577,9 +576,10 @@ class View {
     }
   }
 
-  /** Where a seat stands towards the goal: its height, score or lines left ('' in a match for the KO). */
+  /** Where a seat stands towards the goal: its height and floor (as short as can be: small boards have no room to
+   *  spare), score or lines left ('' in a match for the KO). */
   #standing({ zenith, objective, stats }) {
-    if (zenith) return `${Math.floor(zenith.altitude)} m · F${zenith.floor}`;
+    if (zenith) return `${metres(zenith.altitude)} F${zenith.floor}`;
     if (objective?.kind === 'timed') return `${stats.score.toLocaleString('en-US')} points`;
     if (objective?.kind === 'lines') return `${objective.left} lines left`;
     return '';
