@@ -1881,8 +1881,8 @@ Assumptions about the real server that the stand-in cannot prove (it was built f
   in one frame are accepted; game ids are new each round; `game.replay.end`, then `game.score` or `game.end`, end a
   round.
 - Garbage: `interaction`, then `interaction_confirm` with the fields of the library's types, the delay between them
-  from the network (in the stand-in: none); the server's own replay of our frames takes garbage in arrival order
-  (§2.4 says so for the client).
+  from the network (in the stand-in: none); the server's own replay of our frames takes garbage in arrival order and
+  counts every part of an attack as sent (§2.3 and §2.4 say so for the client).
 - Spectating a player of one's own game works: `game.scope.start`, a state ("early", "wait" or a board), then batches
   of frames. Without it the bot plays on, without the opponents' boards.
 - Targeting: the codes 0 to 4 of `strategy` and `manual_target` as the library sends them.
