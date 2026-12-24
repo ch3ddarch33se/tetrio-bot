@@ -2385,3 +2385,128 @@ fn unsupported_tetrio_options_are_refused_by_name() {
         assert_eq!(error_reason(&mut s, &bad), "invalid_message", "{bad}");
     }
 }
+
+/// A7: `move_info.missed` says what a training level let go on purpose, absent otherwise, and `key_times` (whole
+/// milliseconds) has one entry per entry of `move_info.inputs`, the last one at `time`. A quad given up (`miss` 1),
+/// a weaker placement (`mistake_every` 1, `mistake_size` 1: the median root move), a skimmed line (`skim` 1), a
+/// finishing blow let go (`miss`
+/// 1 against an opponent our triple kills).
+#[test]
+fn tbp_reports_what_was_let_go_and_the_key_times() {
+    let row = |s: &str| -> Value {
+        json!(s
+            .chars()
+            .map(|c| (c == 'X').then_some("G"))
+            .collect::<Vec<_>>())
+    };
+    let empty = || json!(vec![Value::Null; 10]);
+    let board = |rows: &[&str]| -> Vec<Value> {
+        let mut b: Vec<Value> = rows.iter().map(|r| row(r)).collect();
+        b.resize_with(40, empty);
+        b
+    };
+    let base = *Profiles::builtin().get("train-b").unwrap();
+    let with = |miss: f32, every: u32| Profile {
+        human: Some(tb_bot::Human {
+            miss,
+            mistake_every: every,
+            mistake_size: 1.0,
+            ..base.human.unwrap()
+        }),
+        ..base
+    };
+    let ask = |profile: Profile, start: Value| -> Value {
+        let mut s = Session::new(Config {
+            rules: RuleConfig::default(),
+            profiles: Profiles::builtin(),
+            profile,
+            weights: WeightSets::default(),
+            seed: 3,
+        });
+        let r = s.handle(
+            &json!({"type": "rules", "profile": profile}).to_string(),
+            &mut || false,
+        );
+        assert!(r[0].contains("ready"), "{r:?}");
+        assert!(s.handle(&start.to_string(), &mut || false).is_empty());
+        let r = s.handle(r#"{"type":"suggest"}"#, &mut || false);
+        let v: Value = serde_json::from_str(&r[0]).unwrap();
+        let at: Vec<u64> = serde_json::from_value(v["key_times"].clone()).unwrap();
+        let inputs = v["move_info"]["inputs"].as_array().unwrap();
+        assert_eq!(at.len(), inputs.len(), "{v}");
+        assert_eq!(Some(at[at.len() - 1]), v["time"].as_u64(), "{v}");
+        assert!(at.windows(2).all(|w| w[1] > w[0]), "{v}");
+        v
+    };
+    // a quad ready in the right well, a garbage row below it (no all clear)
+    let quad = board(&[
+        "XXXXXXXX.X",
+        "XXXXXXXXX.",
+        "XXXXXXXXX.",
+        "XXXXXXXXX.",
+        "XXXXXXXXX.",
+    ]);
+    let start_with = |queue: [&str; 6], b: &Vec<Value>| {
+        json!({"type": "start", "hold": null, "queue": queue, "combo": 0,
+            "back_to_back": false, "board": b})
+    };
+    let start = |b: &Vec<Value>| start_with(["I", "O", "S", "Z", "L", "J"], b);
+    let taken = ask(with(0.0, 0), start(&quad));
+    assert!(taken["move_info"].get("missed").is_none(), "{taken}");
+    let given = ask(with(1.0, 0), start(&quad));
+    assert_eq!(
+        given["move_info"]["missed"],
+        json!({"what": "chance", "piece": "I", "lines": 4, "spin": "none", "all_clear": false}),
+        "{given}"
+    );
+    assert_eq!(given["moves"][0]["location"]["type"], "I", "{given}");
+    // a weaker placement on an empty board (never of the I): about the median root move's loss
+    let weaker = ask(
+        with(0.0, 1),
+        start_with(["O", "L", "S", "Z", "I", "J"], &board(&[])),
+    );
+    let m = &weaker["move_info"]["missed"];
+    assert_eq!(m["what"], "placement", "{weaker}");
+    let loss = m["loss"].as_f64().unwrap();
+    assert!((0.85..=1.15).contains(&loss), "{weaker}");
+    assert!(
+        ((loss * 100.0).round() - loss * 100.0).abs() < 1e-9,
+        "two decimals: {weaker}"
+    );
+    // a line skimmed: one two-wide gap in the bottom row, a stack to build on beside it
+    let ledge = board(&["XXXX..XXXX", "XXXX...XXX", "XX.......X"]);
+    let skimming = |skim: f32| {
+        let mut p = with(0.0, 0);
+        p.human.as_mut().unwrap().skim = skim;
+        ask(p, start_with(["O", "I", "S", "Z", "L", "J"], &ledge))
+    };
+    let built = skimming(0.0);
+    assert!(built["move_info"].get("missed").is_none(), "{built}");
+    let skimmed = skimming(1.0);
+    assert_eq!(
+        skimmed["move_info"]["missed"],
+        json!({"what": "skim"}),
+        "{skimmed}"
+    );
+    assert_ne!(skimmed["moves"], built["moves"]);
+    // a finishing blow: our I in a three-row well sends 2 lines, enough against an opponent at 19 rows whose meter
+    // holds 2 (tests/opponents.rs `takes_a_lethal_spike`)
+    let well = |rows: usize| board(&vec!["XXXXXXXXX."; rows]);
+    let blow = |miss: f32| {
+        let mut st = json!({"type": "start", "hold": null, "queue": ["I", "S", "Z", "L", "J", "T"], "combo": 0,
+            "back_to_back": true, "b2b": 2, "board": well(3), "frame": 100, "targeted_by": 1,
+            "opponents": [{"board": well(19), "hold": null, "queue": ["O", "O", "O", "O", "O", "O"], "combo": 0,
+                "back_to_back": false, "pending": 2, "alive": true, "targets_me": true, "pps": 3.0}]});
+        st["frame"] = json!(100);
+        ask(with(miss, 0), st)
+    };
+    let kill = blow(0.0);
+    assert_eq!(kill["move_info"]["kill"], true, "{kill}");
+    let spared = blow(1.0);
+    assert_eq!(spared["move_info"]["kill"], false, "{spared}");
+    assert_eq!(
+        spared["move_info"]["missed"],
+        json!({"what": "finish"}),
+        "{spared}"
+    );
+}

@@ -72,7 +72,8 @@ test('every op works through the wasm module', async () => {
   assert.equal(info.ok, true);
   assert.ok(info.features.includes('import_tetrio'));
   assert.deepEqual(info.enums.seat_kinds, ['human', 'bot']);
-  assert.deepEqual(info.levels, ['beginner', 'easy', 'medium', 'hard', 'expert', 'max', 'train-easy', 'train-medium', 'train-hard']);
+  const ranks = ['d', 'c', 'b', 'a', 's', 'ss', 'u', 'x'].map((r) => `train-${r}`);
+  assert.deepEqual(info.levels, ['beginner', 'easy', 'medium', 'hard', 'expert', 'max', ...ranks]);
   assert.ok(info.presets.includes('quick-play'));
   const plain = ['expert', 'nohold', 'messy', 'gravity', 'volatile', 'doublehole', 'invisible', 'allspin'];
   assert.deepEqual([...info.enums.zenith_mods].sort(), [...plain, ...plain.map((m) => `${m}_reversed`)].sort());

@@ -26,7 +26,7 @@ pub mod sim;
 pub mod tbp;
 pub mod weights;
 
-pub use bot::{difficulty, Bot, Decision, SearchInfo, Suggestion};
+pub use bot::{difficulty, is_chance, Bot, Decision, Missed, SearchInfo, Suggestion};
 pub use driver::{
     act_due, apply_strategy, bot_seed, frames_after_lock, frames_per_piece, garbage_rows,
     human_floor, run, Driver,

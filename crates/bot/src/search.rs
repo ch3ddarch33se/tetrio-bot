@@ -31,14 +31,14 @@ use crate::weights::Weights;
 /// Most pieces of the known sequence (the current piece plus the visible queue) the search uses.
 pub const MAX_PIECES: usize = 16;
 /// Score of a state that tops out (plus a bonus per ply survived, so a later death is preferred).
-const DEAD: f32 = -1.0e7;
+pub(crate) const DEAD: f32 = -1.0e7;
 const DEAD_PLY: f32 = 1.0e4;
 /// Share of a node budget reserved for the bag-expectation tail.
 const TAIL_SHARE: f64 = 0.15;
 /// Smallest budget that runs the tail. One tail costs ≈ 7 pieces × their placements ≈ 500 evaluations, so below
 /// this the reserve covers only one or two leaves and is better spent on the main layers (duels, NOTES.md
 /// §3.2: no tail +38 Elo at 4 000 nodes, the tail +47 Elo at 16 000).
-const MIN_TAIL_BUDGET: u64 = 8_000;
+pub(crate) const MIN_TAIL_BUDGET: u64 = 8_000;
 /// Time-bound searches run passes with node budgets FIRST_PASS, 2 × FIRST_PASS, … The first one always expands
 /// the root; when the time runs out after that, its result covers the layers expanded so far (the last one partly,
 /// as when a layer's node share runs out), so a move is ready within about one expansion of the budget …
@@ -88,6 +88,9 @@ pub struct Params<'a> {
     pub bag: [f32; 7],
     /// Run the bag-expectation tail.
     pub speculate: bool,
+    /// Only the root moves this accepts (placement, and the piece put into hold for a hold move) are searched; None
+    /// = all (the deliberate layer's restricted search, `bot::Roots::give_up`).
+    pub root_filter: Option<&'a dyn Fn(Placement, Option<Piece>) -> bool>,
 }
 
 impl Params<'_> {
@@ -656,6 +659,9 @@ impl Search {
                 if self.evals >= self.layer_end {
                     break;
                 }
+                if d == 0 && p.root_filter.is_some_and(|f| !f(pl, held)) {
+                    continue;
+                }
                 self.add_child(p, n, d, &st, pl, held);
             }
         }
@@ -1092,6 +1098,7 @@ mod tests {
             diversity: 0,
             bag,
             speculate: true,
+            root_filter: None,
         };
         // Every spawn but the I's is blocked.
         let o = Outcome {
@@ -1210,6 +1217,7 @@ mod tests {
                 diversity: 0,
                 bag: [1.0 / 7.0; 7],
                 speculate: true,
+                root_filter: None,
             };
             assert!(!Search::dies(&p, &only_i5_blocked, 1), "{}", rules.name);
             assert_eq!(
@@ -1256,6 +1264,7 @@ mod tests {
             diversity: 0,
             bag: [1.0 / 7.0; 7],
             speculate: true,
+            root_filter: None,
         };
         let full = Params {
             depth: 2,

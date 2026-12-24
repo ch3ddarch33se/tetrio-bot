@@ -1,22 +1,21 @@
 //! The human layer of the difficulty profiles (`Profile::human`, NOTES.md §3.6): levels without it play exactly as
-//! they did before it existed (a recorded golden file), and the training levels' timing and mistakes.
+//! they did before it existed (a recorded golden file), and the training levels' timing and key times. Their
+//! deliberate mistakes: tests/deliberate.rs.
 mod common;
 
 use std::fmt::Write as _;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
-use tb_bot::bot::{drift_noise, misdrop_chance, piece_frames, KEY_FRAMES, MEAN_DIFFICULTY};
+use tb_bot::bot::{drift_noise, key_times, piece_frames, KEY_FRAMES, MEAN_DIFFICULTY};
 use tb_bot::tbp::{Config, Session};
 use tb_bot::{
     act_due, bot_seed, difficulty, frames_per_piece, human_floor, run, Bot, Decision, Driver,
-    Human, Observation, Profile, Profiles, WeightSets, Weights,
+    Human, Missed, Observation, Profile, Profiles, WeightSets, Weights,
 };
-use tb_engine::movegen::{generate, GenOpts};
-use tb_engine::piece::{cells, spawn_state};
 use tb_engine::presets::preset;
 use tb_engine::versus::Match;
-use tb_engine::{Piece, PieceState, RuleConfig};
+use tb_engine::{Piece, RuleConfig};
 
 /// A level as the golden record plays it: node-bound (`max` at 20 000 nodes, the arena's turbo budget).
 fn node_bound(level: &str) -> Profile {
@@ -156,11 +155,45 @@ fn level(name: &str) -> Profile {
     *Profiles::builtin().get(name).unwrap()
 }
 
-const TRAINING: [&str; 3] = ["train-easy", "train-medium", "train-hard"];
+const TRAINING: [&str; 8] = [
+    "train-d", "train-c", "train-b", "train-a", "train-s", "train-ss", "train-u", "train-x",
+];
+
+/// A2 and A6: no accidents at a training level (no noise, no sampling, no misdrops, no wasted keys), spins and kill
+/// logic on, a small random part of the time; the six standard levels keep their error terms and have no human
+/// layer.
+#[test]
+fn training_levels_make_no_accidents() {
+    assert_eq!(&tb_bot::profile::LEVELS[6..], &TRAINING);
+    for name in TRAINING {
+        let p = level(name);
+        assert_eq!(
+            (p.eval_noise, p.temperature, p.misdrop, p.finesse_error),
+            (0.0, 0.0, 0.0, 0.0),
+            "{name}"
+        );
+        assert!(p.spins && p.kill_logic && p.hold && p.nodes > 0, "{name}");
+        let h = p.human.unwrap_or_else(|| panic!("{name}: no human layer"));
+        assert!(h.spread <= 0.15 && h.drift <= 0.08, "{name}: {h:?}");
+        assert!(h.miss > 0.0 && h.miss <= 0.8, "{name}: {h:?}");
+        // a weaker placement at most every fourth piece, none at train-d (its games then end by themselves too often)
+        assert!(h.mistake_every >= 4 || name == "train-d", "{name}: {h:?}");
+    }
+    for name in ["beginner", "easy", "medium", "hard", "expert"] {
+        let p = level(name);
+        assert!(
+            p.human.is_none() && p.misdrop > 0.0 && p.eval_noise > 0.0,
+            "{name}"
+        );
+    }
+    // the levels get faster rank by rank
+    let pps: Vec<f32> = TRAINING.iter().map(|n| level(n).pps).collect();
+    assert!(pps.windows(2).all(|w| w[0] < w[1]), "{pps:?}");
+}
 
 #[test]
 fn human_fields_are_range_checked() {
-    let base = level("train-medium");
+    let base = level("train-b");
     let h = base.human.unwrap();
     let with = |h: Human| Profile {
         human: Some(h),
@@ -190,16 +223,36 @@ fn human_fields_are_range_checked() {
             Human { drift: 0.6, ..h },
             "human.drift: 0.6 is out of range (allowed: 0..=0.5)",
         ),
+        (
+            Human { miss: 1.5, ..h },
+            "human.miss: 1.5 is out of range (allowed: 0..=1)",
+        ),
+        (
+            Human {
+                mistake_size: -0.5,
+                ..h
+            },
+            "human.mistake_size: -0.5 is out of range (allowed: 0..=1)",
+        ),
+        (
+            Human { skim: 1.1, ..h },
+            "human.skim: 1.1 is out of range (allowed: 0..=1)",
+        ),
     ] {
         assert_eq!(with(bad).validate(), Err(vec![msg.to_string()]));
     }
     let all = Human {
         spread: 2.0,
         hesitation: 3.0,
+        mean_difficulty: 1.5,
         pressure: 4.0,
         drift: 1.0,
+        miss: 2.0,
+        mistake_every: 3,
+        mistake_size: 2.0,
+        skim: 2.0,
     };
-    assert_eq!(with(all).validate().unwrap_err().len(), 4);
+    assert_eq!(with(all).validate().unwrap_err().len(), 8);
     let table = Profiles([("mine".to_string(), with(Human { drift: 0.6, ..h }))].into());
     assert_eq!(
         table.validate(),
@@ -213,12 +266,28 @@ fn human_fields_are_range_checked() {
     let mut v = serde_json::to_value(base).unwrap();
     assert_eq!(
         v["human"],
-        json!({"spread": h.spread, "hesitation": h.hesitation, "pressure": h.pressure, "drift": h.drift})
+        json!({"spread": h.spread, "hesitation": h.hesitation, "mean_difficulty": h.mean_difficulty,
+            "pressure": h.pressure, "drift": h.drift, "miss": h.miss, "mistake_every": h.mistake_every,
+            "mistake_size": h.mistake_size, "skim": h.skim})
     );
     assert_eq!(serde_json::from_value::<Profile>(v.clone()).unwrap(), base);
     v["human"]["shyness"] = json!(1);
     assert!(serde_json::from_value::<Profile>(v.clone()).is_err());
     v["human"] = json!({"spread": 0.3});
+    assert!(serde_json::from_value::<Profile>(v.clone()).is_err());
+    // the deliberate mistakes and the mean difficulty may be left out (a layer written before them: no deliberate
+    // mistakes, the common mean difficulty)
+    v["human"] = json!({"spread": 0.1, "hesitation": 1, "pressure": 0.5, "drift": 0.05});
+    let old = serde_json::from_value::<Profile>(v.clone())
+        .unwrap()
+        .human
+        .unwrap();
+    assert_eq!(
+        (old.miss, old.mistake_every, old.mistake_size, old.skim),
+        (0.0, 0, 0.0, 0.0)
+    );
+    assert_eq!(old.mean_difficulty, MEAN_DIFFICULTY as f32);
+    v["human"]["mistake_every"] = json!(-1);
     assert!(serde_json::from_value::<Profile>(v).is_err());
 }
 
@@ -300,14 +369,19 @@ fn difficulty_of_hand_made_decisions() {
     }
 }
 
-/// `piece_frames`: the floor and the keys' need, hesitation in piece times, danger and drift.
+/// `piece_frames`: the least time and the keys' room, hesitation in piece times, danger and drift.
 #[test]
 fn piece_time_follows_difficulty_danger_and_drift() {
     let h = Human {
-        spread: 0.3,
-        hesitation: 0.8,
+        spread: 0.12,
+        hesitation: 1.4,
+        mean_difficulty: 0.35,
         pressure: 1.0,
-        drift: 0.2,
+        drift: 0.08,
+        miss: 0.3,
+        mistake_every: 10,
+        mistake_size: 0.5,
+        skim: 0.0,
     };
     let fpp = 43;
     let t = |d: f32, danger: f32, drift: f32, z: f32, keys: usize, wasted: u8| {
@@ -317,41 +391,78 @@ fn piece_time_follows_difficulty_danger_and_drift() {
     let z0 = h.spread / 2.0;
     let (easy, hard) = (t(0.0, 0.0, 0.0, z0, 2, 0), t(1.0, 0.0, 0.0, z0, 2, 0));
     assert!(
-        (hard as f64 - easy as f64 - 0.8 * 43.0).abs() <= 1.0,
+        (hard as f64 - easy as f64 - 1.4 * 43.0).abs() <= 1.0,
         "{easy} {hard}"
     );
     // an average decision on a calm board at the mean speed takes one piece time
-    assert!((t(MEAN_DIFFICULTY as f32, 0.0, 0.0, z0, 2, 0) as i32 - 43).abs() <= 1);
+    assert!((t(0.35, 0.0, 0.0, z0, 2, 0) as i32 - 43).abs() <= 1);
     // danger and drift scale it
     let calm = t(0.5, 0.0, 0.0, z0, 2, 0);
     assert!((t(0.5, 1.0, 0.0, z0, 2, 0) as f64 - 2.0 * calm as f64).abs() <= 1.0);
-    assert!((t(0.5, 0.0, 1.0, z0, 2, 0) as f64 - 1.2 * calm as f64).abs() <= 1.0);
-    assert!((t(0.5, 0.0, -1.0, z0, 2, 0) as f64 - 0.8 * calm as f64).abs() <= 1.0);
-    // wasted keys add their time; never below the floor or the keys' need
+    assert!((t(0.5, 0.0, 1.0, z0, 2, 0) as f64 - 1.08 * calm as f64).abs() <= 1.0);
+    assert!((t(0.5, 0.0, -1.0, z0, 2, 0) as f64 - 0.92 * calm as f64).abs() <= 1.0);
+    // wasted keys add their time
     assert_eq!(t(0.5, 0.0, 0.0, z0, 4, 2), calm + 2 * KEY_FRAMES);
-    assert_eq!(t(0.0, 0.0, 0.0, -9.0, 2, 0), human_floor(fpp));
+    // the least time: the floor plus room for every key after the first; below it a small jitter (z = −9: none)
     assert_eq!(human_floor(43), 18);
-    assert_eq!(t(0.0, 0.0, 0.0, -9.0, 9, 0), 9 * KEY_FRAMES);
+    assert_eq!(t(0.0, 0.0, 0.0, -9.0, 1, 0), 18);
+    assert_eq!(t(0.0, 0.0, 0.0, -9.0, 2, 0), 18 + KEY_FRAMES);
+    assert_eq!(t(0.0, 0.0, 0.0, -9.0, 9, 0), 18 + 8 * KEY_FRAMES);
     assert!(t(0.5, 0.0, 0.0, 2.0, 2, 0) > calm);
-    // a time below the floor is drawn again (no pile-up at the floor); only a run of such draws clamps
-    let mut draws = [-9.0, -9.0, z0].into_iter();
+    // (the first draw sets the piece's edge, 0 to 2 frames after the least time: here 0)
+    // a time below it is drawn again; only a run of such draws falls back to the least time plus 0 to 4 frames
+    let mut draws = [-9.0, -9.0, -9.0, z0].into_iter();
     let again = piece_frames(&h, fpp, 0.5, 0.0, 0.0, &mut || draws.next().unwrap(), 2, 0);
     assert_eq!(again, calm);
+    let least = 18 + 11 * KEY_FRAMES;
+    for (jitter, want) in [(-3.0, 0), (-0.6, 1), (0.0, 2), (0.6, 3), (3.0, 4)] {
+        let mut draws = std::iter::repeat_n(-9.0, 9).chain([jitter]);
+        let t = piece_frames(&h, fpp, 0.0, 0.0, 0.0, &mut || draws.next().unwrap(), 12, 0);
+        assert_eq!(t, least + want, "jitter draw {jitter}");
+    }
 }
 
-/// D4's chance: the level's misdrop scaled by difficulty and danger, averaging it at the mean difficulty on a calm
-/// board, never above 0.5.
+/// A5 on hand-made moves: the keys come at the end of the piece's time a steady gap apart (a tenth of the piece time,
+/// 3 to 6 frames), the drop at `time`; a frame more or less on an outlying draw; after a deliberate mistake the
+/// piece hovers a third of its time before the drop when there is room; keys that do not fit shrink the gaps, never
+/// below 3 frames, never before the floor.
 #[test]
-fn misdrop_chance_follows_difficulty_and_danger() {
-    let h = level("train-medium").human.unwrap();
-    let p = |m: f32, d: f32, danger: f32| misdrop_chance(m, &h, d, danger);
-    assert!((p(0.025, MEAN_DIFFICULTY as f32, 0.0) - 0.025).abs() < 1e-6);
-    assert!(p(0.025, 0.0, 0.0) < p(0.025, 0.5, 0.0) && p(0.025, 0.5, 0.0) < p(0.025, 1.0, 0.0));
-    assert!(p(0.025, 0.5, 1.0) > p(0.025, 0.5, 0.0));
-    assert_eq!(p(0.0, 1.0, 1.0), 0.0);
-    let wild = Human { pressure: 3.0, ..h };
-    assert_eq!(misdrop_chance(1.0, &wild, 1.0, 1.0), 0.5);
-    assert_eq!(misdrop_chance(0.3, &wild, 1.0, 1.0), 0.5);
+fn key_times_of_hand_made_moves() {
+    let calm =
+        |time, fpp, keys, hover| key_times(time, human_floor(fpp), fpp, keys, hover, &mut || 0.0);
+    assert_eq!(calm(43, 43, 4, false), vec![31, 35, 39, 43]);
+    assert_eq!(calm(43, 43, 1, false), vec![43]);
+    assert_eq!(calm(43, 43, 0, false), Vec::<u32>::new());
+    // the gap is a tenth of the piece time, at least 3 and at most 6 frames
+    assert_eq!(calm(25, 20, 3, false), vec![19, 22, 25]);
+    assert_eq!(calm(120, 82, 3, false), vec![108, 114, 120]);
+    // outlying draws: a frame more or less
+    let mut z = [2.0f32, -2.0, 0.5].into_iter();
+    assert_eq!(
+        key_times(43, 18, 43, 4, false, &mut || z.next().unwrap()),
+        vec![31, 36, 39, 43]
+    );
+    // hover: a third of the time before the drop
+    assert_eq!(calm(60, 43, 4, true), vec![32, 36, 40, 60]);
+    // no room: the hover shrinks first, then the gaps, down to 3 frames
+    assert_eq!(calm(30, 43, 4, true), vec![18, 22, 26, 30]);
+    assert_eq!(calm(27, 43, 4, false), vec![18, 21, 24, 27]);
+    assert_eq!(
+        calm(18 + 3 * 8, 43, 9, false),
+        (0..9).map(|k| 18 + 3 * k).collect::<Vec<_>>()
+    );
+    for (time, fpp, keys, hover) in [
+        (50, 20, 7, true),
+        (21, 20, 5, false),
+        (200, 82, 12, true),
+        (9, 20, 1, true),
+    ] {
+        let at = calm(time, fpp, keys, hover);
+        assert_eq!(at.len(), keys);
+        assert_eq!(*at.last().unwrap(), time);
+        assert!(at[0] >= human_floor(fpp), "{at:?}");
+        assert!(at.windows(2).all(|w| w[1] >= w[0] + KEY_FRAMES), "{at:?}");
+    }
 }
 
 /// The smooth drift noise: in [−1, 1], a function of (seed, frame), slow, different per seed.
@@ -398,156 +509,183 @@ fn positions(
     out
 }
 
-/// Paced solo runs (`RuleConfig::default()`, no garbage, 3 600 frames, seeds 1–8): each piece's time and the lock
-/// frames.
-fn paced(profile: Profile) -> (Vec<(u32, usize)>, f64) {
+/// One piece of a paced run: its time, keys, key times, difficulty, danger and whether it was a deliberate miss or
+/// weaker placement.
+struct Piece_ {
+    time: u32,
+    keys: usize,
+    at: Vec<u32>,
+    d: f32,
+    danger: f32,
+    deviated: bool,
+}
+
+/// Paced solo runs (`RuleConfig::default()` with its shipped weights, no garbage, seeds `seeds`), each as long as
+/// 300 pieces take at the level's `pps`, the games `mean_difficulty` is measured on (the first minute, on a board still
+/// empty, runs slower): each piece and the sustained PPS (pieces ÷ game seconds).
+fn paced(profile: Profile, seeds: std::ops::Range<u32>) -> (Vec<Piece_>, f64) {
     let rules = Arc::new(RuleConfig::default());
-    let (mut times, mut locks, mut seconds) = (Vec::new(), 0, 0.0);
-    for seed in 1..=8 {
+    let w = shipped().for_rules(&rules);
+    let (mut pieces, mut seconds) = (Vec::new(), 0.0);
+    let frames = (300.0 * 60.0 / profile.pps as f64) as u32;
+    for seed in seeds {
         let mut m = Match::new(Arc::clone(&rules), 1, seed);
-        let bot = Bot::new(
-            Arc::clone(&rules),
-            Weights::default(),
-            profile,
-            bot_seed(seed, 0),
-        );
+        let bot = Bot::new(Arc::clone(&rules), w, profile, bot_seed(seed, 0));
         let mut d = [Driver::new(bot, 0, profile.pps)];
-        run(&mut m, &mut d, 3_599, &mut |_, _, s, _| {
-            times.push((s.time.expect("a human level's time"), s.keys()));
-            locks += 1;
+        run(&mut m, &mut d, frames - 1, &mut |_, _, s, _| {
+            pieces.push(Piece_ {
+                time: s.time.expect("a human level's time"),
+                keys: s.keys(),
+                at: s.key_times.clone().expect("a human level's key times"),
+                d: s.info.difficulty.expect("a human level's difficulty"),
+                danger: s.info.danger,
+                deviated: matches!(
+                    s.info.missed,
+                    Some(Missed::Chance { .. } | Missed::Placement { .. })
+                ),
+            });
         });
         let f = if m.game(0).outcome().is_some() {
-            m.frame().min(3_600)
+            m.frame().min(frames)
         } else {
-            3_600
+            frames
         };
         seconds += f as f64 / 60.0;
     }
-    (times, locks as f64 / seconds)
+    let n = pieces.len() as f64;
+    (pieces, n / seconds)
 }
 
-/// D3: a training level averages its `pps` on a calm board (within 10 %), its piece times are right-skewed (a long
-/// tail of slow pieces), vary, and never go below the floor or the keys' need.
-#[test]
-fn training_levels_average_their_pps_with_uneven_pieces() {
-    for name in TRAINING {
-        let p = level(name);
-        let fpp = frames_per_piece(p.pps);
-        let (times, sustained) = paced(p);
-        let mut t: Vec<f64> = times.iter().map(|&(t, _)| t as f64).collect();
-        for &(time, keys) in &times {
+fn shipped() -> WeightSets {
+    serde_json::from_str(include_str!("../../../weights.json")).unwrap()
+}
+
+/// A4's criteria over `pieces` of level `name`: the time leaves room for the keys and the key times follow A5; of
+/// the pieces slower than 1.75 × the normal piece time, at least 97 % have a reason (difficulty ≥ 0.5, danger ≥ 0.3
+/// or a deliberate miss; `slack` pieces are allowed in a small sample); no frame count holding at least `min_count`
+/// pieces holds more than twice its neighbours' mean share (fewer pieces are sampling noise). Returns (slow pieces,
+/// those without a reason).
+fn pauses_have_a_reason(
+    name: &str,
+    pieces: &[Piece_],
+    min_count: f64,
+    slack: f64,
+) -> (usize, usize) {
+    let p = level(name);
+    let fpp = frames_per_piece(p.pps);
+    let floor = human_floor(fpp);
+    for x in pieces {
+        assert!(
+            x.time >= floor + KEY_FRAMES * (x.keys as u32 - 1),
+            "{name}: {} frames for {} keys",
+            x.time,
+            x.keys
+        );
+        assert_eq!(x.at.len(), x.keys, "{name}");
+        assert_eq!(*x.at.last().unwrap(), x.time, "{name}: {:?}", x.at);
+        assert!(x.at[0] >= floor, "{name}: {:?}", x.at);
+        assert!(
+            x.at.windows(2).all(|w| w[1] >= w[0] + KEY_FRAMES),
+            "{name}: {:?}",
+            x.at
+        );
+    }
+    let normal = 60.0 / p.pps as f64;
+    let slow: Vec<&Piece_> = pieces
+        .iter()
+        .filter(|x| x.time as f64 > 1.75 * normal)
+        .collect();
+    let reasonless = slow
+        .iter()
+        .filter(|x| x.d < 0.5 && x.danger < 0.3 && !x.deviated)
+        .count();
+    assert!(
+        reasonless as f64 <= (0.03 * slow.len() as f64).max(slack),
+        "{name}: {reasonless} of {} slow pieces without a reason",
+        slow.len()
+    );
+    let count = |t: u32| pieces.iter().filter(|x| x.time == t).count() as f64;
+    let top = pieces.iter().map(|x| x.time).max().unwrap();
+    for t in 1..=top {
+        let c = count(t);
+        if c >= min_count {
+            let around = (count(t - 1) + count(t + 1)) / 2.0;
             assert!(
-                time >= human_floor(fpp) && time >= keys as u32 * KEY_FRAMES,
-                "{name}: {time} for {keys} keys"
+                c <= 2.0 * around,
+                "{name}: {c} pieces at {t} frames, {around} around it"
             );
         }
-        // no pile-up at the floor: it is not much more frequent than the times just above it
-        let count = |f: u32| times.iter().filter(|&&(t, _)| t == f).count() as f64;
-        let floor = human_floor(fpp);
-        let above = (1..=4).map(|k| count(floor + k)).sum::<f64>() / 4.0;
-        assert!(
-            count(floor) <= 1.5 * above + 2.0,
-            "{name}: {} pieces at the floor, {above} at each time above",
-            count(floor)
-        );
+    }
+    (slow.len(), reasonless)
+}
+
+/// A4: a training level averages its `pps` on a calm board (within 5 %), its pieces vary, slow pieces have a reason,
+/// and every time leaves room for its keys (A5). A sample at the level's own budget (6 games); the acceptance over
+/// 20 000 pieces per level is `pauses_have_a_reason_over_20_000_pieces` (ignored by default, run by the calibration
+/// script).
+#[test]
+fn training_levels_average_their_pps_with_reasoned_pauses() {
+    let check = |name: &str| {
+        let p = level(name);
+        let fpp = frames_per_piece(p.pps);
+        let (pieces, sustained) = paced(p, 1..7);
+        let (slow, reasonless) = pauses_have_a_reason(name, &pieces, 40.0, 2.0);
+        let mut t: Vec<f64> = pieces.iter().map(|x| x.time as f64).collect();
         t.sort_by(f64::total_cmp);
         let n = t.len();
         let mean = t.iter().sum::<f64>() / n as f64;
         let sd = (t.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / n as f64).sqrt();
-        let (p10, median, p90) = (t[n / 10], t[n / 2], t[n * 9 / 10]);
+        let d = pieces.iter().map(|x| x.d as f64).sum::<f64>() / n as f64;
         println!(
-            "{name}: {sustained:.3} PPS sustained (pps {}), {n} pieces, time mean {mean:.1} median {median} p10 {p10} \
-             p90 {p90} sd {sd:.1} frames (fpp {fpp})",
-            p.pps
+            "{name}: {sustained:.3} PPS sustained (pps {}), {n} pieces, time mean {mean:.1} median {} p10 {} p90 {} \
+             sd {sd:.1} frames (fpp {fpp}), mean difficulty {d:.3}, {slow} slow pieces, {reasonless} without a reason",
+            p.pps,
+            t[n / 2],
+            t[n / 10],
+            t[n * 9 / 10]
         );
         assert!(
-            (sustained / p.pps as f64 - 1.0).abs() <= 0.1,
+            (sustained / p.pps as f64 - 1.0).abs() <= 0.05,
             "{name}: {sustained:.3} PPS"
         );
         assert!(
-            mean > median && p90 - median > median - p10,
-            "{name}: not right-skewed"
-        );
-        assert!(
-            (0.2..=0.8).contains(&(sd / mean)),
+            (0.1..=0.8).contains(&(sd / mean)),
             "{name}: sd {sd:.1} of {mean:.1}"
         );
+    };
+    for levels in TRAINING.chunks(4) {
+        std::thread::scope(|s| {
+            for &name in levels {
+                s.spawn(move || check(name));
+            }
+        });
     }
 }
 
-/// D4: over many positions a training level misdrops about its `misdrop` (0.7 to 1.35 of it: its moves' mean
-/// difficulty is not exactly `MEAN_DIFFICULTY`, and a placement may have no neighbour), with the hand-set weights
-/// and with the set the arena plays (`weights.json`), each misdrop a neighbouring legal placement of the move it meant
-/// (the same level with misdrop 0).
+/// A4's acceptance: at least 20 000 pieces per level at its own budget. Slow (minutes in release): `cargo test
+/// --release -p tb-bot --test human -- --ignored --nocapture pauses_have`.
 #[test]
-fn training_levels_misdrop_about_their_rate_to_neighbours() {
-    let rules = Arc::new(RuleConfig::default());
-    let shipped: WeightSets = serde_json::from_str(include_str!("../../../weights.json")).unwrap();
-    for (set, w, seeds) in [
-        ("hand-set", Weights::default(), 1..17),
-        ("weights.json", shipped.for_rules(&rules), 17..29),
-    ] {
-        for name in ["train-easy", "train-medium"] {
-            let p = level(name);
-            let exact = Profile { misdrop: 0.0, ..p };
-            let obs = positions(p, w, seeds.clone(), 3_600);
-            let mut slips = 0;
-            for (k, o) in obs.iter().enumerate() {
-                let a = Bot::new(Arc::clone(&rules), w, exact, k as u64)
-                    .suggest(o, &mut || false)
-                    .unwrap();
-                let b = Bot::new(Arc::clone(&rules), w, p, k as u64)
-                    .suggest(o, &mut || false)
-                    .unwrap();
-                assert_eq!(a.hold, b.hold);
-                if a.placement == b.placement {
-                    continue;
-                }
-                slips += 1;
-                let (sa, sb) = (a.placement.state, b.placement.state);
-                let left = |s: PieceState| {
-                    s.x as i32
-                        + cells(rules.kickset, s.piece, s.rot)
-                            .iter()
-                            .map(|c| c.0 as i32)
-                            .min()
-                            .unwrap()
-                };
-                let dr = (sa.rot as i32 - sb.rot as i32).rem_euclid(4);
-                assert_eq!(
-                    (left(sa) - left(sb)).abs() + dr.min(4 - dr),
-                    1,
-                    "{name}: {sa:?} → {sb:?}"
-                );
-                let start = if b.hold {
-                    spawn_state(&rules, o.hold.unwrap_or(o.queue[0]))
-                } else {
-                    o.current
-                };
-                let mut moves = Vec::new();
-                generate(
-                    &o.board,
-                    &rules,
-                    start,
-                    GenOpts {
-                        twenty_g: false,
-                        no_soft_drop: !p.spins,
-                    },
-                    &mut moves,
-                );
-                assert!(moves.contains(&b.placement), "{name}: an illegal misdrop");
+#[ignore]
+fn pauses_have_a_reason_over_20_000_pieces() {
+    for levels in TRAINING.chunks(4) {
+        std::thread::scope(|s| {
+            for &name in levels {
+                s.spawn(move || {
+                    let p = level(name);
+                    let (pieces, sustained) = paced(p, 1001..1073);
+                    let (slow, reasonless) = pauses_have_a_reason(name, &pieces, 100.0, 0.0);
+                    println!(
+                        "{name}: {} pieces, {sustained:.3} PPS (pps {}), {slow} slower than 1.75 x {:.1} frames, \
+                         {reasonless} of them without a reason",
+                        pieces.len(),
+                        p.pps,
+                        60.0 / p.pps
+                    );
+                    assert!(pieces.len() >= 20_000, "{name}");
+                    assert!((sustained / p.pps as f64 - 1.0).abs() <= 0.05, "{name}");
+                });
             }
-            let rate = slips as f64 / obs.len() as f64;
-            println!(
-                "{name} ({set}): misdrop rate {rate:.4} over {} positions (misdrop {})",
-                obs.len(),
-                p.misdrop
-            );
-            assert!(
-                (0.7 * p.misdrop as f64..=1.35 * p.misdrop as f64).contains(&rate),
-                "{name} ({set}): {rate:.4}"
-            );
-        }
+        });
     }
 }
 
@@ -556,7 +694,7 @@ fn training_levels_misdrop_about_their_rate_to_neighbours() {
 #[test]
 fn human_suggestions_depend_on_seed_and_observation_only() {
     let rules = Arc::new(RuleConfig::default());
-    let p = level("train-medium");
+    let p = level("train-b");
     let obs = positions(p, Weights::default(), 1..3, 1_200);
     let bot = |seed| Bot::new(Arc::clone(&rules), Weights::default(), p, seed);
     let (mut a, mut b) = (bot(5), bot(5));
@@ -570,8 +708,13 @@ fn human_suggestions_depend_on_seed_and_observation_only() {
     assert_eq!(forward, backward);
     for (o, s) in obs.iter().zip(&forward).step_by(7) {
         assert_eq!(&bot(5).suggest(o, &mut || false), s);
+        // the same question again
+        assert_eq!(&a.suggest(o, &mut || false), s);
     }
-    assert!(forward.iter().all(|s| s.as_ref().unwrap().time.is_some()));
+    assert!(forward.iter().all(|s| {
+        let s = s.as_ref().unwrap();
+        s.time.is_some() && s.key_times.is_some() && s.info.difficulty.is_some()
+    }));
     let other: Vec<_> = obs
         .iter()
         .map(|o| bot(6).suggest(o, &mut || false).unwrap().time)
@@ -583,11 +726,15 @@ fn human_suggestions_depend_on_seed_and_observation_only() {
             .map(|s| s.as_ref().unwrap().time)
             .collect::<Vec<_>>()
     );
-    // without the human layer: no time
+    // without the human layer: no time, no key times, nothing let go
     let plain = Profile { human: None, ..p };
-    let s =
-        Bot::new(Arc::clone(&rules), Weights::default(), plain, 5).suggest(&obs[0], &mut || false);
-    assert_eq!(s.unwrap().time, None);
+    let s = Bot::new(Arc::clone(&rules), Weights::default(), plain, 5)
+        .suggest(&obs[0], &mut || false)
+        .unwrap();
+    assert_eq!(
+        (s.time, s.key_times, s.info.missed, s.info.difficulty),
+        (None, None, None, None)
+    );
 }
 
 /// One seat of the D6 reference: the pacing rule written from its statement, played beside the `Driver`.
@@ -618,7 +765,7 @@ fn human_seats_pace_by_the_rule_and_observe_again_on_garbage() {
         assert!(rules.allow_hard_drop);
         let p = Profile {
             nodes: 600,
-            ..level("train-hard")
+            ..level("train-s")
         };
         let fpp = frames_per_piece(p.pps);
         let bot = |s: usize| Bot::new(Arc::clone(&rules), Weights::default(), p, bot_seed(seed, s));
@@ -703,7 +850,7 @@ fn human_seats_pace_by_the_rule_and_observe_again_on_garbage() {
 #[test]
 fn a_kept_move_is_dropped_when_others_play_the_seat() {
     let rules = Arc::new(preset("tetra-league-s2").unwrap());
-    let p = level("train-medium");
+    let p = level("train-b");
     for seed in 1..=12 {
         let bot = |k| {
             Bot::new(
@@ -762,8 +909,8 @@ fn a_kept_move_is_dropped_when_others_play_the_seat() {
     }
 }
 
-/// D7: TBP's `suggestion` carries `time` (whole milliseconds, the frames recovered as round(ms × 0.06)) only with
-/// the human layer.
+/// D7 and A7: TBP's `suggestion` carries `time` and `key_times` (whole milliseconds, the frames recovered as
+/// round(ms × 0.06); one per entry of `move_info.inputs`, the last one `time`) only with the human layer.
 #[test]
 fn tbp_reports_the_time_with_the_human_layer_only() {
     for f in 0..100_000u32 {
@@ -798,8 +945,28 @@ fn tbp_reports_the_time_with_the_human_layer_only() {
             "{name}: {ms} ms"
         );
         assert!(v["wasted"].is_u64());
+        let at: Vec<u64> = serde_json::from_value(v["key_times"].clone()).unwrap();
+        assert_eq!(
+            at.len(),
+            v["move_info"]["inputs"].as_array().unwrap().len(),
+            "{name}: {v}"
+        );
+        assert_eq!(*at.last().unwrap(), ms, "{name}: {v}");
+        let f: Vec<u32> = at
+            .iter()
+            .map(|&ms| (ms as f64 * 0.06).round() as u32)
+            .collect();
+        assert!(
+            f.windows(2).all(|w| w[1] >= w[0] + KEY_FRAMES),
+            "{name}: {v}"
+        );
     }
     for name in ["easy", "expert"] {
-        assert!(suggest(name).get("time").is_none());
+        let v = suggest(name);
+        assert!(
+            v.get("time").is_none() && v.get("key_times").is_none(),
+            "{v}"
+        );
+        assert!(v["move_info"].get("missed").is_none(), "{v}");
     }
 }

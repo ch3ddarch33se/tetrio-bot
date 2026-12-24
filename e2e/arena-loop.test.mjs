@@ -174,14 +174,14 @@ for (const level of ['beginner', 'easy', 'medium']) {
 
 // training levels pace each piece by its own time (`tb_bot::Driver::due`); in Quick Play garbage rises while a
 // piece waits (seed 1: four times between a seat's observation and its move), and the seat observes again
-for (const level of ['train-easy', 'train-medium', 'train-hard']) {
+for (const level of ['train-c', 'train-s']) {
   test(`a realtime duel of ${level} bots is the turbo game, lock for lock`, async () => {
     for (const seed of [1, 2]) await sameGame('tetra-league-s2', 2, level, seed, 3600);
   });
 }
 
-test('a realtime Quick Play match of train-medium bots is the turbo game, lock for lock', async () => {
-  await sameGame('quick-play', 4, 'train-medium', 1, 3600);
+test('a realtime Quick Play match of train-b bots is the turbo game, lock for lock', async () => {
+  await sameGame('quick-play', 4, 'train-b', 1, 3600);
 });
 
 test('a realtime 4-bot free-for-all is the turbo game, lock for lock', async () => {
@@ -196,9 +196,9 @@ test('training seats of a match begun at PPS max keep the new pace once the slid
   const engine = await load(wasmUrl());
   const rules = engine.call({ op: 'preset', name: 'tetra-league-s2' }).rules;
   // main.js at "max": seat pps 60, pace 0
-  const seats = [0, 1].map(() => ({ kind: 'bot', profile: 'train-medium', pps: 60 }));
-  const pace = paceOf(1.4);
-  const switchAt = 300;
+  const seats = [0, 1].map(() => ({ kind: 'bot', profile: 'train-b', pps: 60 }));
+  const pace = paceOf(1.08);
+  const switchAt = 60;
   const moveSlider = (g) => g.frame === switchAt && g.setPace([pace, pace]);
   const rt = await realtime(rules, 3, seats, [0, 0], 1500, false, moveSlider);
   for (const seat of [0, 1]) {

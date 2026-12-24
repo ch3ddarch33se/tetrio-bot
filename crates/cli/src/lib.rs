@@ -9,13 +9,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tb_bot::{
-    act_due, bot_seed, frames_per_piece, human_floor, run, Bot, Driver, Profile, Profiles,
-    WeightSets, Weights,
+    act_due, bot_seed, frames_per_piece, human_floor, run, Bot, Driver, Missed, Profile, Profiles,
+    Suggestion, WeightSets, Weights,
 };
 use tb_engine::config::Mode;
-use tb_engine::game::Outcome;
+use tb_engine::game::{LockResult, Outcome};
 use tb_engine::versus::Match;
 use tb_engine::RuleConfig;
+use tb_engine::{Piece, Spin};
 
 /// A finished solo run: the match and what its locks did (Zen restarts the game's piece and line counters at every
 /// zen level, so they are counted here).
@@ -23,6 +24,8 @@ pub struct Solo {
     pub m: Match,
     pub locks: u32,
     pub lines: u32,
+    /// Lines cleared by quads (four or more lines scored without a spin).
+    pub quad_lines: u32,
     /// Garbage lines sent to the bot.
     pub received: u32,
 }
@@ -53,7 +56,7 @@ pub fn solo(
         u32::MAX
     };
     let mut next = every;
-    let (mut locks, mut lines, mut received) = (0u32, 0u32, 0u32);
+    let (mut locks, mut lines, mut received, mut quad_lines) = (0u32, 0u32, 0u32, 0u32);
     while locks < pieces && !m.finished() {
         // `remaining` pieces take at least `gap × remaining` frames
         let by_pieces = m
@@ -63,6 +66,9 @@ pub fn solo(
         run(&mut m, &mut d, next.min(by_pieces), &mut |_, _, _, r| {
             locks += 1;
             lines += r.lines as u32;
+            if source(r) == 2 {
+                quad_lines += r.lines as u32;
+            }
         });
         if d[0].due(&m).is_none() {
             break;
@@ -81,7 +87,104 @@ pub fn solo(
         m,
         locks,
         lines,
+        quad_lines,
         received,
+    }
+}
+
+/// The kinds of lock attack is counted by (`Play::by_source`), in this order: a combo, B2B or surge line goes with
+/// the clear that sent it.
+pub const SOURCES: [&str; 5] = [
+    "T-spins",
+    "other spins",
+    "quads",
+    "all clears",
+    "plain clears",
+];
+
+/// The kind of lock `r` is (an index into `SOURCES`): an all clear, else a T-spin or another spin that cleared
+/// lines, else a quad (four or more lines scored), else a plain clear (or no clear).
+pub fn source(r: &LockResult) -> usize {
+    if r.pc {
+        3
+    } else if r.spin != Spin::None && r.scored_lines > 0 {
+        if r.piece == Piece::T {
+            0
+        } else {
+            1
+        }
+    } else if r.scored_lines >= 4 {
+        2
+    } else {
+        4
+    }
+}
+
+/// What one seat did in a match (`play_match`): the figures `bench duel` prints.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Play {
+    /// Attack before cancelling (`LockResult::raw_attack`, TETR.IO's attack), in all and by `SOURCES`.
+    pub raw: u32,
+    pub by_source: [u32; 5],
+    /// Garbage lines the seat cleared.
+    pub garbage_cleared: u32,
+    /// Frames of play: from the start to the seat's top out, or to the end of the match.
+    pub frames: u32,
+    /// T pieces placed, and those that cleared lines with a spin.
+    pub t_pieces: u32,
+    pub t_spins: u32,
+    /// Locks that cleared lines, and those that cleared one.
+    pub clears: u32,
+    pub singles: u32,
+    /// Moves whose best root was a scoring chance (`SearchInfo::chance`, human levels); chances given up, weaker
+    /// placements, skimmed lines and moves that let a finishing blow go (`SearchInfo::missed`).
+    pub chances: u32,
+    pub given_up: u32,
+    pub weaker: u32,
+    pub skims: u32,
+    pub finishes: u32,
+}
+
+impl Play {
+    /// Counts one lock of the seat.
+    pub fn add(&mut self, s: &Suggestion, r: &LockResult) {
+        let raw = r.raw_attack.total();
+        self.raw += raw;
+        self.by_source[source(r)] += raw;
+        self.garbage_cleared += r.garbage_cleared as u32;
+        if r.piece == Piece::T {
+            self.t_pieces += 1;
+            self.t_spins += (source(r) == 0) as u32;
+        }
+        self.clears += (r.lines > 0) as u32;
+        self.singles += (r.lines == 1) as u32;
+        self.chances += s.info.chance as u32;
+        match s.info.missed {
+            Some(Missed::Chance { .. }) => self.given_up += 1,
+            Some(Missed::Placement { .. }) => self.weaker += 1,
+            Some(Missed::Skim) => self.skims += 1,
+            Some(Missed::Finish) => self.finishes += 1,
+            None => {}
+        }
+    }
+
+    /// Sums of two records.
+    pub fn merge(&mut self, o: &Play) {
+        self.raw += o.raw;
+        for (a, b) in self.by_source.iter_mut().zip(o.by_source) {
+            *a += b;
+        }
+        self.garbage_cleared += o.garbage_cleared;
+        self.frames += o.frames;
+        self.t_pieces += o.t_pieces;
+        self.t_spins += o.t_spins;
+        self.clears += o.clears;
+        self.singles += o.singles;
+        self.chances += o.chances;
+        self.given_up += o.given_up;
+        self.weaker += o.weaker;
+        self.skims += o.skims;
+        self.finishes += o.finishes;
     }
 }
 
@@ -235,6 +338,8 @@ pub struct MatchResult {
     pub floor: Vec<u8>,
     /// The frame each seat topped out in.
     pub out: Vec<Option<u32>>,
+    /// What each seat did.
+    pub play: Vec<Play>,
 }
 
 /// Plays one match of `seats.len()` bots on piece seed `seed` frame by frame, locks at frames up to `frame_limit`:
@@ -257,6 +362,7 @@ pub fn play_match(
         .map(|(i, &s)| driver(rules, s, i, seed))
         .collect();
     let mut kills = vec![0; n];
+    let mut play = vec![Play::default(); n];
     let mut out: Vec<Option<u32>> = vec![None; n];
     let note = |m: &Match, out: &mut Vec<Option<u32>>| {
         for (p, o) in out.iter_mut().enumerate() {
@@ -270,13 +376,17 @@ pub fn play_match(
             break;
         }
         if next == m.frame() {
-            for (i, s, _) in act_due(&mut m, &mut ds) {
+            for (i, s, r) in act_due(&mut m, &mut ds) {
                 kills[i] += s.info.kill as u32;
+                play[i].add(&s, &r);
             }
             note(&m, &mut out);
         }
         m.advance_to(m.frame() + 1);
         note(&m, &mut out);
+    }
+    for (p, x) in play.iter_mut().enumerate() {
+        x.frames = out[p].unwrap_or(m.frame());
     }
     let altitude: Vec<f64> = (0..n)
         .map(|p| m.zenith(p).map_or(0.0, |z| z.altitude()))
@@ -326,6 +436,7 @@ pub fn play_match(
             .map(|p| m.zenith(p).map_or(0, |z| z.floor()))
             .collect(),
         out,
+        play,
     }
 }
 

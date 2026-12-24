@@ -1,4 +1,4 @@
-//! Difficulty profiles (NOTES.md §3.6): the six built-in levels and the three training levels.
+//! Difficulty profiles (NOTES.md §3.6): the six built-in levels and the eight training levels.
 
 use std::collections::BTreeMap;
 
@@ -44,13 +44,15 @@ pub struct Profile {
     /// Expected value over the unknown next piece at the leaves (bag-expectation tail; searches below 8 000 nodes
     /// skip it, see `search::MIN_TAIL_BUDGET`).
     pub speculate: bool,
-    /// Human-like pace and mistakes (absent: one lock every `frames_after_lock` frames, a flat misdrop chance).
+    /// Human-like pace and deliberate mistakes (absent: one lock every `frames_after_lock` frames, no deliberate
+    /// mistakes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub human: Option<Human>,
 }
 
 /// How a level plays like a person (NOTES.md §3.6): each piece takes its own time (`Suggestion::time`), longer for
-/// a harder decision (`bot::difficulty`) and under danger, and its misdrop chance follows the same difficulty.
+/// a harder decision (`bot::difficulty`), for a deliberate mistake and under danger, and the bot sometimes lets a
+/// chance go on purpose (`SearchInfo::missed`).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Human {
@@ -58,11 +60,29 @@ pub struct Human {
     pub spread: f32,
     /// Extra time, in piece times, for the hardest decision (difficulty 1) over the easiest.
     pub hesitation: f32,
-    /// Danger (`SearchInfo::danger`, 0 to 1) multiplies the piece's time and the misdrop chance by
-    /// 1 + pressure × danger.
+    /// The level's mean decision difficulty on a calm board (`bot::difficulty`, a deliberate mistake counting as 1),
+    /// measured: a piece of this difficulty takes one piece time, so that the level averages its `pps`. Absent:
+    /// `bot::MEAN_DIFFICULTY`.
+    #[serde(default = "mean_difficulty")]
+    pub mean_difficulty: f32,
+    /// Danger (`SearchInfo::danger`, 0 to 1) multiplies the piece's time by 1 + pressure × danger.
     pub pressure: f32,
     /// Slow wander of the speed over a game: the time × 1 + drift × n, n smooth noise in [−1, 1] over game time.
     pub drift: f32,
+    /// Chance of giving up a scoring chance (an all clear, a quad, a spin that clears) or a finishing blow on
+    /// purpose (`SearchInfo::missed`); 0 = never.
+    #[serde(default)]
+    pub miss: f32,
+    /// One deliberately weaker placement in every run of this many pieces; 0 = never.
+    #[serde(default)]
+    pub mistake_every: u32,
+    /// How much weaker that placement is: its loss relative to the best move's lead over the median move (0..=1).
+    #[serde(default)]
+    pub mistake_size: f32,
+    /// Chance per move of clearing one line early (a single that sends nothing) although the best move builds on
+    /// without clearing; 0 = never.
+    #[serde(default)]
+    pub skim: f32,
 }
 
 impl Profile {
@@ -118,8 +138,12 @@ impl Profile {
             for (field, v, max) in [
                 ("human.spread", h.spread, 1.0),
                 ("human.hesitation", h.hesitation, 2.0),
+                ("human.mean_difficulty", h.mean_difficulty, 1.0),
                 ("human.pressure", h.pressure, 3.0),
                 ("human.drift", h.drift, 0.5),
+                ("human.miss", h.miss, 1.0),
+                ("human.mistake_size", h.mistake_size, 1.0),
+                ("human.skim", h.skim, 1.0),
             ] {
                 check(
                     (0.0..=max).contains(&v),
@@ -153,23 +177,67 @@ pub fn budget_patch(patch: &mut serde_json::Map<String, serde_json::Value>) {
 #[serde(transparent)]
 pub struct Profiles(pub BTreeMap<String, Profile>);
 
-/// Level names: the six standard levels weakest first, then the three training levels (with `human`) weakest first.
-pub const LEVELS: [&str; 9] = [
-    "beginner",
-    "easy",
-    "medium",
-    "hard",
-    "expert",
-    "max",
-    "train-easy",
-    "train-medium",
-    "train-hard",
+/// Level names: the six standard levels weakest first, then the eight training levels (with `human`) weakest first,
+/// named after TETR.IO's letter ranks.
+pub const LEVELS: [&str; 14] = [
+    "beginner", "easy", "medium", "hard", "expert", "max", "train-d", "train-c", "train-b",
+    "train-a", "train-s", "train-ss", "train-u", "train-x",
 ];
+
+fn mean_difficulty() -> f32 {
+    crate::bot::MEAN_DIFFICULTY as f32
+}
+
+/// A training level (NOTES.md §3.6): node-bound, spins and kill logic on, no accidents (no noise, no sampling, no
+/// misdrops, no wasted keys), the human layer's pace and deliberate mistakes. Its PPS and strength aim at a TETR.IO
+/// rank's average.
+#[allow(clippy::too_many_arguments)]
+fn training(
+    pps: f32,
+    nodes: u32,
+    max_width: u32,
+    max_depth: u8,
+    pressure: f32,
+    miss: f32,
+    mistake_every: u32,
+    mistake_size: f32,
+    skim: f32,
+    mean_difficulty: f32,
+) -> Profile {
+    Profile {
+        pps,
+        think_ms: 0,
+        nodes,
+        max_width,
+        diversity: 4,
+        max_depth,
+        eval_noise: 0.0,
+        temperature: 0.0,
+        misdrop: 0.0,
+        finesse_error: 0.0,
+        spins: true,
+        hold: true,
+        kill_logic: true,
+        speculate: nodes as u64 >= crate::search::MIN_TAIL_BUDGET,
+        human: Some(Human {
+            spread: 0.12,
+            hesitation: 1.4,
+            mean_difficulty,
+            pressure,
+            drift: 0.06,
+            miss,
+            mistake_every,
+            mistake_size,
+            skim,
+        }),
+    }
+}
 
 impl Profiles {
     /// The built-in levels. Each of the six standard levels roughly doubles the speed or search effort and divides
-    /// the error terms; the first five are node-bound (no think time), `max` thinks 150 ms per move. The three
-    /// training levels are node-bound and play like a person (`human`).
+    /// the error terms; the first five are node-bound (no think time), `max` thinks 150 ms per move. The eight
+    /// training levels (`training`) are calibrated on mirrored duels to the PPS and APM of a TETR.IO rank
+    /// (NOTES.md §3.6).
     pub fn builtin() -> Self {
         let p = |pps,
                  think_ms,
@@ -195,14 +263,6 @@ impl Profiles {
             kill_logic: true,
             speculate: true,
             human: None,
-        };
-        let human = |spread, hesitation, pressure, drift| {
-            Some(Human {
-                spread,
-                hesitation,
-                pressure,
-                drift,
-            })
         };
         let levels = [
             // beginner: 0.6 PPS, two plies over a handful of moves, noisy, misdrops, no spins (no soft drop), no
@@ -232,28 +292,16 @@ impl Profiles {
             p(3.5, 0, 100_000, 400, 8, 0.05, 0.0, 0.001, 0.01),
             // max: 6 PPS, time-bound search at full width, no noise.
             p(6.0, 150, 0, 0, 12, 0.0, 0.0, 0.0, 0.0),
-            // train-easy: about 0.9 PPS on average, uneven, no spins, no tactics. Without spins it has no soft drop to
-            // fill the holes its misdrops leave, so its pressure is low: at 1.0 its slips compounded in danger
-            // (NOTES.md §3.6).
-            Profile {
-                spins: false,
-                kill_logic: false,
-                speculate: false,
-                human: human(0.35, 1.0, 0.5, 0.15),
-                ..p(0.9, 0, 3_000, 48, 4, 0.3, 0.1, 0.04, 0.15)
-            },
-            // train-medium: about 1.4 PPS, spins, no kill logic.
-            Profile {
-                kill_logic: false,
-                speculate: false,
-                human: human(0.3, 0.8, 0.8, 0.12),
-                ..p(1.4, 0, 5_000, 64, 5, 0.25, 0.1, 0.025, 0.08)
-            },
-            // train-hard: about 2 PPS, spins and kill logic.
-            Profile {
-                human: human(0.25, 0.6, 0.6, 0.1),
-                ..p(2.0, 0, 15_000, 120, 6, 0.15, 0.05, 0.015, 0.04)
-            },
+            // the training levels, rank D to X: pps, nodes, width, depth, pressure, miss, mistake every and size, skim,
+            // mean difficulty (calibration: NOTES.md §3.6)
+            training(0.814, 8_000, 128, 2, 0.4, 0.8, 0, 1.0, 1.0, 0.31),
+            training(0.952, 8_000, 128, 2, 0.4, 0.8, 12, 1.0, 1.0, 0.403),
+            training(1.117, 8_000, 128, 2, 0.4, 0.53, 12, 1.0, 1.0, 0.435),
+            training(1.337, 8_000, 128, 2, 0.4, 0.27, 12, 1.0, 0.8, 0.449),
+            training(1.604, 8_000, 128, 2, 0.4, 0.27, 14, 1.0, 0.2, 0.524),
+            training(1.957, 8_000, 64, 4, 0.4, 0.61, 16, 1.0, 0.0, 0.55),
+            training(2.333, 10_000, 96, 5, 0.4, 0.58, 18, 1.0, 0.0, 0.57),
+            training(2.9, 16_000, 128, 6, 0.4, 0.52, 20, 1.0, 0.0, 0.74),
         ];
         Profiles(LEVELS.iter().map(|n| n.to_string()).zip(levels).collect())
     }

@@ -130,6 +130,32 @@ fn takes_a_lethal_spike() {
     assert_eq!((l.piece, l.lines), (Piece::I, 3), "{l:?}");
 }
 
+/// A3.2: a training level lets the same lethal spike go with probability `miss` (the kill overrides are not applied,
+/// `SearchInfo::missed` says so); at `miss` 0 it takes it like any level with kill logic.
+#[test]
+fn a_training_level_may_let_a_finishing_blow_go() {
+    let rules = Arc::new(RuleConfig::default());
+    let g = triple_position(&rules);
+    let base = Profile {
+        nodes: 10_000,
+        ..*Profiles::builtin().get("train-s").unwrap()
+    };
+    let with = |miss| Profile {
+        human: Some(tb_bot::Human {
+            miss,
+            ..base.human.unwrap()
+        }),
+        ..base
+    };
+    let opp = || vec![opponent(well(19), &OS, 2, true)];
+    let s = suggest_vs(&rules, &g, with(0.0), opp());
+    assert!(s.info.kill && s.info.missed.is_none(), "{:?}", s.info);
+    let s = suggest_vs(&rules, &g, with(1.0), opp());
+    assert!(!s.info.kill, "{:?}", s.info);
+    assert_eq!(s.info.missed, Some(tb_bot::Missed::Finish));
+    assert_eq!(s.target, Some(0), "the target is still chosen");
+}
+
 /// The same lethal spike with our own stack at 17 of 20 rows (above `kill_safe_height`): no kill mode, the target
 /// is still chosen. With the threshold raised to the whole field the kill is taken again.
 #[test]
