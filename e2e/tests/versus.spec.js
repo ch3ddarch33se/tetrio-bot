@@ -866,11 +866,8 @@ test('a change of game every round leaves the other modes their own ruleset', as
 });
 
 test('the bot moves its piece key by key and notes what it let go, on a stepped clock', async ({ page }) => {
-  test.setTimeout(120_000);
-  // (seed 9: notes at frames 550 and 839)
-  const step = await steppedClock(page, '?mode=human&preset=40l&seed=9&profile=train-d&maxframes=900');
+  test.setTimeout(240_000);
   const { missedText } = await import('../../arena/js/versus.js');
-  await page.evaluate(() => window.__arena.start());
   const look = () =>
     page.evaluate(() => {
       const s = window.__arena.snapshot();
@@ -886,28 +883,35 @@ test('the bot moves its piece key by key and notes what it let go, on a stepped 
         stage: JSON.stringify([...document.querySelectorAll('canvas.board')].map((c) => c.getBoundingClientRect())),
       };
     });
-  let last = await look();
-  const { stage } = last;
-  const places = [new Set()];
-  let notes = 0;
-  while ((await step()) === 'running') {
-    const now = await look();
-    if (now.pieces > last.pieces) places.push(new Set());
-    if (now.cells) places.at(-1).add(now.cells);
-    const due = now.missed && now.frame - now.missed.frame <= 120;
-    expect(now.note, `frame ${now.frame}`).toBe(due ? missedText(now.missed.what) : null);
-    if (now.missed) {
-      expect(now.count).toBe(`${now.missed.count} mistake${now.missed.count === 1 ? '' : 's'}`);
-      notes = now.missed.count;
+  // ten seconds of Tetra League on one seed after the other until three of them have had a note: no single seed has to
+  // (with the bot of 2026-12-24 all but one of the first 30 seeds have)
+  let noted = 0;
+  for (let seed = 1; noted < 3; seed++) {
+    expect(seed, `${noted} of the first ${seed - 1} seeds had a note`).toBeLessThanOrEqual(8);
+    const url = `?mode=human&preset=tetra-league-s2&seed=${seed}&profile=train-b&maxframes=600`;
+    const step = await steppedClock(page, url);
+    await page.evaluate(() => window.__arena.start());
+    let last = await look();
+    const { stage } = last;
+    const places = [new Set()];
+    while ((await step()) === 'running') {
+      const now = await look();
+      const at = `seed ${seed}, frame ${now.frame}`;
+      if (now.pieces > last.pieces) places.push(new Set());
+      if (now.cells) places.at(-1).add(now.cells);
+      const due = now.missed && now.frame - now.missed.frame <= 120;
+      expect(now.note, at).toBe(due ? missedText(now.missed.what) : null);
+      const count = now.missed?.count;
+      expect(now.count, at).toBe(count ? `${count} mistake${count === 1 ? '' : 's'}` : '');
+      expect(now.stage, `${at}: nothing moves`).toBe(stage);
+      last = now;
     }
-    expect(now.stage, `frame ${now.frame}: nothing moves`).toBe(stage);
-    last = now;
+    if (last.missed) noted++;
+    // most pieces are seen in more places than where they spawn
+    const moved = places.slice(0, -1).filter((p) => p.size > 1).length;
+    expect(moved, `seed ${seed}`).toBeGreaterThan((places.length - 1) / 2);
+    expect(await page.evaluate(() => [window.__arena.unshown, window.__arena.rejected])).toEqual([0, 0]);
   }
-  expect(notes).toBeGreaterThan(0);
-  // most pieces are seen in more places than where they spawn
-  const moved = places.slice(0, -1).filter((p) => p.size > 1).length;
-  expect(moved).toBeGreaterThan((places.length - 1) / 2);
-  expect(await page.evaluate(() => [window.__arena.unshown, window.__arena.rejected])).toEqual([0, 0]);
 });
 
 test('a level without a human layer keeps its piece at the spawn until it locks', async ({ page }) => {
@@ -925,7 +929,7 @@ test('a level without a human layer keeps its piece at the spawn until it locks'
 });
 
 test('the notes can be turned off, and that is remembered in every mode', async ({ page }) => {
-  const step = await steppedClock(page, '?mode=human&preset=40l&seed=4&profile=train-d&maxframes=1800');
+  const step = await steppedClock(page, '?mode=human&preset=tetra-league-s2&seed=2&profile=train-b&maxframes=1800');
   await page.evaluate(() => window.__arena.start());
   const note = page.locator('.view[data-seat="1"] .note');
   while (!(await seat(page, 1)).missed) expect(await step()).toBe('running');
@@ -947,7 +951,7 @@ test('the notes can be turned off, and that is remembered in every mode', async 
 
 test('Duel and FFA show neither notes nor counts, for any bot', async ({ page }) => {
   for (const mode of ['duel', 'ffa']) {
-    const step = await steppedClock(page, `?mode=${mode}&preset=40l&seed=4&profile=train-d&maxframes=1800`);
+    const step = await steppedClock(page, `?mode=${mode}&preset=tetra-league-s2&seed=2&profile=train-b&maxframes=1800`);
     await page.evaluate(() => window.__arena.start());
     const letGo = () => page.evaluate(() => window.__arena.snapshot().seats.map((s) => s.missed !== null));
     while (!(await letGo()).slice(1).includes(true)) expect(await step()).toBe('running');
