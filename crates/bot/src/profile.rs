@@ -88,7 +88,8 @@ pub struct Human {
     /// calm board.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub miss_in_danger: bool,
-    /// One deliberately weaker placement in every run of this many pieces; 0 = never.
+    /// At most one deliberately weaker placement in every run of this many pieces (none when that piece has a chance
+    /// on offer, no such spot, or danger); 0 = never.
     #[serde(default)]
     pub mistake_every: u32,
     /// How much weaker that placement is: its loss relative to the best move's lead over the median move (0..=1).
@@ -227,7 +228,7 @@ struct Lets {
     /// Rates: finishing blows, four lines, T-spins and all clears, spins of other pieces.
     miss: [f32; 4],
     in_danger: bool,
-    /// Weaker placements: one in so many pieces, and how much weaker.
+    /// Weaker placements: at most one in so many pieces, and how much weaker.
     weaker: (u32, f32),
     skim: f32,
 }
@@ -394,7 +395,7 @@ impl Profiles {
                 8_000,
                 128,
                 3,
-                0.534,
+                0.52,
                 Lets {
                     miss: [0.27, 0.05, 0.05, 1.0],
                     in_danger: false,
@@ -429,11 +430,11 @@ impl Profiles {
                 },
             ),
             training(
-                2.9,
+                2.86,
                 16_000,
                 128,
                 5,
-                0.609,
+                0.613,
                 Lets {
                     miss: [0.52, 0.05, 0.05, 1.0],
                     in_danger: false,

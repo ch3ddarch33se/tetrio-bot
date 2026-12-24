@@ -225,7 +225,7 @@
     "human": {
       "spread": 0.12,
       "hesitation": 1.4,
-      "mean_difficulty": 0.534,
+      "mean_difficulty": 0.52,
       "pressure": 0.4,
       "drift": 0.06,
       "miss": 0.27,
@@ -296,7 +296,7 @@
     }
   },
   "train-x": {
-    "pps": 2.9,
+    "pps": 2.86,
     "nodes": 16000,
     "max_width": 128,
     "diversity": 4,
@@ -312,7 +312,7 @@
     "human": {
       "spread": 0.12,
       "hesitation": 1.4,
-      "mean_difficulty": 0.609,
+      "mean_difficulty": 0.613,
       "pressure": 0.4,
       "drift": 0.06,
       "miss": 0.52,

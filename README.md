@@ -87,11 +87,12 @@ and the defaults are used.
 
 ## Difficulty: `profile.json`
 
-Six standard levels, weakest first, then eight training levels (the file holds the built-in values). Fields: `pps`
-(at most 60), `nodes` (search budget per move) or `think_ms` (think time per move; one of the two is 0), `max_width`
-(0 = unlimited), `max_depth` (1–16), `diversity`, `eval_noise`, `temperature`, `misdrop` (chance of a neighbouring
-placement), `finesse_error` (chance of a wasted key pair), `spins`, `hold`, `kill_logic`, `speculate` (bag
-look-ahead), `human`. Out-of-range values are refused, naming the field. Without `human`, `pps` caps the pace.
+Six standard levels, weakest first, then eight training levels (the file holds the built-in values). Pick one: arena
+menu (`profile=`), `tbp --profile`, TBP `rules.profile`, `bench --a level=`; a file: `--profiles`. Fields: `pps` (at
+most 60), `nodes` (search budget per move) or `think_ms` (think time per move; one of the two is 0), `max_width` (0 =
+unlimited), `max_depth` (1–16), `diversity`, `eval_noise`, `temperature`, `misdrop` (chance of a neighbouring
+placement), `finesse_error` (chance of a wasted key pair), `spins`, `hold`, `kill_logic`, `speculate` (bag look-ahead),
+`human`. Out-of-range values are refused, naming the field. Without `human`, `pps` caps the pace.
 
 | level | PPS | nodes | depth | noise | misdrop | level (with kill logic) | PPS | nodes | depth | noise | misdrop |
 |---|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|
@@ -109,18 +110,16 @@ rank's strength. Measured in duels against itself (NOTES.md §3.6); the rank's a
 | train-b | 1.08 (1.08) | 20.7 (19.7) | train-u | 2.40 (2.39) | 104.3 (100.7) |
 | train-a | 1.31 (1.29) | 30.8 (29.2) | train-x | 2.98 (2.94) | 148.4 (141.1) |
 
-The `human` object makes the bot play worse on purpose and pause for a reason. Chance that it lets a clear go:
-`miss_four_lines` (it takes the next four), `miss_t_spin` (all clears too), `miss_spin` (other pieces), `miss` (a
-finishing blow, and every kind without a rate of its own). `skim`: chance that it clears a single line early instead
-of building on. `mistake_every`: at most one piece in so many goes to a worse spot (0 = never); `mistake_size`: how
-much worse (1 = an average move). It does none of this when the stack is high or garbage about to come in would make it
-so; with `miss_in_danger` (train-d, train-c) it still lets clears go under a high stack where that does no harm.
-`spread`, `hesitation`, `pressure`, `drift` and `mean_difficulty` shape the times. `pps` is the pace of a round's first
-two minutes; later gravity forces the pieces, so pauses get shorter and the pace rises (@@README_LATER@@). Easier: raise
-the chances or `skim`, lower `pps`; harder: the opposite. Below train-a T-spins are rare, as at those ranks; for more
-of them lower `miss_t_spin`: @@README_T@@. TBP: `time`, `key_times`, `move_info.missed`.
-
-Pick a level: arena menu (`profile=`), `tbp --profile`, TBP `rules.profile`, `bench --a level=`; a file: `--profiles`.
+The `human` object makes the bot play worse on purpose and pause for a reason. Chances to let a clear go:
+`miss_four_lines` (never two running), `miss_t_spin` (and all clears), `miss_spin` (other pieces), `miss` (finishing
+blows, and any kind without a rate). `skim`: chance to clear a single line early instead of building on.
+`mistake_every`: at most one piece in so many (0 = none) goes to a spot worse by `mistake_size` (1 = an average move).
+In danger (a high stack, or garbage coming that makes it high) it plays its best; `miss_in_danger` (train-d, -c) lets
+clears go there too where that does no harm. `spread`, `hesitation`, `pressure`, `drift`, `mean_difficulty` shape the
+times; `pps` is the pace of the first two minutes. Then gravity forces the pieces: pauses get shorter and the pace rises
+(train-d and -c from the fourth minute: 0.65 and 0.88 PPS at first, 0.80 and 1.01 in the sixth). Easier: raise the
+chances or `skim`, lower `pps`; harder: the opposite. T-spins are rare below train-a, as at those ranks; for more, lower
+`miss_t_spin`, but the attack rises (train-d at 0: 12 instead of 7 % of its T pieces, 28 % more attack).
 
 ## Evaluation weights: `weights.json`
 
@@ -154,10 +153,10 @@ SPEC overrides them (default: the level's own values, else 4 000 nodes at 3 PPS)
 `duel` with one SPEC on both sides (the first `duel` line) checks the harness, not strength: both bots get the same
 pieces and garbage and see each frame before either locks, so they play the same game move for move.
 
-TBP (Tetris Bot Protocol, one JSON message per line; the extensions are documented at the top of
-`crates/bot/src/tbp.rs`). A frontend sends `opponents` in every game of three or more players (the bot plays a
-free-for-all differently; without them only a royale ruleset or `targeted_by` ≥ 2 tells it), and under Quick Play's
-random garbage rounding it states `sent_total` with each `play`:
+TBP (Tetris Bot Protocol, one JSON message per line; the extensions, such as `time`, `key_times` and `move_info.missed`,
+are documented at the top of `crates/bot/src/tbp.rs`). A frontend sends `opponents` in every game of three or more
+players (the bot plays a free-for-all differently; without them only a royale ruleset or `targeted_by` ≥ 2 tells it),
+and under Quick Play's random garbage rounding it states `sent_total` with each `play`:
 
 ```sh
 printf '%s\n' '{"type":"rules"}' \
