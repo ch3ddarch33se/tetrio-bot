@@ -13,8 +13,8 @@ figures vary from run to run.
 | what | result | command |
 |---|---|---|
 | placements per second (move generation, all 7 pieces, one thread) | 40.09M on the empty board, 34.36M on mid-game boards, 33.97M on garbage boards | `cargo run --release -p tb-cli --bin bench -- movegen` |
-| sustained PPS per difficulty level (cap in brackets; the training levels' PPS is their average) | beginner 0.52 (0.6), easy 0.91 (1), medium 1.47 (1.6), hard 2.35 (2.4), expert 3.33 (3.5), max 6.00 (6); train-d 0.70 (0.775), train-c 0.85 (0.885), train-b 1.12 (1.117), train-a 1.34 (1.337), train-s 1.67 (1.604), train-ss 1.91 (1.957), train-u 2.32 (2.333), train-x 2.93 (2.9) | `cargo run --release -p tb-cli --bin bench -- levels` |
-| 40-line time per level, at the level's own pace | beginner 216.3 s (2 of 5 runs unfinished), easy 117.0 s, medium 68.2 s, hard 43.6 s, expert 30.3 s, max 16.9 s (102.0 pieces); train-d 138.9 s, train-c 107.4 s, train-b 83.7 s, train-a 67.4 s, train-s 51.4 s, train-ss 41.6 s, train-u 36.1 s, train-x 29.7 s | same |
+| sustained PPS per difficulty level (cap in brackets; the training levels' PPS is their pace in the first two minutes) | beginner 0.52 (0.6), easy 0.91 (1), medium 1.47 (1.6), hard 2.35 (2.4), expert 3.33 (3.5), max 6.00 (6); train-d 0.63 (0.64), train-c 0.88 (0.87), train-b 1.10 (1.1), train-a 1.34 (1.32), train-s 1.53 (1.6), train-ss 2.09 (2), train-u 2.25 (2.333), train-x 2.80 (2.86) | `cargo run --release -p tb-cli --bin bench -- levels` |
+| 40-line time per level, at the level's own pace | beginner 216.3 s (2 of 5 runs unfinished), easy 117.0 s, medium 68.2 s, hard 43.6 s, expert 30.3 s, max 16.9 s (102.2 pieces); train-d 152.1 s, train-c 113.0 s, train-b 90.7 s, train-a 70.2 s, train-s 52.5 s, train-ss 40.2 s, train-u 34.5 s, train-x 30.4 s | same |
 | attack per piece | 1.122 in Tetra League (`tetra-league-s2` duels, 4 000 nodes, 3 PPS); 0.953 in solo free play (8 000 nodes); per preset below | `cargo run --release -p tb-cli --bin bench -- duel --preset tetra-league-s2 --games 20 --threads 8 --nodes 4000 --pps 3`; `… bench -- solo --tests free --seeds 10 --threads 8 --nodes 8000 --pps 3` |
 
 Strength against the hand-set seed weights is in TUNING.md, not here. The three sections between
@@ -110,32 +110,32 @@ The lock model is measured on 826 mid-game states × all their placements (19 15
 
 | level | PPS cap | search | CPU per move (mean / p99) | p99 fits | nodes per move | sustained PPS (finesse_error 0) | 40L pieces (mean, best / worst) | 40L time |
 |---|---:|---:|---:|:---:|---:|---:|---:|---:|
-| beginner | 0.6 | 300 nodes | 0.38 / 6.11 ms | yes | 292 | 0.52 (0.60) | 110.7 (106 / 113), 2 unfinished | 216.3 s |
-| easy | 1 | 1500 nodes | 1.18 / 4.46 ms | yes | 1487 | 0.91 (1.00) | 106.2 (102 / 118) | 117.0 s |
-| medium | 1.6 | 6000 nodes | 3.32 / 7.29 ms | yes | 5942 | 1.47 (1.58) | 103.0 (101 / 108) | 68.2 s |
-| hard | 2.4 | 25000 nodes | 13.75 / 28.45 ms | yes | 25000 | 2.35 (2.40) | 103.2 (101 / 105) | 43.6 s |
-| expert | 3.5 | 100000 nodes | 53.37 / 112.46 ms | yes | 100000 | 3.33 (3.33) | 101.4 (100 / 104) | 30.3 s |
-| max | 6 | 150 ms | 151.22 / 156.25 ms | yes | 235701 | 6.00 (6.00) | 102.0 (100 / 104) | 16.9 s |
-| train-d | 0.775 | 8000 nodes | 0.91 / 3.71 ms | yes | 2318 | 0.70 (0.70) | 102.0 (100 / 103) | 138.9 s |
-| train-c | 0.885 | 8000 nodes | 3.61 / 12.17 ms | yes | 8800 | 0.85 (0.85) | 102.2 (101 / 103) | 107.4 s |
-| train-b | 1.117 | 8000 nodes | 3.28 / 8.93 ms | yes | 8400 | 1.12 (1.12) | 104.2 (102 / 107) | 83.7 s |
-| train-a | 1.337 | 8000 nodes | 3.13 / 8.94 ms | yes | 8133 | 1.34 (1.34) | 103.0 (102 / 104) | 67.4 s |
-| train-s | 1.604 | 8000 nodes | 3.17 / 10.36 ms | yes | 8133 | 1.67 (1.67) | 101.6 (101 / 102) | 51.4 s |
-| train-ss | 1.957 | 8000 nodes | 3.44 / 16.28 ms | yes | 8533 | 1.91 (1.91) | 102.8 (102 / 103) | 41.6 s |
-| train-u | 2.333 | 10000 nodes | 4.27 / 19.18 ms | yes | 10667 | 2.32 (2.32) | 102.2 (100 / 103) | 36.1 s |
-| train-x | 2.9 | 16000 nodes | 6.06 / 15.42 ms | yes | 16533 | 2.93 (2.93) | 100.6 (100 / 102) | 29.7 s |
+| beginner | 0.6 | 300 nodes | 0.26 / 0.95 ms | yes | 292 | 0.52 (0.60) | 110.7 (106 / 113), 2 unfinished | 216.3 s |
+| easy | 1 | 1500 nodes | 0.60 / 1.38 ms | yes | 1487 | 0.91 (1.00) | 106.2 (102 / 118) | 117.0 s |
+| medium | 1.6 | 6000 nodes | 2.79 / 7.12 ms | yes | 5942 | 1.47 (1.58) | 103.0 (101 / 108) | 68.2 s |
+| hard | 2.4 | 25000 nodes | 11.16 / 19.31 ms | yes | 25000 | 2.35 (2.40) | 103.2 (101 / 105) | 43.6 s |
+| expert | 3.5 | 100000 nodes | 44.69 / 68.70 ms | yes | 100000 | 3.33 (3.33) | 101.4 (100 / 104) | 30.3 s |
+| max | 6 | 150 ms | 150.96 / 153.84 ms | yes | 303676 | 6.00 (6.00) | 102.2 (100 / 104) | 16.9 s |
+| train-d | 0.64 | 4000 nodes | 0.05 / 0.18 ms | yes | 50 | 0.63 (0.63) | 103.0 (101 / 107) | 152.1 s |
+| train-c | 0.87 | 4000 nodes | 1.18 / 7.31 ms | yes | 2244 | 0.88 (0.88) | 102.0 (101 / 104) | 113.0 s |
+| train-b | 1.1 | 8000 nodes | 4.45 / 14.95 ms | yes | 8800 | 1.10 (1.10) | 104.2 (102 / 107) | 90.7 s |
+| train-a | 1.32 | 8000 nodes | 4.52 / 17.26 ms | yes | 8667 | 1.34 (1.34) | 103.0 (102 / 104) | 70.2 s |
+| train-s | 1.6 | 8000 nodes | 4.41 / 23.65 ms | yes | 8667 | 1.53 (1.53) | 102.4 (101 / 104) | 52.5 s |
+| train-ss | 2 | 8000 nodes | 4.38 / 20.40 ms | yes | 8667 | 2.09 (2.09) | 102.6 (101 / 104) | 40.2 s |
+| train-u | 2.333 | 10000 nodes | 5.60 / 30.11 ms | yes | 10833 | 2.25 (2.25) | 101.8 (100 / 103) | 34.5 s |
+| train-x | 2.86 | 16000 nodes | 8.75 / 39.99 ms | yes | 17333 | 2.80 (2.80) | 101.6 (100 / 103) | 30.4 s |
 <!-- levels:end -->
 
-**Conditions:** 2026-12-24, `bench levels --threads 1` (5 seeds) on a machine with other work (load average 11.2 at the
-start, 5.3 at the end; it lengthens the CPU times), 9 min 20 s, of which `max` took 359 s. The `max` row is time-bound
+**Conditions:** 2026-12-24, `bench levels --threads 1` (5 seeds) on a machine with other work (load average 6.3 at the
+start, 18.8 at the end; it lengthens the CPU times), 9 min 45 s, of which `max` took 358 s. The `max` row is time-bound
 and varies from run to run (nodes per move, 40-line pieces); the other rows are deterministic except their CPU times,
 and those of the five node-bound standard levels are the same as in the runs of 2026-12-09 and 2026-12-15. Every level
 fits its piece interval at p99. `beginner` did not finish 2 of its 5 sprints: both topped out (`bench solo --preset 40l
 --tests free,40l --a level=beginner --seeds 5 --seed 1 --pieces 1000` plays the same 5 games: 2 top outs, 121.4 pieces
 per game); its 40-line figures are the mean of the other 3. The training levels (train-d … train-x) pace each piece by
-its own time around their PPS (NOTES.md §3.6). These runs are their first minute from an empty board, where the low
-levels are slower than their average (train-d 0.70 of 0.775); over calm games of 300 pieces every level is within 4 % of
-its `pps`. train-d plans the piece in hand and the next one, which takes 2 318 of its 8 000 nodes. Levels and their
+its own time (NOTES.md §3.6): their `pps` is the pace of the first two minutes under the default custom-room rules, and
+these runs, five first minutes from an empty board, are within 5 % of it. train-d weighs only the piece in hand and the
+hold (50 nodes a move), train-c the next piece too (2 244), both without the bag-expectation tail. Levels and their
 profile fields: NOTES.md §3.6.
 
 Free-play attack per level (`bench solo --tests free --seeds 3 --pieces 100 --threads 3 --a level=<level>`, each
@@ -145,16 +145,14 @@ level=hard --b level=easy --games 20 --threads 8`): hard 1.000 [0.839, 1.000] (W
 0.517.
 
 Training levels (2026-12-24), head to head on `tetra-league-s2` at the levels' own budgets and paces (`bench duel
---preset tetra-league-s2 --a level=<A> --b level=<B> --games <N> --threads 4 --max-pieces 20000 --seed <S>`), score of
-each against the level below it (100 games from seed 700001; train-b 200 of them; train-c 200 from 960001): train-c vs
-train-d 0.725 [0.659, 0.782], train-b vs train-c 0.700 [0.633, 0.759], train-a vs train-b 0.810 [0.722, 0.875], train-s
-vs train-a 0.820 [0.733, 0.883], train-ss vs train-s 0.790 [0.700, 0.858], train-u vs train-ss 0.760 [0.668, 0.833],
-train-x vs train-u 0.800 [0.711, 0.867]. Against the standard levels (40 games from seed 970001): train-d vs beginner
-0.950 [0.835, 0.986], vs easy 0.025 [0.004, 0.129]; train-b vs easy 0.175 [0.087, 0.319], vs medium 0.000 [0.000,
-0.088]; train-s vs medium 0.050 [0.014, 0.165], vs hard 0.000 [0.000, 0.088]; train-ss vs hard 0.000 [0.000, 0.088];
-train-x vs hard 0.250 [0.142, 0.402], vs expert 0.050 [0.014, 0.165]. Calm solo games of 300 pieces (`bench solo
---preset custom --tests free --seeds 400 --pieces 300`): train-d 2, train-c 2, train-b 0, train-a 0, train-s 1,
-train-ss 1, train-u 1, train-x 0 top outs in 400. PPS, APM, VS and habits of each level: NOTES.md §3.6.
+--preset tetra-league-s2 --a level=<A> --b level=<B> --games <N> --threads 5 --max-pieces 20000 --seed <S>`), score of
+each against the level below it (200 games each, seeds 92000001, 92001001, … from train-c up): train-c vs train-d 0.835
+[0.777, 0.880], train-b vs train-c 0.895 [0.845, 0.930], train-a vs train-b 0.730 [0.665, 0.787], train-s vs train-a
+0.800 [0.739, 0.850], train-ss vs train-s 0.725 [0.659, 0.782], train-u vs train-ss 0.765 [0.702, 0.818], train-x vs
+train-u 0.790 [0.728, 0.841]. Against the standard levels (40 games from seed 970001): @@STANDARD@@. Calm solo games of
+300 pieces (`custom`, no garbage; as `bench solo --preset custom --tests free --pieces 300` plays them): train-d 172 top
+outs in 4 000, train-c 14 in 2 000, train-b 2, train-a 3 and train-s 3 in 1 000, train-ss 2 in 400, train-u and train-x
+0 in 300. PPS, APM, VS and habits of each level: NOTES.md §3.6.
 
 ## Attack per piece per preset
 

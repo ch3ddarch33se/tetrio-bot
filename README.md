@@ -105,10 +105,10 @@ rank's strength. Measured in duels against itself (NOTES.md §3.6); the rank's a
 
 | level | PPS | APM | level | PPS | APM |
 |---|---:|---:|---|---:|---:|
-| train-d | 0.73 (0.73) | 11.1 (6.9) | train-s | 1.61 (1.61) | 48.6 (47.7) |
-| train-c | 0.86 (0.89) | 14.7 (13.0) | train-ss | 2.00 (2.00) | 79.5 (74.3) |
-| train-b | 1.08 (1.08) | 20.7 (19.7) | train-u | 2.40 (2.39) | 104.3 (100.7) |
-| train-a | 1.31 (1.29) | 30.8 (29.2) | train-x | 2.98 (2.94) | 148.4 (141.1) |
+| train-d | 0.70 (0.73) | 7.5 (6.9) | train-s | 1.58 (1.61) | 46.8 (47.7) |
+| train-c | 0.88 (0.89) | 12.8 (13.0) | train-ss | 2.07 (2.00) | 74.5 (74.3) |
+| train-b | 1.08 (1.08) | 21.3 (19.7) | train-u | 2.39 (2.39) | 103.4 (100.7) |
+| train-a | 1.28 (1.29) | 29.1 (29.2) | train-x | 2.89 (2.94) | 139.9 (141.1) |
 
 The `human` object makes the bot play worse on purpose and pause for a reason. Chances to let a clear go:
 `miss_four_lines` (never two running), `miss_t_spin` (and all clears), `miss_spin` (other pieces), `miss` (finishing
@@ -119,7 +119,7 @@ clears go there too where that does no harm. `spread`, `hesitation`, `pressure`,
 times; `pps` is the pace of the first two minutes. Then gravity forces the pieces: pauses get shorter and the pace rises
 (train-d and -c from the fourth minute: 0.65 and 0.88 PPS at first, 0.80 and 1.01 in the sixth). Easier: raise the
 chances or `skim`, lower `pps`; harder: the opposite. T-spins are rare below train-a, as at those ranks; for more, lower
-`miss_t_spin`, but the attack rises (train-d at 0: 12 instead of 7 % of its T pieces, 28 % more attack).
+`miss_t_spin`, but the attack rises (train-d at 0: 12 instead of 7 % of its T pieces, 37 % more attack).
 
 ## Evaluation weights: `weights.json`
 

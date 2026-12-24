@@ -1246,19 +1246,19 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
   `miss_in_danger` true or false (absent: false). With `misdrop` a custom human profile slips at that flat rate; the
   layer does not touch the draw.
   - *A scoring chance given up* (`Missed::Chance`). DECISION (2026-12-24): every kind of chance has its own rate
-    (`bot::Chance`, `bot::chance`), and a kind without one goes by `miss`, so that older files play as before. A
-    chance is a best root move whose own lock clears four or more lines (`miss_four_lines`), or clears with a T-spin
-    (`miss_t_spin`) or a spin of another piece (`miss_spin`) and sends at least one line before cancelling, or is an
-    all clear. A spin that sends nothing (a mini of one line) is no chance but a plain clear: nothing is drawn,
-    reported or thought over. All clears go by the T-spin rate: both have to be looked for, unlike an open well, and
-    both are the hard decisions of the pauses below; an all clear of four lines goes by the rate of four lines. One
-    rate for all (until 2026-12-24) made the levels refuse 21 to 75 % of the open wells, up to eleven in a row, which
-    looks broken. Given up, a second search of the same budget is restricted
-    to root moves that put the same piece somewhere else and are no chance (none: to all that are no chance), and of
-    its moves the best whose principal variation scores no chance in its next two plies is played, so the bot does not
-    make up for the miss at once (test: at most 15 % scored within two pieces; measured @@AFTER@@).
-    DECISION: one draw per run of 10 pieces (`CHANCE_RUN`), not per move, and shared by the kinds: a chance often
-    stays (the slot waits for the next T), and with a draw per move it was scored a piece or two later.
+    (`bot::Chance`, `bot::chance`), and a kind without one goes by `miss`, so that older files play as before. A chance
+    is a best root move whose own lock clears four or more lines (`miss_four_lines`), or clears with a T-spin
+    (`miss_t_spin`) or a spin of another piece (`miss_spin`) and sends at least one line before cancelling, or is an all
+    clear. A spin that sends nothing (a mini of one line) is no chance but a plain clear: nothing is drawn, reported or
+    thought over. All clears go by the T-spin rate: both have to be looked for, unlike an open well, and both are the
+    hard decisions of the pauses below; an all clear of four lines goes by the rate of four lines. One rate for all
+    (until 2026-12-24) made the levels refuse 21 to 75 % of the open wells, up to eleven in a row, which looks broken.
+    Given up, a second search of the same budget is restricted to root moves that put the same piece somewhere else and
+    are no chance (none: to all that are no chance), and of its moves the best whose principal variation scores no
+    chance in its next two plies is played, so the bot does not make up for the miss at once (test: at most 15 % scored
+    within two pieces; measured 3, 3, 4, 8, 4, 7, 12 and 15 % from train-d to -x, after the other moves 2, 6, 10, 14,
+    19, 23, 27 and 29 %). DECISION: one draw per run of 10 pieces (`CHANCE_RUN`), not per move, and shared by the kinds:
+    a chance often stays (the slot waits for the next T), and with a draw per move it was scored a piece or two later.
   - *No well is left twice running.* After four lines let go the next four lines on offer are taken. That needs a
     memory, the only one of the layer: `Observation::well_left`, which the seat's `Driver` and the TBP session fill
     from the bot's own answers (`obs::WellMemory`; asking again for the same piece changes nothing), so `Bot::suggest`
@@ -1267,8 +1267,8 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
     midway forgets the last well). An open well that is also a finishing blow goes by the next item: while an opponent
     is let live it may be passed over more than once, reported as `finish` (in the duels below 599 times in 3 000 at
     train-d, 54 and 68 in 150 at -u and -x, 0 to 15 elsewhere).
-  - *A finishing blow let go* (`Missed::Finish`, `miss`): the kill check (§3.5) found one and the bot decides to let
-    the opponent live, one draw per run of 7 pieces (`FINISH_RUN`), so that the decision holds while the blow is on.
+  - *A finishing blow let go* (`Missed::Finish`, `miss`): the kill check (§3.5) found one and the bot decides to let the
+    opponent live, one draw per run of 7 pieces (`FINISH_RUN`), so that the decision holds while the blow is on.
     DECISION (2026-12-23): let go means let go. The main search still goes for the kill: its best is the move the bot
     plays without mistakes, and the one not played now. A second search of the same budget with the plain weights is
     restricted to the root moves that differ from it (another piece or other cells) and finish nobody as far as the
@@ -1276,14 +1276,15 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
     opponent less what is pending there (`kill::finishing_lines`; nobody is assumed to cancel a line), first those that
     are no chance either. Its best is played and reported; no such move, or none that survives: the bot plays its best
     and reports nothing. Nothing is made up for: no move goes for the kill while the decision holds, the next piece
-    takes its usual time, and a chance is scored within two pieces no more often than elsewhere (after 0.04 / 0.15 /
-    0.23 of the reports at train-c / -s / -ss, after 0.11 / 0.27 / 0.24 of the other moves; 60 duels each). Before,
-    only the kill overrides were left off and any move was reported: 369 of 494 reports were on the very move the
-    mistake-free bot plays, and the last attack before 48 of 187 knockouts carried one. Now, in 480 duels (60 per
-    level, seeds from 810001), all 1 144 reports (596 decisions) are on another move, 33 of these sent anything, and
-    the last attack before a knockout carried a report twice (2 lines each time; the opponent still locked 2 and 4
-    pieces before they were out). An opponent let live is still nearly dead: after 109 of the 596 decisions they were
-    out within 8 s, about half of them without another attack.
+    takes its usual time, and the moves after it are the level's usual ones. What still lies ready is taken as usual,
+    though: a chance is scored within two pieces after 13, 4, 15, 20, 6, 10, 24 and 26 % of the reports from train-d to
+    -x (after 2, 6, 10, 14, 19, 23, 27 and 29 % of the other moves). At train-d, where that is most above the rest, it
+    was 27 of 263 in 400 more duels: 9 blows after the decision had ended, and 18 clears that finished nobody any more,
+    10 of them the open well. Measured on 480 duels (60 per level, seeds from 93000001, no fit used them): all 1 300
+    reports (752 decisions) are on another move than the mistake-free bot's, 26 of these sent anything, none of them
+    enough to put the opponent out; the 1 825 blows taken are the mistake-free bot's moves; before none of the 480
+    knockouts did the last attack carry a report. An opponent let live is still nearly dead: after 202 of the 752
+    decisions they were out within 8 s.
   - *A weaker placement* (`Missed::Placement`, `mistake_every`, `mistake_size`): one piece in every run of
     `mistake_every`, drawn from (seed, run), goes to the root whose relative loss (best − it) / (best − median root) is
     nearest to `mistake_size`, within 0.15. Never the I, never a chance, never a new covered cell, never in or into
@@ -1448,8 +1449,12 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
     0.8; `mistake_every` 0 or at least 4. Before, train-ss, -u and -x planned four to six plies and threw 49, 43 and 42
     % of all their chances away.
   - T-spins before other spins: what a level from train-a up has to give up are the spins of the other pieces, minis
-    worth little. So T-spins are the most common spin that sends lines there, and more T pieces score one than before
-    (17, 23, 24, 29 and 34 % at -a, -s, -ss, -u and -x). Below train-a they stay rare, as at those ranks. @@TRATE@@
+    worth little. So T-spins outnumber all other spins that send lines there, no single piece spins half as often as
+    the T, and more T pieces score one than before (17, 23, 24, 29 and 34 % at -a, -s, -ss, -u and -x). Counted with
+    the spins that send nothing, the other six pieces together still clear more often with a spin than the T does.
+    Below train-a T-spins stay rare, as at those ranks. For more of them lower `miss_t_spin`, at the cost of a stronger
+    level: at 0 train-d scores one with 11.6 instead of 7.2 % of its T pieces and attacks 37 % more (3 000 duels each),
+    train-c with 18.2 instead of 12.3 % and 13 % more (600 each).
   - train-d is one ply without the tail. With it (8 000 nodes) the level defended itself too well: its duels lasted,
     its boards filled up, and it attacked 62 % more than its rank; with a weaker placement in one of 6 or 4 pieces
     still 25 and 11 %, while 2.2 and 4.5 % of its calm games topped out. Without the tail it stays within 10 % at the
