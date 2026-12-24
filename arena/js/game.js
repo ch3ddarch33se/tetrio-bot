@@ -16,8 +16,9 @@
 // asked for again, so the move answers the match as it stands at its frame, as turbo's does: with replies that arrive
 // in time a node-bound game is the turbo game (e2e/arena-loop.test.mjs), except that a level with kill logic among
 // three or more seats may aim elsewhere (NOTES.md §5). If garbage enters the seat's board while it waits, the
-// suggestion is asked for again; a rejected move too (more than MAX_REJECTS in a row is an error). A suggestion
-// without a move (the bot sees no legal placement) is an error. A bot worker (`BotPool`) serves one match; one that
+// suggestion is asked for again; a rejected move too (more than MAX_REJECTS in a row is an error). A bot has one request
+// at a time: of those made while it still thinks only the last is sent, once it has answered. A suggestion without a
+// move (the bot sees no legal placement) is an error. A bot worker (`BotPool`) serves one match; one that
 // still loads when its match ends is taken over by the next match's pool, or ends once loaded.
 //
 // A human level's piece is seen moving: its suggestion's keys are handed to the engine with their frames (`show_keys`,
@@ -32,9 +33,8 @@
 //
 // `skip`: the rest of a match that only bots still play, at once and undrawn. It is the game they would have played at
 // 60 Hz, lock for lock (e2e/arena-loop.test.mjs): the same frames and the same moves, but a frame runs as soon as no
-// move that may be due in it is still being thought of. The workers do the thinking (one request per bot at a time: of
-// those made meanwhile only the last counts); the page's thread runs the frames in between, in slices of at most
-// SKIP_MS, so it goes on painting and answering.
+// move that may be due in it is still being thought of. The workers do the thinking; the page's thread runs the frames
+// in between, in slices of at most SKIP_MS, so it goes on painting and answering.
 
 const FRAME_MS = 1000 / 60;
 const MAX_STEPS = 5;
@@ -153,8 +153,8 @@ export class Game {
    *  (frame of its last move), lastKeys and lastWasted (that move's keys and wasted keys), human (its suggestions carry
    *  `time`), obs (the frame to observe at), at (the frame the request observed), due (the move's frame), rows, seq,
    *  start (the request's observation, JSON), early (asked before the observation's frame), asked (the request has no
-   *  answer yet), held (it waits for an older one's answer: `skip`), move, keys and wasted (the waiting move's), retry,
-   *  rejects}. */
+   *  answer yet), held (the last request made since, sent after that answer), move, keys and wasted (the waiting
+   *  move's), retry, rejects}. */
   #bots = [];
   #pool = null;
   /** Strategy changes not applied yet: seat → strategy. */
@@ -389,6 +389,7 @@ export class Game {
       b.last = null;
       b.move = null;
       b.asked = false;
+      b.held = null;
       b.seq = ++this.#seq;
     }
     this.#afterFrame(res.frame);
@@ -490,7 +491,7 @@ export class Game {
     if (!this.#pool && !this.#newPool()) return;
     b.seq = ++this.#seq;
     const request = { seq: b.seq, start: res.start };
-    if (b.asked && this.state === 'skipping') b.held = request;
+    if (b.asked) b.held = request;
     else this.#pool.post(b.seat, request);
     b.asked = true;
   }

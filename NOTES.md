@@ -1774,6 +1774,11 @@ time left at the session's measured pace (+25 %). Pitfalls:
   counts refusals; more than 8 in a row fail the match with a banner); a suggestion without moves fails the match. Turbo
   (`match_run`) plays every bot seat with the in-instance `tb_bot::Driver` at a fixed node budget (20 000 for a
   time-bound level unless the URL gives `nodes`), so turbo games are exact and reproducible.
+  A bot has one request at a time: of those made while it still thinks (garbage that enters line by line asks it again
+  and again) only the last is sent, once it has answered. Until 2026-12-24 they queued at its worker, which worked
+  through all of them. Quick Play against itself with workers that take 8 frames a request (three seeds, in Node): the
+  latest move came 25 frames after its time before and 11 now for train-x, 16 and 8 for hard, 9 and 4 for train-b; with
+  answers in time the games are the same (arena-loop.test.mjs "a bot asked again while it thinks …").
   One exception to "realtime = turbo": with three or more seats a level with kill logic remembers its last target
   (`target_hysteresis`, 3.5), and the realtime loop asks it more often than turbo does, so it may aim elsewhere. Royale,
   8 seats, seeds 40–47, 1 500 frames: another game in 5 of 8 for train-b and in 4 of 8 for hard (2 000 nodes); in none

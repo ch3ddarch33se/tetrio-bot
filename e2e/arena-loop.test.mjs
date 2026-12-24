@@ -38,6 +38,8 @@ globalThis.fetch = async (url) => {
 globalThis.onmessage = null;
 const inbox = [];
 const workers = [];
+/** Requests for a move wait here, if it is a list, until a test hands them on: the workers think. */
+let thinking = null;
 let imports = Promise.resolve();
 globalThis.Worker = class {
   onmessage = null;
@@ -55,7 +57,7 @@ globalThis.Worker = class {
   }
   postMessage(data) {
     if (!this.up) this.beforeUp.push(Object.keys(data).join());
-    inbox.push([this, structuredClone(data)]);
+    (thinking && data.start ? thinking : inbox).push([this, structuredClone(data)]);
   }
   terminate() {}
 };
@@ -266,6 +268,40 @@ test('training seats of a match begun at PPS max keep the new pace once the slid
     const mean = gaps.reduce((a, b) => a + b) / gaps.length;
     assert.ok(mean < pace * 1.2, `seat ${seat}: mean gap ${mean}`);
   }
+});
+
+test('a bot asked again while it thinks gets the last of those requests, once it has answered', async () => {
+  const engine = await load(wasmUrl());
+  const rules = engine.call({ op: 'preset', name: 'quick-play' }).rules;
+  const seats = [0, 1].map(() => ({ kind: 'bot', profile: 'train-b' }));
+  const pace = paceOf(engine.call({ op: 'info' }).profiles['train-b'].pps);
+  // per bot: the match as it was seen last (garbage that enters line by line has it asked again and again)
+  const last = [];
+  const watch = (e) => {
+    const call = e.call.bind(e);
+    e.call = (req) => {
+      const r = call(req);
+      if (req.op === 'observe') last[req.seat] = r.start;
+      return r;
+    };
+  };
+  const seen = new Set();
+  const answer = ({ frame }) => {
+    const bots = thinking.map(([, { id }]) => id);
+    assert.equal(new Set(bots).size, bots.length, `frame ${frame}: two requests of one bot wait`);
+    for (const [, data] of thinking) {
+      if (!seen.has(data)) assert.deepEqual(data.start, last[data.id], `frame ${frame}: an old request was sent`);
+      seen.add(data);
+    }
+    if (frame % 30 === 0) inbox.push(...thinking.splice(0)); // the bots answer twice a second only
+  };
+  thinking = [];
+  try {
+    await realtime(rules, 4, seats, [pace, pace], 1800, false, answer, watch);
+  } finally {
+    thinking = null;
+  }
+  assert.ok(seen.size > 50, `${seen.size} requests`);
 });
 
 // --- `Game.skip`: the rest of a Quick Play round you are out of, computed at once
