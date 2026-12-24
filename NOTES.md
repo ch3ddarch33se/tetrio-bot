@@ -1996,14 +1996,14 @@ time left at the session's measured pace (+25 %). Pitfalls:
   358 of 845 such decisions (42 %, the bot's review of 2026-12-24) the bot without mistakes would not have had the
   opponent out within 8 s either.
   Measured through that path with the final bot and the shipped weights (2026-12-24: `game.js`, its workers,
-  `match_tick`, the snapshots, `missedText`; 60 League duels each at `train-d`, `-c` and `-b`, seeds from 1001, 62 314
+  `match_tick`, the snapshots, `missedText`; 180 League duels each at `train-d`, `-c` and `-b`, seeds from 1001, 185 152
   moves) against the same bot without deliberate mistakes on the same position: every move with a note is another move
-  than its, every move without one the same. "Held back a finishing attack": 25, 48 and 34 notes over 57, 72 and 48
-  moves. In 2 of the 180 knockouts the last attack carried it: two lines, after which the opponent played seven more
+  than its, every move without one the same. "Held back a finishing attack": 69, 138 and 103 notes over 140, 199 and 143
+  moves. In 2 of the 540 knockouts the last attack carried it: two lines, after which the opponent played seven more
   pieces and topped out (`train-d`, seed 1028), and one line that blocked the spawn together with the opponent's own
-  next piece (`train-c`, seed 1050). The bot goes by the boards as they stand (§3.6). In 24 others the note of an
-  earlier move was still up. "Cleared a line early": 8 691 notes, 17 of them in danger at `train-d` and 238 at
-  `train-c`; each move cleared one line without a spin and sent nothing, where the bot without mistakes cleared nothing.
+  next piece (`train-c`, seed 1050). The bot goes by the boards as they stand (§3.6). In 74 others the note of an
+  earlier move was still up. "Cleared a line early": 25 743 moves, 62 of them in danger at `train-d` and 673 at
+  `train-c`; each cleared one line without a spin and sent nothing, where the bot without mistakes cleared nothing.
 - **The large board's side column** (queue, then the objective) could be taller than the board (Quick Play at
   1280 × 720), which pushed the other seats below the window. The queue now takes the room the objective leaves
   (`View.layout`; versus.spec.js "both boards fit"). In a window lower than that the column is still longer than the
