@@ -351,7 +351,10 @@ test("a new seed for the bot every round, the same one after a restart, never th
   await until(() => out.some((l) => l.startsWith("Round 2:")), 10_000, "the second round");
   expect(seeds().length).toBe(3);
   expect(seeds()[2]).not.toBe(seeds()[0]);
-  for (const m of rules) if (m.seed !== undefined) expect(m.seed).not.toBe(m.tetrio_options.seed);
+  const ready = server.toClient.filter((m) => m.command === "game.ready");
+  const games = ready.flatMap((m) => m.data.players.map((p: any) => p.options.seed));
+  expect(games.length).toBe(4);
+  for (const seed of seeds()) expect(games).not.toContain(seed);
   allExpected(server);
 }, 90_000);
 

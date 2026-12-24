@@ -40,6 +40,7 @@ export const ENGINE_DEFAULTS: Options = {
   g: 0.02,
   garbageabsolutecap: 0,
   garbageare: 5,
+  garbageattackcap: 0,
   garbageblocking: "combo blocking",
   garbagecap: 8,
   garbagecapincrease: 0,

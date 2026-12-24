@@ -175,6 +175,8 @@ export class StandIn {
   conns = new Set<Conn>();
   socketsOpened = 0;
   refuseSockets = false;
+  /** With `refuseSockets`: the text of the error event that bun gives before the close. */
+  socketError: string | null = null;
   /** No network at all: requests fail, sockets do not open. */
   offline = false;
   /** A join moves the client to another worker first (`server.migrate`), where the session goes on. */
@@ -366,7 +368,12 @@ export class StandIn {
     const c = new Conn(this, url);
     this.socketsOpened++;
     if (this.refuseSockets || this.offline) {
-      setTimeout(() => c.close(1006), 1);
+      setTimeout(() => {
+        // made here, as bun does: a garbage collection before the first look at `stack` takes the message out of it
+        const error = this.socketError && new Error(this.socketError);
+        if (error) c.onerror?.(new ErrorEvent("error", { message: error.message, error }));
+        c.close(1006);
+      }, 1);
       return c;
     }
     this.conns.add(c);

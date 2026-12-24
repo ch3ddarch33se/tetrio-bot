@@ -1,9 +1,11 @@
 // What the bot receives. (1) Every `start` the connector builds from the client library's engine equals the one our
 // own engine builds for the same game (the arena's `observe`, arena/tb.wasm): the bot seat of a wasm match is played
 // with the same placements at the same frames. (2) The hidden queue: changing the pieces beyond the previews and the
-// randomizer's state changes nothing in a `start`.
+// randomizer's state changes nothing in a `start`. (3) Every line that the bot program is sent in a room: nothing a
+// player does not see, no game seed, and nobody's name or number.
 import { afterAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Game } from "@haelp/teto/classes";
 import { Engine as Wasm } from "../../arena/js/wasm.js";
@@ -11,8 +13,10 @@ import { HANDLING, checkPlan, copyEngine, planKeys } from "../src/keys";
 import { buildStart, Reveals } from "../src/observe";
 import { locationCells } from "../src/pieces";
 import { framesPerPiece, humanFloor } from "../src/play";
-import { ROOT, bots, startBot } from "./helpers";
+import { startTbp } from "../src/bot";
+import { ROOT, TBP, bots, cleanup, setup, startBot, until } from "./helpers";
 import { readyOptions, roomOptions, type Options } from "./options";
+import { makeAccount } from "./server";
 
 afterAll(() => bots.splice(0).forEach((b) => b.close()));
 
@@ -171,3 +175,59 @@ test("the hidden queue: pieces beyond the previews and the randomizer change not
   bot.close();
   expect(checked).toBe(120);
 }, 60_000);
+
+/** Every key and every value in `v`, however deep. */
+function* inside(v: unknown): Generator<unknown> {
+  if (v && typeof v === "object") {
+    for (const [k, x] of Object.entries(v)) {
+      if (!Array.isArray(v)) yield k;
+      yield* inside(x);
+    }
+  } else yield v;
+}
+
+test("every message to the bot program in a room: no game seed, no name, no account or game number", async () => {
+  const dir = mkdtempSync(join(process.env.ROOM_TMP ?? tmpdir(), "room-lines-"));
+  const log = join(dir, "lines");
+  // the program with everything that is written to it kept in a file
+  const kept = () => startTbp(["sh", "-c", 'tee -a "$0" | "$1"', log, TBP], ROOT);
+  const { server, connector } = setup({ preset: "tetra league", ft: 9, level: "x", startBot: kept });
+  try {
+    server.idle = [makeAccount("idler", "user")]; // three players: the bot chooses a target
+    server.rivalHp = Infinity;
+    const room = server.rooms.get("ABCD")!;
+    const pieces = () => connector.player?.records.length ?? 0;
+    const ended = () => connector.player === null;
+    await connector.connect();
+    server.startGame(room);
+    await until(() => pieces() >= 12, 60_000, "twelve pieces");
+    server.endGame();
+    await until(ended, 5_000, "the end of the round");
+    server.startGame(room);
+    await until(() => pieces() >= 2, 30_000, "the second round");
+    const players = server.toClient.filter((m) => m.command === "game.ready").flatMap((m) => m.data.players);
+    expect(players.length).toBe(6);
+    const seeds = players.map((p: any) => p.options.seed);
+    const hidden = new Set([...seeds, ...players.flatMap((p: any) => [p.userid, p.options.username])]);
+    const lines = readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect([...new Set(lines.map((m) => m.type))].sort()).toEqual(["rules", "start", "stop", "suggest"]);
+    let own = 0;
+    for (const { seed, ...line } of lines) {
+      // the bot's own seed, a new random one every round (NOTES.md §5b), is the only one, and only in `rules`
+      if (seed !== undefined) {
+        own++;
+        expect(line.type).toBe("rules");
+        expect(hidden).not.toContain(seed);
+      }
+      for (const x of inside(line)) {
+        expect(["seed", "username", "userid", "gameid", "_id", "id"]).not.toContain(x as any);
+        expect(hidden).not.toContain(x);
+      }
+    }
+    expect(own).toBe(2);
+    expect(server.violations).toEqual([]);
+  } finally {
+    await cleanup(server, connector);
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 120_000);
