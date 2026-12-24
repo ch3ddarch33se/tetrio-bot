@@ -29,11 +29,18 @@
 //
 // Turbo: repeated `match_run` slices (the in-instance bots at a fixed node budget, deterministic) with a repaint
 // between them, the slice sized to about TURBO_MS of work per animation frame.
+//
+// `skip`: the rest of a match that only bots still play, at once and undrawn. It is the game they would have played at
+// 60 Hz, lock for lock (e2e/arena-loop.test.mjs): the same frames and the same moves, but a frame runs as soon as no
+// move that may be due in it is still being thought of. The workers do the thinking (one request per bot at a time: of
+// those made meanwhile only the last counts); the page's thread runs the frames in between, in slices of at most
+// SKIP_MS, so it goes on painting and answering.
 
 const FRAME_MS = 1000 / 60;
 const MAX_STEPS = 5;
 const COUNTDOWN_MS = 3000;
 const TURBO_MS = 20;
+const SKIP_MS = 8;
 const MAX_REJECTS = 8;
 
 /** Frames from a bot seat's lock to its next one (`tb_bot::frames_after_lock`): the move had `keys` key presses
@@ -115,8 +122,10 @@ class BotPool {
 }
 
 /**
- * States: idle (no match) → ready → countdown → running ⇄ paused → finished | stopped (maxframes) | failed.
- * `hooks`: {frame(snapshot), state(state, detail), error(message), notice(message)}.
+ * States: idle (no match) → ready → countdown → running ⇄ paused → finished | stopped (maxframes) | failed; `skip`
+ * leads from running or paused through skipping to the end.
+ * `hooks`: {frame(snapshot): draw it, progress(): skipping goes on (once per animation frame; nothing to draw),
+ * state(state, detail), error(message), notice(message)}.
  */
 export class Game {
   state = 'idle';
@@ -141,14 +150,17 @@ export class Game {
   /** Per bot seat: {seat, pace (frames per piece, 0 = max), pace0 (the pace the match began with), piece, spawn, last
    *  (frame of its last move), lastKeys and lastWasted (that move's keys and wasted keys), human (its suggestions carry
    *  `time`), obs (the frame to observe at), at (the frame the request observed), due (the move's frame), rows, seq,
-   *  start (the request's observation, JSON), early (asked before the observation's frame), move, keys and wasted
-   *  (the waiting move's), retry, rejects}. */
+   *  start (the request's observation, JSON), early (asked before the observation's frame), asked (the request has no
+   *  answer yet), held (it waits for an older one's answer: `skip`), move, keys and wasted (the waiting move's), retry,
+   *  rejects}. */
   #bots = [];
   #pool = null;
   /** Strategy changes not applied yet: seat → strategy. */
   #strategy = new Map();
   #slice = 30;
   #runNodes;
+  /** The frame `skip` ends at. */
+  #skipEnd = Infinity;
   /** Request numbers, unique over the page's life (a reply never answers a later request or match). */
   #seq = 0;
 
@@ -185,10 +197,11 @@ export class Game {
     this.#human = seats.findIndex((s) => s.kind === 'human'); // the keyboard drives the first human seat
     this.#bots = seats.flatMap((s, seat) =>
       s.kind === 'bot'
-        ? [{ seat, pace: pace[seat] ?? 0, pace0: pace[seat] ?? 0, piece: -1, spawn: 0, last: null, lastKeys: 1, lastWasted: 0, human: false, obs: 0, at: 0, due: 0, rows: 0, seq: 0, start: null, early: false, move: null, keys: 1, wasted: 0, retry: false, rejects: 0 }]
+        ? [{ seat, pace: pace[seat] ?? 0, pace0: pace[seat] ?? 0, piece: -1, spawn: 0, last: null, lastKeys: 1, lastWasted: 0, human: false, obs: 0, at: 0, due: 0, rows: 0, seq: 0, start: null, early: false, asked: false, held: null, move: null, keys: 1, wasted: 0, retry: false, rejects: 0 }]
         : [],
     );
     this.#strategy = new Map();
+    this.#skipEnd = Infinity;
     this.rejected = this.unshown = 0;
     this.snapshot = res.snapshot;
     this.#input.reset();
@@ -228,6 +241,26 @@ export class Game {
   /** Ends the match where it stands (state finished; its snapshot may have no winner). */
   finish() {
     if (this.state === 'running' || this.state === 'paused') this.#end('finished');
+  }
+
+  /**
+   * Computes the rest of a match that only bots still play (state skipping, see the top): to its end, or for `frames`
+   * frames (finished then too, its snapshot undecided).
+   */
+  skip(frames) {
+    if (this.state !== 'running' && this.state !== 'paused') return;
+    this.#skipEnd = this.frame + frames;
+    this.#input.mode = 'off';
+    // a level that thinks by the clock would take about as long as the wait: turbo's budget for the rest of its game
+    for (const { seat } of this.#bots) {
+      const { msg } = this.#engine.call({ op: 'tbp_rules', seat });
+      if (msg.profile.nodes > 0) continue;
+      this.#pool?.post(seat, { stop: true });
+      this.#pool?.post(seat, { rules: { ...msg, profile: { ...msg.profile, nodes: this.#runNodes, think_ms: 0 } } });
+    }
+    this.#setState('skipping');
+    this.#startLoop();
+    this.#skip();
   }
 
   /** A strategy change for `seat`, sent from the next frame on until the engine applies it (see the top). */
@@ -303,6 +336,11 @@ export class Game {
       }
       this.#beginPlay(this.#countdownAt + COUNTDOWN_MS);
     }
+    if (this.state === 'skipping') {
+      this.#skip();
+      if (this.state === 'skipping') this.#hooks.progress();
+      return;
+    }
     if (this.state !== 'running') return;
     if (this.turbo) {
       this.#run(now);
@@ -327,6 +365,13 @@ export class Game {
     this.#setState('failed');
   }
 
+  /** One slice of `skip`: frames, until one has to wait for a bot's move. */
+  #skip() {
+    const t0 = performance.now();
+    const thinking = () => this.#bots.some((b) => b.asked && b.at <= this.frame);
+    while (this.state === 'skipping' && !thinking() && performance.now() - t0 < SKIP_MS) this.#tick();
+  }
+
   /** Turbo: one `match_run` slice, sized so that it takes about TURBO_MS. */
   #run(t0) {
     const max = Math.max(1, Math.min(this.#slice, this.maxFrames - this.frame));
@@ -340,6 +385,7 @@ export class Game {
       b.piece = -1;
       b.last = null;
       b.move = null;
+      b.asked = false;
       b.seq = ++this.#seq;
     }
     this.#afterFrame(res.frame);
@@ -396,7 +442,7 @@ export class Game {
   }
 
   #afterFrame(frame) {
-    if (this.snapshot.finished) this.#end('finished');
+    if (this.snapshot.finished || frame >= this.#skipEnd) this.#end('finished');
     else if (frame >= this.maxFrames) this.#end('stopped');
   }
 
@@ -440,7 +486,10 @@ export class Game {
     b.start = start;
     if (!this.#pool && !this.#newPool()) return;
     b.seq = ++this.#seq;
-    this.#pool.post(b.seat, { seq: b.seq, start: res.start });
+    const request = { seq: b.seq, start: res.start };
+    if (b.asked && this.state === 'skipping') b.held = request;
+    else this.#pool.post(b.seat, request);
+    b.asked = true;
   }
 
   /** The workers, each bot's session opened with its TBP `rules`. False (and failed) on an engine error. */
@@ -469,10 +518,16 @@ export class Game {
   #reply({ id, seq, suggestion, error }) {
     if (error) return this.#fail(error);
     const b = this.#bots.find((x) => x.seat === id);
+    if (b?.held && suggestion) {
+      this.#pool.post(id, b.held);
+      b.held = null;
+      return;
+    }
     if (!b || seq !== b.seq || !suggestion) return;
     const mv = suggestion.moves[0];
     if (!mv) return this.#fail(`bot seat ${id}: the bot found no legal placement for its piece`);
     const { kill, spike, target, inputs, missed } = suggestion.move_info;
+    b.asked = false;
     b.keys = inputs.length;
     b.wasted = suggestion.wasted;
     b.human = suggestion.time !== undefined;
@@ -489,6 +544,7 @@ export class Game {
       placement: { location: mv.location, spin: mv.spin },
       info: { kill, spike, target, missed },
     };
+    if (this.state === 'skipping') this.#skip();
   }
 
   #end(state) {

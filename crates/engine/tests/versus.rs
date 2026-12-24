@@ -11,7 +11,10 @@ use tb_engine::piece::cells;
 use tb_engine::presets::preset;
 use tb_engine::realtime::{Controller, Handling, Key, KeyEvent, LockRequest};
 use tb_engine::versus::{Match, MatchEvent, MoveError, Strategy};
-use tb_engine::{Board, Passthrough, Piece, PieceState, RuleConfig, Spin, TargetBonus, TetrioRng};
+use tb_engine::zenith::with_mods;
+use tb_engine::{
+    Board, Passthrough, Piece, PieceState, RuleConfig, Spin, TargetBonus, TetrioRng, ZenithMod,
+};
 
 const FULL: u32 = 0x3ff;
 
@@ -1026,6 +1029,43 @@ fn a_quick_play_survivor_wins_once_it_is_above_the_others() {
     climb(&mut m, 0, 10.0);
     top_out(&mut m, 1);
     assert_eq!((m.finished(), m.winner()), (true, Some(0)));
+}
+
+// Expert reversed is the one mod whose climb loses height, down to the start of its floor: there a survivor above the
+// others may still end below them, and has won once its floor starts at their height or above it.
+#[test]
+fn a_quick_play_survivor_that_can_still_fall_has_not_won_yet() {
+    let rules = with_mods(preset("quick-play").unwrap(), &[ZenithMod::ExpertReversed]);
+    let mut m = Match::new(Arc::new(rules), 2, 9);
+    let send = |m: &mut Match, p: usize| {
+        clear(m, p, 1);
+        m.advance_to(m.frame() + 5);
+    };
+    while altitude(&m, 1) < 10.0 {
+        send(&mut m, 1);
+    }
+    top_out(&mut m, 1);
+    let height = altitude(&m, 1);
+    while altitude(&m, 0) < height + 2.0 {
+        send(&mut m, 0);
+    }
+    assert_eq!((ranks(&m), m.finished()), (vec![None, None], false));
+    while altitude(&m, 0) >= height {
+        m.advance_to(m.frame() + 1);
+    }
+    let mut fallen = m.clone();
+    top_out(&mut fallen, 0);
+    assert_eq!(
+        (ranks(&fallen), fallen.winner()),
+        (vec![Some(2), Some(1)], Some(1))
+    );
+    // from floor 2 (50 m) on it cannot fall below them any more
+    while !m.finished() {
+        assert!(altitude(&m, 0) < 50.0);
+        send(&mut m, 0);
+    }
+    assert!(m.alive(0) && altitude(&m, 0) >= 50.0);
+    assert_eq!((ranks(&m), m.winner()), (vec![Some(1), Some(2)], Some(0)));
 }
 
 // Equal heights: the seat that stayed in longer; out together at the same height: a shared rank.

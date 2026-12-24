@@ -16,8 +16,9 @@
 //
 // Human vs bot (js/versus.js holds its words): the Game picker names one of four rulesets and nothing else, so the
 // Rules select, the editor and the picker cannot disagree; the line under the settings shows the goal, the round's
-// result and the series score, which runs on when the game changes. In Quick Play the climb goes on after you are out:
-// Start ("Next round") or R then ends the round for whoever is higher.
+// result and the series score, which runs on when the game changes. A round of Quick Play goes to the one that ends
+// higher: if you are out and the bot climbs on, Start ("Next round") or R has the rest of its climb computed at once;
+// if the bot is out and you are lower, Start ("Give up") ends the round as it stands.
 
 import { load } from './wasm.js';
 import { Game } from './game.js';
@@ -25,7 +26,7 @@ import { Input } from './input.js';
 import { Renderer } from './render.js';
 import { ControlsPanel, loadControls, words } from './controls.js';
 import { RuleEditor } from './editor.js';
-import { GAMES, climbText, climbingOn, goalText, rankOf, roundResult } from './versus.js';
+import { GAMES, MORE_MINUTES, climbText, climbingOn, goalText, rankOf, roundResult } from './versus.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -286,7 +287,7 @@ async function main() {
     opt.profiles[k] ??
     (mode === 'duel' ? duelLevel : mode === 'human' && levels.includes(HUMAN_LEVEL) ? HUMAN_LEVEL : defaultLevel);
   /** A game is under way (settings that need a new match wait for the next one). */
-  const live = () => ['running', 'countdown', 'paused'].includes(game.state);
+  const live = () => ['running', 'countdown', 'paused', 'skipping'].includes(game.state);
 
   /** Realtime frames per piece of a PPS (0 = as fast as it thinks), as `tb_bot::Driver` paces turbo: the fewest whole
    *  frames that keep the pace at or below pps (`tb_bot::frames_per_piece`). */
@@ -555,14 +556,15 @@ async function main() {
     newGame();
   }
 
-  /** You chose a ruleset: a new match with it. A series against you runs on, between two rounds with the next one. */
+  /** You chose a ruleset: a new match with it. A series against you runs on, between two rounds with the next one, in a
+   *  round with new pieces (as with R: no round of a series is played twice on the same ones). */
   function playRules(next) {
     useRules(next);
     chosen = rules;
     showFields();
     if (mode !== 'human' || !inSeries()) newGame();
     else if (game.state === 'finished') updateResult();
-    else newGame(game.seed, true);
+    else newGame(randomSeed(), true);
   }
 
   /** A bot setting changed: a new match now, or from the next game while a game or a series is under way. */
@@ -636,20 +638,33 @@ async function main() {
   };
   /** Human vs bot: how the last round ended (`roundResult`), until the next one is under way. */
   let round = null;
-  /** You are out of a Quick Play round and the bot still climbs: you can end it (`nextRound`). */
-  const canEndRound = () =>
-    mode === 'human' &&
-    ['running', 'paused'].includes(game.state) &&
-    climbingOn(game.snapshot, rules, game.human) === 'you';
+  /** How you can end a Quick Play round that only one of the two still plays (`nextRound`): 'skip' (you are out: the
+   *  bot's climb is computed at once), 'giveUp' (the bot is out, and higher than you), else null. */
+  function wayOut() {
+    if (mode !== 'human' || !['running', 'paused'].includes(game.state)) return null;
+    const { snapshot: snap, human: you } = game;
+    const out = climbingOn(snap, rules, you);
+    if (out === 'you') return 'skip';
+    return out && snap.seats[you].zenith.altitude < snap.seats[1 - you].zenith.altitude ? 'giveUp' : null;
+  }
+  const WAY_OUT = {
+    skip: ['Next round', 'Finishes the bot’s climb at once. Then the next round starts.'],
+    giveUp: ['Give up', 'Ends the round with the heights as they are: the bot wins it.'],
+  };
+  /** The Start button's label, and what it does when that is not plain. */
+  function labelStart(text, hint = '') {
+    write($('start'), text);
+    if ($('start').title !== hint) $('start').title = hint;
+  }
 
   /** Human vs bot: the goal (or the height still to beat), the last round, the series score, the Start button. */
   function updateVersus() {
     const { state, snapshot: snap, human: you } = game;
     if (!snap || you < 0) return;
-    const climbing = state !== 'finished' && climbingOn(snap, rules, you);
-    write($('goal'), climbing ? climbText(snap, you) : goalText(rules));
-    if (state === 'running') round = null;
     const over = state === 'finished';
+    const climbing = !over && climbingOn(snap, rules, you);
+    write($('goal'), climbing ? climbText(snap, you, state === 'skipping') : goalText(rules));
+    if (state === 'running') round = null;
     const cls = !over ? 'last' : round?.winner === you ? 'win' : round?.winner === null ? '' : 'lost';
     write($('result'), round ? `${over ? '' : 'Last round: '}${round.text}` : '', `result ${cls}`);
     const [won, lost] = [series.wins[you], series.wins[1 - you]];
@@ -662,9 +677,10 @@ async function main() {
         : `You ${won} – ${lost} Bot · first to ${series.firstTo}`,
       `series${decided ? (won > lost ? ' win' : ' lost') : ''}`,
     );
-    const next = canEndRound() || (over && !series.over);
-    write($('start'), next ? 'Next round' : 'Start');
-    $('start').disabled = live() && !next;
+    const way = wayOut();
+    if (way) labelStart(...WAY_OUT[way]);
+    else labelStart(state === 'skipping' || (over && !series.over) ? 'Next round' : 'Start');
+    $('start').disabled = live() && !way;
   }
 
   /** The result line: the series score, the winner, or the human's targeting. */
@@ -675,7 +691,7 @@ async function main() {
     let text = '';
     let cls = '';
     $('series').hidden = true;
-    write($('start'), 'Start');
+    labelStart('Start');
     if (series.firstTo > 1 && snap) {
       text = `${name(0)} ${series.wins[0]} – ${series.wins[1]} ${name(1)} · first to ${series.firstTo}`;
       if (game.state === 'finished' && series.over) {
@@ -702,6 +718,7 @@ async function main() {
     ready: () => ({ t: 'READY', s: 'Start or R' }),
     countdown: (n) => ({ cls: 'countdown', t: String(n) }),
     paused: () => ({ t: 'PAUSED', s: 'Esc to resume' }),
+    skipping: () => ({ t: 'FINISHING', s: 'the bot climbs on' }),
     stopped: () => ({ t: 'STOPPED', s: `frame ${game.frame}` }),
     failed: () => ({ cls: 'ko', t: 'ERROR', s: 'see the message above' }),
   };
@@ -712,12 +729,15 @@ async function main() {
       updateStatus();
       updateResult();
     },
+    progress: () => {
+      updateStatus();
+      updateResult();
+    },
     state: (state, detail) => {
       if (state === 'finished') endOfGame();
       renderer.setOverlay(OVERLAYS[state]?.(detail) ?? null);
-      const live = state === 'running' || state === 'countdown';
-      $('start').disabled = live || state === 'paused';
-      $('pause').disabled = !(live || state === 'paused');
+      $('start').disabled = live();
+      $('pause').disabled = !live() || state === 'skipping';
       $('pause').textContent = state === 'paused' ? 'Resume' : 'Pause';
       updateStatus();
       updateResult();
@@ -728,45 +748,34 @@ async function main() {
   game.maxFrames = maxFrames;
   addEventListener('pagehide', () => game.dispose());
 
-  /** A finished game of a series: count the win; the next game starts by itself until someone has `firstTo`. */
+  /** A finished game of a series: count the win; the next game starts by itself until someone has `firstTo`. After a
+   *  single one it does if you asked for the next round (`goOn`). */
   function endOfGame() {
     if (mode === 'human') {
       round = roundResult(game.snapshot, rules, game.human);
       rotateDue = opt.rotate;
     }
-    if (series.firstTo <= 1) return;
-    const w = round ? round.winner : game.snapshot.winner;
-    if (w !== null) series.wins[w]++;
-    series.over = Math.max(...series.wins) >= series.firstTo;
-    if (!series.over) nextGame = setTimeout(nextInSeries, mode === 'human' ? NEXT_ROUND_MS : NEXT_GAME_MS);
+    if (series.firstTo > 1) {
+      const w = round ? round.winner : game.snapshot.winner;
+      if (w !== null) series.wins[w]++;
+      series.over = Math.max(...series.wins) >= series.firstTo;
+      goOn = !series.over;
+    }
+    if (goOn) nextGame = setTimeout(next, mode === 'human' ? NEXT_ROUND_MS : NEXT_GAME_MS);
   }
+  let goOn = false;
 
   /** A series goes on: a game of it is over and nobody has won it yet. */
   const inSeries = () => !series.over && (series.game > 1 || game.state === 'finished');
 
-  /** The next game of a running series. One against you waits until no panel is open and the tab is in front. */
-  function nextInSeries() {
+  /** The next game of a running series, or a new series (or single game). One against you waits until no panel is open
+   *  and the tab is in front. */
+  function next() {
     waiting = mode === 'human' && (document.hidden || document.querySelector('dialog[open]') !== null);
     if (waiting) return;
-    series.game++;
-    if (newGame((game.seed + 1) >>> 0, true)) play(true);
-  }
-  let waiting = false;
-  const comeBack = () => waiting && nextInSeries();
-  document.addEventListener('visibilitychange', comeBack);
-  for (const d of document.querySelectorAll('dialog')) d.addEventListener('close', comeBack);
-
-  /** Start and R in Human vs bot, unless a game is ready: on to the next round of the series, or a new series; in the
-   *  middle of a round of a series, that round again (Reset starts a new series). A Quick Play round in which only the
-   *  bot still climbs ends first, for whoever is higher now; if that decides a series, its result stays. */
-  function nextRound() {
-    if (canEndRound()) {
-      game.finish();
-      if (series.firstTo > 1 && series.over) return;
-    }
     if (!series.over) {
-      if (game.state === 'finished') nextInSeries();
-      else if (newGame(game.seed, true)) play(true);
+      series.game++;
+      if (newGame((game.seed + 1) >>> 0, true)) play(true);
       return;
     }
     const last = round;
@@ -774,6 +783,31 @@ async function main() {
     round = last;
     play(true);
   }
+  let waiting = false;
+  const comeBack = () => waiting && next();
+  document.addEventListener('visibilitychange', comeBack);
+  for (const d of document.querySelectorAll('dialog')) d.addEventListener('close', comeBack);
+
+  /** Start and R (`key`) in Human vs bot, unless a game is ready: on to the next round of the series, or a new series;
+   *  in the middle of a round of a series, that round again with new pieces (Reset starts a new series). A Quick Play
+   *  round only one of the two still plays (`wayOut`): its result comes first, and the next round as after any round;
+   *  giving up is for the button alone. */
+  function nextRound(key) {
+    if (game.state === 'skipping') return;
+    const way = wayOut();
+    if (way === 'skip') {
+      goOn = true;
+      game.skip(MORE_MINUTES * 60 * 60);
+    } else if (way && !key) {
+      game.finish();
+    } else if (series.over || game.state === 'finished') {
+      next();
+    } else if (newGame(randomSeed(), true)) {
+      play(true);
+    }
+  }
+
+  const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 
   /** The seed field: blank = a random u32; null (and the field marked) when it is not a u32. */
   function seed() {
@@ -783,7 +817,7 @@ async function main() {
     f.classList.toggle('invalid', !ok);
     f.title = ok ? 'blank = random' : 'the seed must be an integer 0..4294967295';
     if (!ok) return null;
-    return v === '' ? crypto.getRandomValues(new Uint32Array(1))[0] : Number(v);
+    return v === '' ? randomSeed() : Number(v);
   }
 
   /**
@@ -792,7 +826,7 @@ async function main() {
    */
   function newGame(s = seed(), keepSeries = false) {
     clearTimeout(nextGame);
-    waiting = false;
+    goOn = waiting = false;
     if (s === null) return false;
     if (mode === 'human' && rotateDue) {
       const i = GAMES.findIndex((g) => g.preset === gameNow());
@@ -844,15 +878,16 @@ async function main() {
     game.start(countdown && game.human >= 0 && !game.turbo);
   }
 
-  function start() {
-    if (mode === 'human' && game.state !== 'ready') return nextRound();
+  /** The Start button, and in Human vs bot R (`key`). */
+  function start(key) {
+    if (mode === 'human' && game.state !== 'ready') return nextRound(key);
     // a seed typed since the ready game was made is the seed of the game that starts (a series goes on with its own)
     const typed = $('seed').value.trim() !== '' && game.state === 'ready' && !inSeries();
     if (typed && seed() !== game.seed && !newGame()) return;
     play(true);
   }
-  const restart = () => (mode === 'human' ? start() : newGame() && play(true));
-  $('start').addEventListener('click', start);
+  const restart = () => (mode === 'human' ? start(true) : newGame() && play(true));
+  $('start').addEventListener('click', () => start(false));
   $('pause').addEventListener('click', () => game.togglePause());
   $('reset').addEventListener('click', () => newGame());
   $('settings').addEventListener('submit', (e) => e.preventDefault());
@@ -864,7 +899,7 @@ async function main() {
   // ---- rule editor and controls panel -----------------------------------------------------------------------------
   const editor = new RuleEditor($('editor'), engine, info, presets, (edited) => {
     playRules(edited);
-    if (inSeries() && game.state === 'finished') nextInSeries();
+    if (inSeries() && game.state === 'finished') next();
     else play(true);
   });
   $('edit-rules').addEventListener('click', () => {

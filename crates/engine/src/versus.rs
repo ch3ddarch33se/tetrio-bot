@@ -695,7 +695,12 @@ impl Match {
         };
         let above = |p: usize| open.iter().filter(|&&q| key(q) > key(p)).count();
         let decided = match (by, last) {
-            (Decider::Altitude, Some(p)) => above(p) == 0,
+            // no seat that is out ends above it, however it goes on
+            (Decider::Altitude, Some(p)) => {
+                let least = self.zenith[p].least_final_altitude();
+                open.iter()
+                    .all(|&q| q == p || self.zenith[q].altitude() <= least)
+            }
             // the others' time is up, the last one's not yet (it lost a life and waits for the revive)
             (Decider::Score, Some(_)) => open.len() == 1,
             _ => true,
@@ -987,7 +992,8 @@ impl Match {
 
     /// Final placement, 1 = best; None while undecided. DECISION (NOTES.md §2.7) for two or more seats:
     /// - Quick Play: by final altitude, equal altitudes by the later exit (out in one frame: a shared rank). Decided
-    ///   for all seats at once: when every seat is out, or one is left and already above the others.
+    ///   for all seats at once: when every seat is out, or one is left that cannot end below the others any more
+    ///   (`ZenithState::least_final_altitude`).
     /// - Timed objective: a seat that tops out takes the worst free rank; when time is up the others rank by score,
     ///   equal scores sharing the rank.
     /// - Everything else: a seat that tops out takes the worst free rank, one that clears its objective the best.

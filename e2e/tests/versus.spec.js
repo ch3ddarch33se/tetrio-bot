@@ -1,8 +1,10 @@
 // Human vs bot (NOTES.md §5): the Game picker and the Rules select in step, the goal line, how each of the four games
-// ends (the right winner, in the game's words), the series and the change of game, the bot's piece moving key by key,
-// the notes of what it let go on purpose, no layout shift, the keyboard. No test depends on how strong a level is:
-// the bot is slowed down or sped up by its PPS, and the rules are shortened in the editor.
+// ends (the right winner, in the game's words), the ways to end a Quick Play round without the wait, the series and the
+// change of game, the bot's piece moving key by key, the notes of what it let go on purpose, no layout shift, the
+// keyboard. No test depends on how strong a level is: the bot is slowed down or sped up by its PPS, and the rules are
+// shortened in the editor.
 
+import { readFileSync } from 'node:fs';
 import { test, expect, open, frames, seat, greedy, steppedClock } from './fixtures.js';
 
 const GAMES = [
@@ -31,19 +33,31 @@ async function editRules(page, change) {
 
 const running = (page) => page.waitForFunction(() => window.__arena.running, null, { timeout: 10_000 });
 
-/** Hard drops until you top out. */
-async function topOut(page) {
-  await page.evaluate(async () => {
-    const a = window.__arena;
-    while (a.state === 'running' && a.snapshot().seats[0].alive) {
-      a.pressKey('Space', true);
-      a.pressKey('Space', false);
-      await new Promise(requestAnimationFrame);
-    }
-  });
+/** Hard drops until you top out (runs in the page). */
+async function drops() {
+  const a = window.__arena;
+  while (a.state === 'running' && a.snapshot().seats[0].alive) {
+    a.pressKey('Space', true);
+    a.pressKey('Space', false);
+    await new Promise(requestAnimationFrame);
+  }
+}
+const topOut = (page) => page.evaluate(drops);
+
+/** Some three seconds of play in Quick Play that put you ten metres and more above a slow bot, then you top out. */
+async function climbAndTopOut(page) {
+  await page.evaluate(greedy, { frames: 200, w: 10 });
+  await topOut(page);
+}
+
+/** On a stepped clock: runs `script` (its promise) in the page, step by step until it is done. */
+async function stepThrough(page, step, script) {
+  await page.evaluate(`window.__done = false; (${script}).then(() => (window.__done = true)); 0`);
+  while (!(await page.evaluate(() => window.__done))) await step();
 }
 
 const countdown = (page) => page.locator('.view.big .ov.countdown .t');
+const heights = (page) => page.evaluate(() => window.__arena.snapshot().seats.map((s) => s.zenith.altitude));
 
 /**
  * A Tetra League series to 3 whose first round you lost, on Playwright's page clock, which stands still from then on:
@@ -138,26 +152,203 @@ test('Tetra League: you top out and the bot wins by KO', async ({ page }) => {
   expect(await page.evaluate(() => window.__arena.winner)).toBe(1);
 });
 
-test('Quick Play: out and higher, you see what the bot has to beat and can go on at once', async ({ page }) => {
+test('Quick Play: out and higher, the bot climbs on, and Next round finishes that at once', async ({ page }) => {
   await open(page, `?mode=human&preset=quick-play&seed=3&autostart=1&${SLOW}`);
-  // ten seconds of play put you ahead of a bot that places five pieces in them
-  await page.evaluate(greedy, { frames: 600, w: 10 });
-  await topOut(page);
+  await climbAndTopOut(page);
   expect(await state(page)).toBe('running');
-  const heights = () => page.evaluate(() => window.__arena.snapshot().seats.map((s) => s.zenith.altitude));
-  const [you, bot] = await heights();
+  const [you, bot] = await heights(page);
   expect(you).toBeGreaterThan(bot);
-  await expect(page.locator('#goal')).toHaveText(
-    new RegExp(
-      `^The bot is at \\d+ m\\. It has to pass your ${Math.ceil(you)} m\\. Next round ends it with these heights\\.$`,
-    ),
-  );
-  await expect(page.locator('#start')).toHaveText('Next round');
-  await expect(page.locator('#start')).toBeEnabled();
-  await page.locator('#start').click();
-  await expect(page.locator('.view.big .ov.countdown .t')).toHaveText('3');
-  await expect(result(page)).toHaveText(/^Last round: You win · [\d.]+ m to [\d.]+ m$/);
+  const start = page.locator('#start');
+  const beat = `It has to pass your ${Math.ceil(you)} m\\. Next round finishes its climb at once\\.`;
+  await expect(page.locator('#goal')).toHaveText(new RegExp(`^The bot is at \\d+ m\\. ${beat}$`));
+  await expect(start).toHaveText('Next round');
+  await expect(start).toHaveAttribute('title', 'Finishes the bot’s climb at once. Then the next round starts.');
+  await start.click();
+  // the round is played to its end: the bot is out too, or it is as high as you
+  await expect(result(page)).toHaveText(/^(You win|The bot wins) · [\d.]+ m to [\d.]+ m$/);
+  const { finished, winner, seats } = await page.evaluate(() => window.__arena.snapshot());
+  expect([finished, seats[0].zenith.altitude]).toEqual([true, you]);
+  expect(winner).toBe(seats[1].zenith.altitude >= you ? 1 : 0);
+  expect(seats[1].alive).toBe(winner === 1);
+  await expect(result(page)).toHaveText(winner === 1 ? /^The bot wins/ : /^You win/);
+  // you asked for the next round: it comes after a single game too
+  await expect(countdown(page)).toHaveText('3', { timeout: 10_000 });
+  await expect(result(page)).toHaveText(/^Last round: (You win|The bot wins) · [\d.]+ m to [\d.]+ m$/);
   expect((await seat(page)).stats.pieces).toBe(0);
+});
+
+for (const level of ['train-b', 'medium']) {
+  test(`Quick Play: a round you skip ends as the round you wait for (${level})`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const play = async (end) => {
+      const step = await steppedClock(page, `?mode=human&preset=quick-play&seed=3&profile=${level}`);
+      // the clock's animation frames come at multiples of 16 ms: a start 5 ms after one, so that the end of a game
+      // frame (50/3 ms) never meets one and every step is the same game frame in both rounds
+      await page.clock.runFor(21 - (await page.evaluate(() => performance.now() % 16)));
+      await page.evaluate(() => window.__arena.start());
+      await stepThrough(page, step, `(${greedy})({ frames: 150, w: 10 }).then(${drops})`);
+      expect(await state(page)).toBe('running');
+      const out = await page.evaluate(() => window.__arena.frame);
+      await end(step);
+      await expect(result(page)).toHaveText(/^(You win|The bot wins) · [\d.]+ m to [\d.]+ m$/);
+      const said = await result(page).textContent();
+      return { said, out, ...(await page.evaluate(() => window.__arena.snapshot())) };
+    };
+    const waited = await play(async (step) => {
+      while ((await step()) === 'running');
+    });
+    const skipped = await play(() => page.locator('#start').click());
+    expect(skipped).toEqual(waited);
+    expect(waited.frame - waited.out).toBeGreaterThan(120);
+  });
+}
+
+test('Quick Play: while the rest is computed the page says so, draws none of it and can be used', async ({ page }) => {
+  // the bot's moves are let through one by one from the moment `__held` is a list
+  await page.addInitScript(() => {
+    window.__held = null;
+    const Base = window.Worker;
+    window.Worker = class extends Base {
+      set onmessage(f) {
+        super.onmessage = (e) => (window.__held && e.data.seq ? window.__held.push(() => f(e)) : f(e));
+      }
+    };
+  });
+  await open(page, `?mode=human&preset=quick-play&seed=3&${SLOW}`);
+  await page.locator('#rounds').selectOption('3');
+  await page.evaluate(() => window.__arena.start());
+  await climbAndTopOut(page);
+  const [you] = await heights(page);
+  const places = () =>
+    page.evaluate(() =>
+      ['#start', '#versus', '.view.big', '.view.small'].map((q) =>
+        JSON.stringify(document.querySelector(q).getBoundingClientRect()),
+      ),
+    );
+  const before = await places();
+  await page.evaluate(() => (window.__held = []));
+  await page.locator('#start').click();
+  const move = async () => {
+    await page.waitForFunction(() => window.__held.length > 0);
+    await page.evaluate(() => window.__held.shift()());
+  };
+  const letGo = () =>
+    page.evaluate(() => {
+      const held = window.__held;
+      window.__held = null;
+      held.forEach((f) => f());
+    });
+  await move();
+  expect(await state(page)).toBe('skipping');
+  await expect(page.locator('.view.big .ov .t')).toHaveText('FINISHING');
+  const goal = new RegExp(`^Finishing the bot’s climb: \\d+ m\\. It has to pass your ${Math.ceil(you)} m\\.$`);
+  await expect(page.locator('#goal')).toHaveText(goal);
+  await expect(page.locator('#start')).toHaveText('Next round');
+  await expect(page.locator('#start')).toBeDisabled();
+  await expect(page.locator('#pause')).toBeDisabled();
+  expect(await places()).toEqual(before);
+  // the frames run on, and the line below the settings with them; the bot's board stays as you left it
+  const picture = () => page.evaluate(() => document.querySelector('.view.small canvas.board').toDataURL());
+  await page.waitForTimeout(300); // (the flash of its last lock)
+  const frame = () => page.evaluate(() => window.__arena.frame);
+  const [board, was] = [await picture(), await frame()];
+  while ((await frame()) < was + 100) await move();
+  await expect(page.locator('#status')).toContainText(`frame ${await frame()}`);
+  expect(await picture()).toBe(board);
+  // R and Esc have nothing to add; a panel opens, and the next round waits for it to close
+  await page.keyboard.press('KeyR');
+  await page.keyboard.press('Escape');
+  expect(await state(page)).toBe('skipping');
+  await page.locator('#open-controls').click();
+  await letGo();
+  await expect(page.locator('#series')).toHaveText(/^You (1 – 0|0 – 1) Bot · first to 3$/);
+  expect(await picture()).not.toBe(board);
+  await page.waitForTimeout(3300);
+  expect(await state(page)).toBe('finished');
+  await page.locator('#controls [data-close]').first().click();
+  await expect(countdown(page)).toHaveText('3');
+  // Reset ends it halfway
+  await running(page);
+  await climbAndTopOut(page);
+  await page.evaluate(() => (window.__held = []));
+  await page.locator('#start').click();
+  await move();
+  expect(await state(page)).toBe('skipping');
+  await page.locator('#reset').click();
+  expect(await state(page)).toBe('ready');
+  await expect(page.locator('#goal')).toHaveText('Climb higher than the bot.');
+  await expect(page.locator('#series')).toHaveText('You 0 – 0 Bot · first to 3');
+});
+
+test('Quick Play: undecided after 15 more minutes, the heights decide and the result says so', async ({ page }) => {
+  await open(page, `?mode=human&preset=quick-play&seed=3&${SLOW}`);
+  await page.locator('#rounds').selectOption('3');
+  // (one second stands in for the fifteen minutes, in which every bot gets there or tops out)
+  await page.evaluate(async () => {
+    const { Game } = await import('/js/game.js');
+    const { skip } = Game.prototype;
+    Game.prototype.skip = function (frames) {
+      window.__skip = { frames, from: this.frame };
+      skip.call(this, 60);
+    };
+  });
+  await page.evaluate(() => window.__arena.start());
+  await climbAndTopOut(page);
+  await page.keyboard.press('KeyR');
+  await expect(result(page)).toHaveText(/^You win · [\d.]+ m to [\d.]+ m \(stopped after 15 more minutes\)$/);
+  const { skip, snapshot } = await page.evaluate(() => ({ skip: window.__skip, snapshot: window.__arena.snapshot() }));
+  expect(skip.frames).toBe(15 * 60 * 60);
+  expect([snapshot.frame, snapshot.finished]).toEqual([skip.from + 60, false]);
+  await expect(page.locator('#series')).toHaveText('You 1 – 0 Bot · first to 3');
+  await expect(countdown(page)).toHaveText('3', { timeout: 10_000 });
+});
+
+test('Quick Play: the bot is out and higher: give up, climb past it, or R for new pieces', async ({ page }) => {
+  test.setTimeout(120_000);
+  // a quick and careless level: it is out within seconds, some metres above a player who does nothing
+  const shipped = JSON.parse(readFileSync(new URL('../../profile.json', import.meta.url), 'utf8'));
+  const clumsy = { ...shipped.beginner, nodes: 100, misdrop: 0.25 };
+  await page.route('**/profile.json', (route) => route.fulfill({ json: { ...shipped, clumsy } }));
+  const step = await steppedClock(page, '?mode=human&preset=quick-play&seed=7&profile=clumsy&pps=20');
+  await page.locator('#rounds').selectOption('3');
+  const start = page.locator('#start');
+  const series = page.locator('#series');
+  const botOut = async () => {
+    await expect(start).toBeDisabled();
+    while ((await seat(page, 1)).alive) await step();
+    await expect(page.locator('#goal')).toHaveText(
+      /^The bot is out at \d+ m\. You are at \d+ m: climb past it\. Give up ends the round here\.$/,
+    );
+    await expect(start).toHaveText('Give up');
+    await expect(start).toBeEnabled();
+  };
+  await page.evaluate(() => window.__arena.start());
+  await botOut();
+  await expect(start).toHaveAttribute('title', 'Ends the round with the heights as they are: the bot wins it.');
+  await start.click();
+  const [you, bot] = await heights(page);
+  expect(you).toBeLessThan(bot);
+  expect((await seat(page)).alive).toBe(true);
+  await expect(result(page)).toHaveText(/^The bot wins · [\d.]+ m to [\d.]+ m$/);
+  await expect(series).toHaveText('You 0 – 1 Bot · first to 3');
+  await expect(start).toHaveText('Next round');
+  await expect(start).toHaveAttribute('title', '');
+  // the next round starts as after any round; you climb past the bot and have won
+  await page.clock.runFor(3100);
+  await expect(countdown(page)).toHaveText('3');
+  await page.clock.runFor(3100);
+  await botOut();
+  await stepThrough(page, step, `(${greedy})({ frames: 1200, w: 10 })`);
+  await expect(result(page)).toHaveText(/^You win · [\d.]+ m to [\d.]+ m$/);
+  await expect(series).toHaveText('You 1 – 1 Bot · first to 3');
+  // R gives nothing up: it starts the round again
+  await page.keyboard.press('KeyR');
+  await page.clock.runFor(3100);
+  await botOut();
+  await page.keyboard.press('KeyR');
+  await expect(countdown(page)).toHaveText('3');
+  await expect(series).toHaveText('You 1 – 1 Bot · first to 3');
+  expect(await page.evaluate(() => window.__arena.series.game)).toBe(3);
 });
 
 test('Quick Play: the bot that climbs past you wins, and not before', async ({ page }) => {
@@ -280,6 +471,56 @@ test('the words for every other end of a round, and for every kind of mistake', 
   expect(said.time).toEqual(['1:00.0', '1:12.4', '0:01.017']);
 });
 
+test('Quick Play in words: who has to do what, and who has a round that ended undecided', async ({ page }) => {
+  await open(page, '?mode=human');
+  const said = await page.evaluate(async () => {
+    const { climbText, roundResult } = await import('/js/versus.js');
+    const engine = await (await import('/js/wasm.js')).load();
+    const { rules } = engine.call({ op: 'preset', name: 'quick-play' });
+    const snap = (you, bot, out) => ({
+      finished: false,
+      winner: null,
+      seats: [you, bot].map((altitude, i) => ({ alive: out !== i, zenith: { altitude } })),
+    });
+    const goal = (you, bot, out, skipping = false) => climbText(snap(you, bot, out), 0, skipping);
+    const end = (you, bot, out) => roundResult(snap(you, bot, out), rules, 0);
+    return {
+      goals: [
+        goal(812.3, 640.9, 0),
+        goal(812.3, 655.1, 0, true),
+        goal(640.9, 812.3, 1),
+        // Expert reversed: a climb sinks again, so the one above has not won yet
+        goal(812.3, 815.2, 0),
+        goal(812.3, 815.2, 0, true),
+        goal(815.2, 812.3, 1),
+      ],
+      ends: [
+        end(640.9, 812.3, 1),
+        end(812.3, 640.9, 0),
+        end(812.3, 815.2, 0),
+        end(812.3, 812.3, 0),
+        end(812.3, 812.3, 1),
+      ],
+    };
+  });
+  expect(said.goals).toEqual([
+    'The bot is at 640 m. It has to pass your 813 m. Next round finishes its climb at once.',
+    'Finishing the bot’s climb: 655 m. It has to pass your 813 m.',
+    'The bot is out at 813 m. You are at 640 m: climb past it. Give up ends the round here.',
+    'The bot is at 816 m. It has to stay above your 812 m. Next round finishes its climb at once.',
+    'Finishing the bot’s climb: 816 m. It has to stay above your 812 m.',
+    'The bot is out at 812 m. You are at 816 m: stay above it.',
+  ]);
+  expect(said.ends).toEqual([
+    { winner: 1, text: 'The bot wins · 812 m to 641 m' },
+    { winner: 0, text: 'You win · 812 m to 641 m (stopped after 15 more minutes)' },
+    { winner: 1, text: 'The bot wins · 815 m to 812 m (stopped after 15 more minutes)' },
+    // equal heights: the later to leave play, which is the one still climbing
+    { winner: 1, text: 'The bot wins · 812 m to 812 m (stopped after 15 more minutes)' },
+    { winner: 0, text: 'You win · 812 m to 812 m' },
+  ]);
+});
+
 test('a series: the score, the change of game after every round, the end and a new series', async ({ page }) => {
   await open(page, `?mode=human&preset=tetra-league-s2&seed=5&${SLOW}`);
   await page.locator('#rounds').selectOption('3');
@@ -298,16 +539,17 @@ test('a series: the score, the change of game after every round, the end and a n
   await expect(result(page)).toHaveText('Last round: The bot wins by KO');
   await running(page);
   await expect(result(page)).toHaveText('');
-  // Quick Play: out, whoever is higher when you go on has the round
+  // Quick Play: out as high as the bot is, which climbs on; R goes on without the pause
   await topOut(page);
+  await expect(result(page)).toHaveText(/^The bot wins · [\d.]+ m to [\d.]+ m$/);
+  await expect(series).toHaveText('You 0 – 2 Bot · first to 3');
+  await expect(page.locator('#game')).toHaveValue('quick-play');
   await page.keyboard.press('KeyR');
   await expect(page.locator('#game')).toHaveValue('40l');
-  const youWon = /You win/.test(await result(page).textContent());
-  await expect(series).toHaveText(`You ${youWon ? '1 – 1' : '0 – 2'} Bot · first to 3`);
   await running(page);
   await topOut(page);
   await expect(result(page)).toHaveText('The bot wins · you topped out');
-  await expect(series).toHaveText(youWon ? 'You 1 – 2 Bot · first to 3' : 'The bot wins the series 3–0');
+  await expect(series).toHaveText('The bot wins the series 3–0');
 });
 
 test('first to 1 with a change of game: Start plays the next game', async ({ page }) => {
@@ -337,35 +579,74 @@ test('first to 1 with a change of game: Start plays the next game', async ({ pag
   await expect(page.locator('#series')).toHaveText('You 0 – 0 Bot · first to 3');
 });
 
-test('R in the middle of a round of a series plays that round again', async ({ page }) => {
+test('R in a round of a series starts it again with new pieces and keeps the score', async ({ page }) => {
   await open(page, `?mode=human&preset=tetra-league-s2&seed=5&${SLOW}`);
   await page.locator('#rounds').selectOption('3');
+  const series = page.locator('#series');
+  /** Before a round's first frame: its seed as the status line shows it, its first pieces, the score. */
+  const deal = async () => ({
+    seed: /^seed (\d+) · frame 0\b/.exec(await page.locator('#status').textContent())[1],
+    pieces: (await seat(page)).queue.join(''),
+    series: await page.evaluate(() => window.__arena.series),
+  });
+  const first = await deal();
+  expect(first.seed).toBe('5');
+  // the first round, too: the typed seed is the one it began with
   await page.evaluate(() => window.__arena.start());
-  await topOut(page);
   await page.keyboard.press('KeyR');
+  await expect(countdown(page)).toHaveText('3');
+  const again = await deal();
+  expect(again.seed).not.toBe(first.seed);
+  expect(again.series).toEqual({ firstTo: 3, wins: [0, 0], game: 1 });
   await running(page);
-  const was = await page.evaluate(() => window.__arena.series.game);
+  await topOut(page);
+  await expect(series).toHaveText('You 0 – 1 Bot · first to 3');
   await page.keyboard.press('KeyR');
-  await expect(page.locator('#series')).toHaveText('You 0 – 1 Bot · first to 3');
-  expect(await page.evaluate(() => window.__arena.series.game)).toBe(was);
+  // the second round goes on from the seed of the first; R in it deals others, each time
+  const second = await deal();
+  expect(second.seed).toBe(String((Number(again.seed) + 1) % 2 ** 32));
+  const seeds = new Set([first.seed, again.seed, second.seed]);
+  const deals = new Set([second.pieces]);
+  for (let i = 0; i < 3; i++) {
+    await running(page);
+    await page.keyboard.press('KeyR');
+    await expect(countdown(page)).toHaveText('3');
+    const { seed, pieces, series } = await deal();
+    expect(series).toEqual({ firstTo: 3, wins: [0, 1], game: 2 });
+    seeds.add(seed);
+    deals.add(pieces);
+  }
+  expect(seeds.size).toBe(6);
+  expect(deals.size).toBeGreaterThan(1);
+  await expect(series).toHaveText('You 0 – 1 Bot · first to 3');
+  // a single game starts over on the typed seed, as in the other modes; Reset starts a new series
   await page.locator('#reset').click();
-  await expect(page.locator('#series')).toHaveText('You 0 – 0 Bot · first to 3');
+  await expect(series).toHaveText('You 0 – 0 Bot · first to 3');
+  await page.locator('#rounds').selectOption('1');
+  await page.evaluate(() => window.__arena.start());
+  await page.keyboard.press('KeyR');
+  await expect(countdown(page)).toHaveText('3');
+  expect(await deal()).toMatchObject({ seed: '5', pieces: first.pieces });
 });
 
-test('a series decided by ending a Quick Play round stops there and says who won it', async ({ page }) => {
-  await open(page, `?mode=human&preset=quick-play&seed=3&${SLOW}`);
+test('a series decided by finishing a Quick Play round stops there and says who won it', async ({ page }) => {
+  await open(page, '?mode=human&preset=quick-play&seed=3&profile=easy&pps=2&nodes=100');
   await page.locator('#rounds').selectOption('3');
   const series = page.locator('#series');
+  const wins = () => page.evaluate(() => window.__arena.series.wins);
   await page.evaluate(() => window.__arena.start());
-  for (const won of [1, 2, 3]) {
+  while (Math.max(...(await wins())) < 3) {
     await running(page);
-    await page.evaluate(greedy, { frames: 100, w: 10 });
-    await topOut(page);
+    await climbAndTopOut(page);
     await page.locator('#start').click();
-    if (won < 3) await expect(series).toHaveText(`You ${won} – 0 Bot · first to 3`);
+    await expect(result(page)).toHaveText(/^(You win|The bot wins) · [\d.]+ m to [\d.]+ m$/);
+    // on to the next round without the pause
+    if (Math.max(...(await wins())) < 3) await page.keyboard.press('KeyR');
   }
-  await expect(series).toHaveText('You win the series 3–0');
-  await expect(result(page)).toHaveText(/^You win · [\d.]+ m to [\d.]+ m$/);
+  const [you, bot] = await wins();
+  await expect(series).toHaveText(you > bot ? `You win the series 3–${bot}` : `The bot wins the series 3–${you}`);
+  await expect(result(page)).toHaveText(you > bot ? /^You win · / : /^The bot wins · /);
+  await page.waitForTimeout(3300);
   expect(await page.evaluate(() => [window.__arena.state, window.__arena.finished])).toEqual(['finished', true]);
   await expect(page.locator('#start')).toHaveText('Start');
   // and the next Start begins a new series
@@ -434,10 +715,14 @@ test('a series runs on with a game you pick, between two rounds and in one', asy
   await expect(series).toHaveText('You 0 – 1 Bot · first to 3');
   await page.clock.runFor(3100);
   expect(await state(page)).toBe('running');
-  // in a round: that round is played again in the new game, and Start does not ask for the typed seed
+  // in a round: that round is played again in the new game, with new pieces (picking a game and then the last one again
+  // is no way to play the same ones), and Start does not ask for the typed seed
   await page.locator('#seed').fill('77');
+  const seedNow = async () => /^seed (\d+) /.exec(await page.locator('#status').textContent())[1];
+  const was = await seedNow();
   await page.locator('#preset').selectOption('40l');
   expect(await state(page)).toBe('ready');
+  expect(['77', was]).not.toContain(await seedNow());
   await expect(series).toHaveText('You 0 – 1 Bot · first to 3');
   await page.locator('#start').click();
   await expect(countdown(page)).toHaveText('3');
@@ -624,7 +909,6 @@ test.describe('at 1280 × 720', () => {
       expect(await places()).toEqual(before);
       await topOut(page);
       expect(await places()).toEqual(before);
-      if (preset === 'quick-play') await page.keyboard.press('KeyR');
       await expect(result(page)).not.toHaveText('');
       expect(await places()).toEqual(before);
       expect(await overflow()).toEqual([0, 0]);

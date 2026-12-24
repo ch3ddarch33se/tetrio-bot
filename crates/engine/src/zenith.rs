@@ -761,6 +761,16 @@ impl ZenithState {
         self.altitude
     }
 
+    /// The least altitude the run can still end at: the present one, as a climb loses no height, except under Expert
+    /// reversed, whose altitude decays to the start of its floor at the lowest (`update`).
+    pub fn least_final_altitude(&self) -> f64 {
+        if self.reversed == Some(ZenithMod::ExpertReversed) {
+            FLOOR_DISTANCE[floor_level(self.altitude) as usize - 1]
+        } else {
+            self.altitude
+        }
+    }
+
     /// Altitude bonus still to be released (TETR.IO `bonusremaining`).
     pub fn bonus_remaining(&self) -> f64 {
         self.bonus

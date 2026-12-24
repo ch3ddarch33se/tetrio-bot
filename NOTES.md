@@ -583,10 +583,12 @@ Quick Play replays of section 1.
   reversed mod combined with any other mod ("is played alone", as the client: `zenith_mods[0].includes("_reversed")`
   branches), a mod listed twice, Duo and Duo reversed.
 - **Ranks.** DECISION: a Quick Play match is ranked by altitude, not by who lives longest: a run's result in TETR.IO is
-  its height. A seat keeps the altitude it left play with; with all but one out, that one plays on until it is above
-  every other (it wins) or is out too. Equal heights: the later to leave play is ahead, and seats equal in both
-  share the rank. Before, the last survivor won at any height. `bench --preset quick-play` and the tuner read these
-  ranks: 4- and 2-player runs on the same seeds gave the same tables before and after.
+  its height. A seat keeps the altitude it left play with; with all but one out, that one plays on until it is certain
+  to end above every other (it wins) or is out too. A climb loses no height, so that is as soon as it is above, except
+  under Expert reversed: there it sinks, to the start of its floor at the lowest, and has won once that start is no
+  lower than any other's height (`ZenithState::least_final_altitude`; zenith.rs checks it for every mod). Equal
+  heights: the later to leave play is ahead, and seats equal in both share the rank. Before, the last survivor won at
+  any height. `bench --preset quick-play` and the tuner play every run to its end and rank by altitude themselves.
 - **Per-floor garbage options.** The client's ZenithManager.Update overwrites `messiness_change`, `messiness_inner`,
   `messiness_center`, `garbagefavor` and `garbagephase` every frame from the floor and the mods, so a room value for
   them never plays. DECISION: validate() refuses a value other than the quick-play preset's in mode "quickplay"
@@ -1708,15 +1710,31 @@ time left at the session's measured pace (+25 %). Pitfalls:
     so a result moves no board.
   - Series: Duel's bookkeeping (`series`); draws count for nobody. DECISION: the next round starts by itself 3 s after
     the last (then the countdown), but not behind an open panel or in a hidden tab: it waits until you are back (a Duel
-    needs nobody and plays on). R in the middle of a round of a series plays that round again, Reset starts a new
-    series; with a change of game a single round ("first to 1") counts as a round too: Start plays the next game.
+    needs nobody and plays on). R in a round of a series starts it again with new pieces (a random seed) and keeps the
+    score: on the same pieces a round could be rehearsed until it was won. Reset starts a new series; with a change of
+    game a single round ("first to 1") counts as a round too: Start plays the next game.
   - DECISION: only Reset (or another mode) ends a series against you. Other bot settings and another game chosen between
-    two rounds are the next round's; a game chosen in a round replaces that round; a new length counts at once, unless
-    someone has that many wins already. In Duel other rules start a new series, as they always did.
+    two rounds are the next round's; a game chosen in a round replaces that round, with new pieces too (another game and
+    back would be the same rehearsal); a new length counts at once, unless someone has that many wins already. In Duel
+    other rules start a new series, as they always did.
   - The ruleset you chose goes with you from mode to mode; the game a rotation has reached is not a choice.
-  - Quick Play when you are out and the bot climbs: DECISION: "Next round" ends the round as it stands, for whoever is
-    higher then (you, unless the bot passed you: that ends the match by itself), and the goal line says so. If it
-    decides a series the page stops at the result.
+  - A round of Quick Play goes to the one that ends higher, as soon as that is certain (2.9). DECISION: while you are out
+    and higher and the bot climbs on, "Next round" (or R) computes the rest of its climb at once, then come the result
+    and the next round as after any round (after a single game too: you asked for it; a decided series stops at its
+    result). The first rule, whoever is higher at the press has the round, was withdrawn: in the review's 200 two-bot
+    matches the seat that was out first was still higher in 30, and the other passed it in 29 of them (the last was
+    undecided after 15 minutes). So the button decided the round and not the climb.
+  - `Game.skip` computes the rest with the page's own loop, its frames neither held to the clock nor drawn: the round
+    waited for, lock for lock, as long as the bot's answers come in time there (arena-loop.test.mjs: train-b, medium, a
+    bot that tops out; versus.spec.js in the three browsers: train-b, medium). `match_run` would build its bot anew in
+    mid-match, without the pace and the move the seat has reached, and play other locks. The bot thinks in its worker,
+    so the page goes on painting (19 such rounds in the three browsers on a busy machine: longest gap between two
+    animation frames 19 ms at the median, 131 ms at most). A second of game time takes about 0.1 s with `train-b` and
+    `hard`, 0.6 s with `expert` (100 000 nodes a piece). A level that thinks by the clock (`max`) would take as long as
+    the wait: it plays the rest at turbo's 20 000 nodes. DECISION: a rest still undecided after 15 minutes of game time
+    (`MORE_MINUTES`) goes by the heights at that point, and the result says so.
+  - The bot is out, you climb and are lower: the button is "Give up", and the heights as they are decide. DECISION: only
+    the button gives up; R starts the round again, as in any round you are still playing.
 - **The bot's keys** (`show_keys`, `BotSeat::show_keys`): a human level's suggestion says when each key is pressed
   (`key_times`, 3.8); the page hands the keys over with their frames and the engine, with its own movement code, finds
   where each leaves the piece. The snapshots draw the bot's piece there until the move is played, whole, at the frame

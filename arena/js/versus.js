@@ -66,27 +66,38 @@ export function climbingOn(snap, rules, you) {
   return me.alive ? 'bot' : 'you';
 }
 
-/** The goal line while one of the two still climbs (`climbingOn`): where it is and the height it has to beat; for you,
- *  what going on without the wait does. */
-export function climbText(snap, you) {
+/** The goal line while one of the two still climbs (`climbingOn`): where it is, the height it has to beat, what the
+ *  Start button does. `skipping`: the bot's climb is being computed. Above the other and still climbing it can only be
+ *  under Expert reversed, where a climb sinks again. */
+export function climbText(snap, you, skipping) {
   const [me, bot] = [snap.seats[you], snap.seats[1 - you]].map((s) => s.zenith.altitude);
+  const m = me < bot ? Math.floor(me) : Math.ceil(me);
+  const b = bot < me ? Math.floor(bot) : Math.ceil(bot);
   if (snap.seats[you].alive) {
-    return `The bot is out at ${Math.ceil(bot)} m. You are at ${Math.floor(me)} m: climb past it.`;
+    const on = `The bot is out at ${b} m. You are at ${m} m:`;
+    return me < bot ? `${on} climb past it. Give up ends the round here.` : `${on} stay above it.`;
   }
-  const on = `The bot is at ${Math.floor(bot)} m. It has to pass your ${Math.ceil(me)} m.`;
-  return `${on} Next round ends it with these heights.`;
+  const goal = `It has to ${bot < me ? 'pass' : 'stay above'} your ${m} m.`;
+  if (skipping) return `Finishing the bot’s climb: ${b} m. ${goal}`;
+  return `The bot is at ${b} m. ${goal} Next round finishes its climb at once.`;
 }
 
+/** The minutes the bot's climb is computed on for, at most, once you ask for the next round (NOTES.md §5). */
+export const MORE_MINUTES = 15;
+
 /**
- * How a round ended, in the game's own terms: `{winner: seat | null, text}`. A round you end while the bot still
- * climbs to your height (`climbingOn`) goes to whoever is higher now.
+ * How a round ended, in the game's own terms: `{winner: seat | null, text}`. A Quick Play round ended before it is
+ * certain who ends higher goes by the heights as they are (equal ones: to the one still climbing, as in the engine's
+ * ranking). With you still climbing, you gave up; with the bot still climbing, its MORE_MINUTES were over.
  */
 export function roundResult(snap, rules, you) {
   const by = decider(rules);
   const seats = snap.seats;
   let { winner } = snap;
-  if (!snap.finished && climbingOn(snap, rules, you)) {
-    winner = seats[you].zenith.altitude >= seats[1 - you].zenith.altitude ? you : 1 - you;
+  const out = climbingOn(snap, rules, you);
+  if (out) {
+    const [climber, other] = out === 'you' ? [1 - you, you] : [you, 1 - you];
+    winner = seats[climber].zenith.altitude >= seats[other].zenith.altitude ? climber : other;
   }
   if (winner === null) {
     const equal = by === 'score' && seats[you].outcome === 'cleared';
@@ -98,7 +109,7 @@ export function roundResult(snap, rules, you) {
   let how;
   if (by === 'height') {
     const [a, b] = heights(w.zenith.altitude, l.zenith.altitude);
-    how = `${a} to ${b}`;
+    how = `${a} to ${b}${out === 'you' ? ` (stopped after ${MORE_MINUTES} more minutes)` : ''}`;
   } else if (by === 'lines' && w.outcome === 'cleared') {
     how = `${lines(rules.objective.lines)} in ${formatTime(snap.frame, 1)}`;
   } else if (by === 'score' && l.outcome === 'cleared') {
