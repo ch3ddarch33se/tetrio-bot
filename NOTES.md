@@ -1714,28 +1714,44 @@ time left at the session's measured pace (+25 %). Pitfalls:
     score: on the same pieces a round could be rehearsed until it was won. Reset starts a new series; with a change of
     game a single round ("first to 1") counts as a round too: Start plays the next game.
   - DECISION: only Reset (or another mode) ends a series against you. Other bot settings and another game chosen between
-    two rounds are the next round's; a game chosen in a round replaces that round, with new pieces too (another game and
-    back would be the same rehearsal); a new length counts at once, unless someone has that many wins already. In Duel
-    other rules start a new series, as they always did.
+    two rounds are the next round's; a game chosen in a round you still play replaces that round, with new pieces too
+    (another game and back would be the same rehearsal), except in round 1: there it starts the series over, as Reset
+    does, on the typed seed if there is one. A new length counts at once, unless someone has that many wins already. In
+    Duel other rules start a new series, as they always did.
+  - DECISION: nothing you set changes a round that only the bot still plays (Quick Play, you are out), as the rest of
+    its climb is all that decides it. Rules (Game, Rules, the editor) and PPS then wait for the next round, as the level
+    always does, and a new length for the next series if the round may decide this one. Until 2026-12-23 another game
+    and back dealt a lost round again and kept the score, and one step of the PPS slider turned a loss into a win
+    (review: 3 of 28 lost rounds at 0.5 PPS). Rules applied in the editor go on to the next round as the button does.
+  - Start and R do nothing for a second after a round that they ended (`SECOND_PRESS_MS`): the second press of a double
+    click started a new series over the result of the last.
   - The ruleset you chose goes with you from mode to mode; the game a rotation has reached is not a choice.
-  - A round of Quick Play goes to the one that ends higher, as soon as that is certain (2.9). DECISION: while you are out
-    and higher and the bot climbs on, "Next round" (or R) computes the rest of its climb at once, then come the result
-    and the next round as after any round (after a single game too: you asked for it; a decided series stops at its
-    result). The first rule, whoever is higher at the press has the round, was withdrawn: in the review's 200 two-bot
-    matches the seat that was out first was still higher in 30, and the other passed it in 29 of them (the last was
-    undecided after 15 minutes). So the button decided the round and not the climb.
+  - A round of Quick Play goes to the one that ends higher, as soon as that is certain (2.9). DECISION: while you are
+    out and higher and the bot climbs on, "Next round" (or R) computes the rest of its climb at once, then come the
+    result and the next round as after any round (after a single game too: you asked for it; a decided series stops at
+    its result). The first rule, whoever is higher at the press has the round, was withdrawn: in the review's 200
+    two-bot matches the seat that was out first was still higher in 30, and the other passed it in 29 of them (the last
+    was undecided after 15 minutes). So the button decided the round and not the climb.
   - `Game.skip` computes the rest with the page's own loop, its frames neither held to the clock nor drawn: the round
     waited for, lock for lock, as long as the bot's answers come in time there (arena-loop.test.mjs: train-b, medium, a
     bot that tops out; versus.spec.js in the three browsers: train-b, medium). `match_run` would build its bot anew in
     mid-match, without the pace and the move the seat has reached, and play other locks. The bot thinks in its worker,
     so the page goes on painting (19 such rounds in the three browsers on a busy machine: longest gap between two
-    animation frames 19 ms at the median, 131 ms at most). A second of game time takes about 0.1 s with `train-b` and
-    `hard`, 0.6 s with `expert` (100 000 nodes a piece). A level that thinks by the clock (`max`) would take as long as
-    the wait: it plays the rest at turbo's 20 000 nodes. At PPS "max" the rest is played a piece a frame, as in turbo (a
-    round waited for goes there as fast as the machine thinks). DECISION: a rest still undecided after 15 minutes of
-    game time (`MORE_MINUTES`) goes by the heights at that point, and the result says so.
+    animation frames 19 ms at the median, 131 ms at most). A second of game time takes about 0.01 s with `train-b` and
+    `train-s`, 0.04–0.15 s with `hard` and 0.26–0.29 s with `expert` (100 000 nodes a piece; all 15 minutes would be
+    some four minutes): measured on 2026-12-23 in the three browsers at load averages of 36 to 95. A level that thinks
+    by the clock (`max`) would take as long as the wait: it plays the rest at turbo's 20 000 nodes. At PPS "max" the
+    rest is played a piece a frame, as in turbo (a round waited for goes there as fast as the machine thinks). DECISION:
+    a rest still undecided after 15 minutes of game time (`MORE_MINUTES`) goes by the heights at that point, and the
+    result says so.
+  - Whether the answers come in time at 60 Hz (Chromium, the same busy machine): `train-x` played none of 138 moves
+    late; `hard`, climbing alone, 9 of 140, by one or two frames. Against a player `hard` and `expert` are often late
+    (by 0.7 and 2.4 frames on average), because the match has changed by the frame of the move and they are asked again.
   - The bot is out, you climb and are lower: the button is "Give up", and the heights as they are decide. DECISION: only
     the button gives up; R starts the round again, as in any round you are still playing.
+  - A round ends in the frame in which the bot passes you, so in more than a quarter of them (review: 59 of 212) the two
+    heights are the same to the centimetre. The result then says why it is no draw: "by less than 1 cm", or for equal
+    heights who stayed in longer.
 - **The bot's keys** (`show_keys`, `BotSeat::show_keys`): a human level's suggestion says when each key is pressed
   (`key_times`, 3.8); the page hands the keys over with their frames and the engine, with its own movement code, finds
   where each leaves the piece. The snapshots draw the bot's piece there until the move is played, whole, at the frame
