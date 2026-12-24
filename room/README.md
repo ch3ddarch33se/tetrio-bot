@@ -130,5 +130,6 @@ send. It uses the JSON transport only.
 
 ## Tests
 
-`bun test` in this folder; no network, about 25 minutes, because the matches run in real time. It needs the bot and the
-arena's module: `cargo build --release -p tb-cli --bin tbp` and `sh arena/build.sh` in the project's folder.
+`bun test` in this folder; no network, about half an hour, because the matches run in real time. It needs the bot and
+the arena's module: `cargo build --release -p tb-cli --bin tbp` and `sh arena/build.sh` in the project's folder. What
+is still open is listed in `NOTES.md` (§6).
