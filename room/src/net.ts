@@ -29,6 +29,7 @@ export function guardFetch(inner: typeof fetch, closed: () => boolean = () => fa
 }
 
 export const RECONNECTS = 3;
+export const GAVE_UP = `the connection was lost and ${RECONNECTS} tries to reconnect failed`;
 
 /** A `WebSocket` class for the library: tetr.io hosts only, at most `RECONNECTS` tries per lost connection. */
 export function guardSocket(Inner: any, onGiveUp: (why: string) => void, pause = 1000): any {
@@ -67,7 +68,7 @@ export function guardSocket(Inner: any, onGiveUp: (why: string) => void, pause =
       if (lostAt === null) lostAt = Date.now();
       if (tries >= RECONNECTS) {
         gaveUp = true;
-        queueMicrotask(() => onGiveUp(`the connection was lost and ${RECONNECTS} tries to reconnect failed`));
+        queueMicrotask(() => onGiveUp(GAVE_UP));
         throw new Error("too many reconnects");
       }
       this.#open(url, protocols, Math.max(0, deadline(tries + 1) - Date.now()), true);

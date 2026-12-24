@@ -4,7 +4,9 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launch, parseArgs, type Args } from "../src/main";
-import { checkBotAccount, readToken, StopError, tokenAccount } from "../src/account";
+import {
+  checkBotAccount, DEFAULT_TOKEN_FILE, hideTokens, plain, readToken, StopError, tokenAccount
+} from "../src/account";
 import { allowedUrl, guardFetch } from "../src/net";
 import { ROOT, TBP, bots } from "./helpers";
 import { StandIn, makeAccount } from "./server";
@@ -187,8 +189,43 @@ describe("token file", () => {
     expect(readToken(tokenFile(a.token), ROOT)).toEqual({ token: a.token, id: a.id });
     expect(tokenAccount(a.token)).toBe(a.id);
   });
-  test("the token is never an argument", () => {
+  test("the token is never an argument, and never printed back", () => {
     expect(parseArgs(["--room", "ABCD", "--token", "x"])).toContain("never given on the command line");
+    const cut = good.slice(0, 60);
+    const wrong = [
+      [good], ["--token", good], [`--token=${good}`], ["--room", good], ["--room", "ABCD", "--level", good],
+      ["--room", "ABCD", "--token-file", good], ["--room", "ABCD", "--owner", good], [cut], ["--room", cut]
+    ];
+    for (const argv of wrong) {
+      const answer = parseArgs(argv);
+      expect(answer).toContain("never given on the command line: put it in the token file");
+      expect(answer).not.toContain(good.slice(0, 20));
+    }
+  });
+  test("a token in any line the program prints is hidden", async () => {
+    expect(hideTokens(`Unknown level "${good}".`)).toBe('Unknown level "<token>".');
+    expect(hideTokens(`a ${good} b ${good}`)).toBe("a <token> b <token>");
+    expect(hideTokens(good.split(".").slice(1).join("."))).toBe("<token>"); // without its first part
+    const lines = ["Round 1: won, series 1-0. PPS 1.23, APM 20.5, VS 40.1.", DEFAULT_TOKEN_FILE, "https://tetr.io/#ABCD"];
+    for (const line of lines) expect(hideTokens(line)).toBe(line);
+    // as the token file's name, as a level, and typed or written in the chat later on
+    await launch({ ...args(join(dir, good)) }, { root: ROOT, out: (l) => out.push(l) });
+    expect(out.join("\n")).toContain("No token file at");
+    const a = server.addAccount("standin-bot", "bot");
+    server.addRoom("ABCD");
+    const c = await launch({ ...args(tokenFile(a.token)), owner: "friend" }, {
+      root: ROOT, out: (l) => out.push(l), botCommand: [TBP], chatGap: 1
+    });
+    try {
+      c!.say((await c!.command(`level ${good}`, "terminal")) as string);
+      server.say("ABCD", server.friend, `!level ${good}`);
+      for (let i = 0; i < 200 && server.chats.length === 0; i++) await Bun.sleep(5);
+      expect(server.chats.map((x) => x.content)).toEqual(['Unknown level "<token>".']);
+    } finally {
+      await c?.stop(0);
+    }
+    expect(out).toContain('Unknown level "<token>".');
+    for (const part of good.split(".")) expect(out.join("\n")).not.toContain(part);
   });
   test("a link to a file inside the project counts as inside", () => {
     const inside = join(ROOT, "room", "test", ".token-test2");
@@ -202,6 +239,21 @@ describe("token file", () => {
       rmSync(inside);
     }
   });
+});
+
+test("a room is named by its code or by its link", () => {
+  const room = (v: string) => (parseArgs(["--room", v]) as Args).room;
+  for (const v of ["ABCD", "#ABCD", "https://tetr.io/#ABCD", "tetr.io/#ABCD", "HTTPS://TETR.IO/#ABCD"]) {
+    expect(room(v)).toBe("ABCD");
+  }
+  for (const v of ["https://tetr.io/", "https://example.com/#ABCD", "AB CD", "ABCD;ls", "https://tetr.io.evil/#ABCD"]) {
+    expect(parseArgs(["--room", v])).toBe(`Not a room code or room link: ${v}`);
+  }
+});
+
+test("a text of the server's cannot steer the terminal", () => {
+  expect(plain("\u001b[2J\u001b[1;31mred\u001b[0m\r\nnext\u0007\u009b5m")).toBe("red\nnext5m");
+  expect(plain(undefined)).toBe("");
 });
 
 describe("no network", () => {

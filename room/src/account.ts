@@ -10,6 +10,19 @@ export class StopError extends Error {}
 
 const quote = (p: string) => `'${p.replace(/'/g, `'\\''`)}'`;
 
+/** `text` with everything shaped like a token replaced: a JSON header in base64 ("eyJ…") and what follows it, or three
+ *  long parts joined by dots. Every line the program prints goes through it (main.ts), and every chat line: a token
+ *  pasted in the wrong place is not repeated. */
+export const hideTokens = (text: string) =>
+  text.replace(/eyJ[\w-]{5,}(\.[\w-]+)*|[\w-]{10,}(\.[\w-]{10,}){2,}/g, "<token>");
+
+/** A text of the server's without control characters: it cannot move the cursor or recolour the terminal. */
+export const plain = (text: unknown) =>
+  String(text ?? "")
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
+    .replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, "")
+    .trim();
+
 /** Reads the token from `file`. Refused: a missing file, one that others may read (mode not 0600), one inside the
  *  project `root`, one that does not hold a TETR.IO account token. Returns the token and the account id in it. */
 export function readToken(file: string, root: string): { token: string; id: string } {

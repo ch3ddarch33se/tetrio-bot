@@ -10,7 +10,7 @@
 // - Games: the bot against a scripted rival played on the server: the rival places pieces by plain drops (its keys
 //   are relayed like a player's frames) and sends garbage on a seeded schedule (interaction + interaction_confirm
 //   IGEs, `types/game.ts` IGEs). The bot's attacks reach the rival as IGEs in its frames. A round ends when one side
-//   tops out (library engine `LockRes.topout`) or the rival has taken `rivalHp` lines; a match is first to `ft`.
+//   tops out (a piece spawns into full cells) or the rival has taken `rivalHp` lines; a match is first to `ft`.
 import { Engine, GarbageQueue } from "@haelp/teto/engine";
 import { Game } from "@haelp/teto/classes";
 import { pack } from "@haelp/teto/utils";
@@ -84,6 +84,8 @@ interface SeatState {
   held: Set<string>;
   locks: { frame: number; cells: Cell[]; board: string[] }[];
   sentTo: number;
+  /** A piece spawned into full cells, after a lock or a hold: the game is over (the library's engine plays on). */
+  out: boolean;
 }
 
 export interface RoundRecord {
@@ -106,11 +108,12 @@ export interface RoomState {
   players: any[];
   options: Options;
   state: "lobby" | "ingame";
+  userLimit: number;
   match: { gamemode: string; modename: string; ft: number; wb: number; gp: number; record_replays: boolean };
   wins: Map<string, number>;
 }
 
-class Rng {
+export class Rng {
   constructor(private s: number) {}
   next() {
     let t = (this.s = (this.s + 0x6d2b79f5) >>> 0);
@@ -172,6 +175,15 @@ export class StandIn {
   conns = new Set<Conn>();
   socketsOpened = 0;
   refuseSockets = false;
+  /** No network at all: requests fail, sockets do not open. */
+  offline = false;
+  /** Messages sent before the answer to the sign-in. */
+  greeting: [command: string, data: any][] = [];
+  /** Commands answered with this notification instead, or with nothing (null). */
+  refuse: Record<string, { type: string; msg: string } | null> = {};
+  /** `game.advance` before `game.score` and `game.end`, as the library's replay recorder expects it
+   *  (classes/room/index.ts: it closes a round there, and needs the game that the other two remove). */
+  advance = true;
   /** Options the lobby's messages leave out (`game.ready` has them all), as the library says TETR.IO does. */
   hiddenOptions: string[] = [];
   rooms = new Map<string, RoomState>();
@@ -216,7 +228,10 @@ export class StandIn {
     return a;
   }
 
-  addRoom(id: string, opts: { type?: "custom" | "system"; preset?: string; ft?: number; owner?: Account } = {}) {
+  addRoom(
+    id: string,
+    opts: { type?: "custom" | "system"; preset?: string; ft?: number; owner?: Account; userLimit?: number } = {}
+  ) {
     const owner = opts.owner ?? this.friend;
     const room: RoomState = {
       id,
@@ -226,6 +241,7 @@ export class StandIn {
       players: [this.playerEntry(this.friend, "spectator"), this.playerEntry(this.rival, "player")],
       options: roomOptions(opts.preset ?? "default"),
       state: "lobby",
+      userLimit: opts.userLimit ?? 10,
       match: {
         gamemode: "versus",
         modename: "VERSUS",
@@ -284,6 +300,7 @@ export class StandIn {
     const url = new URL(typeof input === "string" ? input : (input?.url ?? String(input)));
     const method = (init?.method ?? "GET").toUpperCase();
     this.http.push(`${method} ${url.hostname}${url.pathname}`);
+    if (this.offline) throw new TypeError("fetch failed");
     if (url.hostname === "ch.tetr.io") {
       const m = /^\/api\/users\/([^/]+)$/.exec(url.pathname);
       if (!m || method !== "GET") return this.refuseHttp(url);
@@ -345,7 +362,7 @@ export class StandIn {
     }
     const c = new Conn(this, url);
     this.socketsOpened++;
-    if (this.refuseSockets) {
+    if (this.refuseSockets || this.offline) {
       setTimeout(() => c.close(1006), 1);
       return c;
     }
@@ -369,17 +386,28 @@ export class StandIn {
     const { command, data } = msg ?? {};
     this.fromClient.push({ command, data });
     if (!EXPECTED.has(command)) this.violations.push(`unexpected command ${command}`);
+    if (Object.hasOwn(this.refuse, command)) {
+      const no = this.refuse[command];
+      if (no) c.push("notify", no);
+      return;
+    }
     switch (command) {
       case "new":
         return c.push("session", { ribbonid: "standin-ribbon", tokenid: "standin-token" });
       case "session":
+        // a resumed session: the running game goes on over the new connection. Assumption: nothing is sent again
         c.account = this.accounts.find((a) => a.id === this.lastAccount) ?? null;
+        if (this.#game && this.#game.conn.account?.id === c.account?.id) {
+          c.scoped = this.#game.conn.scoped;
+          this.#game.conn = c;
+        }
         return c.push("session", { ribbonid: "standin-ribbon", tokenid: "standin-token" });
       case "server.authorize": {
         const a = this.accounts.find((x) => x.token === data?.token);
         if (!a) return c.push("server.authorize", { success: false });
         c.account = a;
         this.lastAccount = a.id;
+        for (const [name, content] of this.greeting) c.push(name, content);
         return c.push("server.authorize", {
           success: true,
           maintenance: false,
@@ -417,6 +445,7 @@ export class StandIn {
         const room = this.roomOf(c);
         if (!room || room.owner !== c.account?.id) return c.push("notify", { type: "err", msg: "not the host" });
         for (const { index, value } of data) {
+          if (index === "userLimit") room.userLimit = Number(value);
           if (!String(index).startsWith("options.")) continue;
           const key = String(index).slice(8);
           const old = room.options[key];
@@ -429,6 +458,9 @@ export class StandIn {
         const room = this.roomOf(c);
         const p = room?.players.find((x) => x._id === c.account?.id);
         if (!p) return;
+        if (data === "player" && p.bracket !== data && this.isFull(room)) {
+          return c.push("notify", { type: "err", msg: "the room is full" });
+        }
         p.bracket = data;
         return c.push("room.update.bracket", { uid: p._id, bracket: data });
       }
@@ -438,8 +470,7 @@ export class StandIn {
         return this.startGame(room);
       }
       case "room.abort":
-        this.endGame();
-        return c.push("game.abort");
+        return this.endGame();
       case "game.replay":
         return this.botFrames(c, data);
       case "game.scope.start":
@@ -456,8 +487,15 @@ export class StandIn {
     return [...this.rooms.values()].find((r) => r.players.some((p) => p._id === c.account?.id));
   }
 
+  isFull(room: RoomState) {
+    return room.players.filter((p) => p.bracket === "player").length >= room.userLimit;
+  }
+
+  /** Assumption: whoever joins a full room watches. */
   enter(c: Conn, room: RoomState) {
-    if (!room.players.some((p) => p._id === c.account!.id)) room.players.push(this.playerEntry(c.account!, "player"));
+    if (!room.players.some((p) => p._id === c.account!.id)) {
+      room.players.push(this.playerEntry(c.account!, this.isFull(room) ? "spectator" : "player"));
+    }
     c.push("room.join", { id: room.id, banner: null, silent: false });
     c.push("room.update", this.roomUpdate(room));
   }
@@ -482,7 +520,7 @@ export class StandIn {
       allowBots: true,
       userRankLimit: "z",
       useBestRankAsLimit: false,
-      userLimit: 10,
+      userLimit: room.userLimit,
       allowChat: true,
       options: Object.fromEntries(Object.entries(room.options).filter(([k]) => !this.hiddenOptions.includes(k))),
       match: room.match,
@@ -510,8 +548,26 @@ export class StandIn {
   setOptions(roomId: string, changes: Options) {
     const room = this.rooms.get(roomId)!;
     Object.assign(room.options, changes);
+    this.tellRoom(room, "room.update", this.roomUpdate(room));
+  }
+
+  /** The host moves a player to a bracket. */
+  move(roomId: string, who: Account, bracket: "player" | "spectator") {
+    const room = this.rooms.get(roomId)!;
+    room.players.find((p) => p._id === who.id)!.bracket = bracket;
+    this.tellRoom(room, "room.update.bracket", { uid: who.id, bracket });
+  }
+
+  /** A player leaves the room. */
+  goes(roomId: string, who: Account) {
+    const room = this.rooms.get(roomId)!;
+    room.players = room.players.filter((p) => p._id !== who.id);
+    this.tellRoom(room, "room.player.remove", who.id);
+  }
+
+  tellRoom(room: RoomState, command: string, data: any) {
     for (const c of this.conns) {
-      if (room.players.some((p) => p._id === c.account?.id)) c.push("room.update", this.roomUpdate(room));
+      if (room.players.some((p) => p._id === c.account?.id)) c.push(command, data);
     }
   }
 
@@ -541,7 +597,8 @@ export class StandIn {
         alive: true,
         held: new Set(),
         locks: [],
-        sentTo: 0
+        sentTo: 0,
+        out: false
       };
     };
     const players = [];
@@ -622,16 +679,13 @@ export class StandIn {
           events.push(...now);
         }
         const pieces = e.stats.pieces;
-        const res = e.tick(events);
+        e.tick(events);
         rv.history.push(...events);
         batch.push(...events);
+        if (rv.out) return this.finishRound("bot");
         if (e.stats.pieces !== pieces) {
           g.rivalPlan = null;
           g.rivalNext = e.frame + 40;
-          if (rv.locks.at(-1)?.topout || e.toppedOut) return this.finishRound("bot");
-        }
-        if (res?.garbage?.received) {
-          /* received garbage is in the engine's stats */
         }
         if (e.frame % 12 === 0) {
           this.relay(rv, batch.splice(0), e.frame);
@@ -780,10 +834,9 @@ export class StandIn {
       const pieces = e.stats.pieces;
       const sent = e.stats.garbage.sent;
       e.tick(evs);
+      if (s.out) return this.finishRound("rival", frame);
       if (e.stats.pieces !== pieces) {
         g.stream.push({ frame: e.frame, type: "full", data: { game: fullGame(e), synthetic: true } });
-        const lock = s.locks.at(-1);
-        if ((lock as any)?.topout || e.toppedOut) return this.finishRound("rival", frame);
         const add = e.stats.garbage.sent - sent;
         if (add > 0) this.sendGarbage(s, g.rival, add, frame);
       }
@@ -846,6 +899,7 @@ export class StandIn {
     const done = Math.max(...room.wins.values()) >= room.match.ft;
     const rb = { type: "elimination", options: { ft: room.match.ft, wb: 1, gp: 0 }, leaderboard: board };
     const match = { gamemode: "versus", modename: "VERSUS", rb, rrb: null };
+    if (this.advance) g.conn.push("game.advance");
     if (!done) {
       g.conn.push("game.score", { scoreboard: board, match });
       room.state = "ingame";
@@ -860,6 +914,7 @@ export class StandIn {
     }
   }
 
+  /** The host aborts the game. */
   endGame() {
     const g = this.#game;
     if (!g) return;
@@ -867,6 +922,8 @@ export class StandIn {
     clearInterval(g.timer);
     this.#game = null;
     g.room.state = "lobby";
+    g.conn.push("game.abort");
+    g.conn.push("room.update", this.roomUpdate(g.room));
   }
 
   get game() {
@@ -879,13 +936,11 @@ function watchLocks(s: SeatState) {
   e.events.on("falling.lock.pre", () => {
     s.locks.push({ frame: e.frame, cells: e.falling.absoluteBlocks.map(([x, y]: Cell) => [x, y]), board: [] });
   });
-  e.events.on("falling.lock", (res: any) => {
-    const l: any = s.locks.at(-1);
-    if (l) {
-      l.board = boardText(e.board.state);
-      l.topout = !!res?.topout;
-    }
+  e.events.on("falling.lock", () => {
+    const l = s.locks.at(-1);
+    if (l) l.board = boardText(e.board.state);
   });
+  e.events.on("falling.new", () => (s.out ||= e.toppedOut));
 }
 
 /** The client's `full` game object (types/game.ts Replay.Frames.Full; the inverse of Game.snapshotFromState):

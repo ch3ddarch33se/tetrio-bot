@@ -10,10 +10,16 @@ export interface BotLink {
   /** Ends the game in the bot's session (if one is in progress). */
   stop(): void;
   close(): void;
-  /** Resolves when the program ends by itself. */
+  /** Resolves when the program ends, by itself or stopped because it hung (`ANSWER_LIMIT`). */
   readonly exited: Promise<void>;
   readonly pid: number;
 }
+
+/** A program that has not answered after this long hangs (ms): it is stopped, and its requests answer as if it had
+ *  ended by itself. A move takes a few ms to some hundred. */
+export const ANSWER_LIMIT = 3000;
+/** The same for its first message: the system may check a new program before it runs. */
+const START_LIMIT = 15_000;
 
 /** The `tbp` binary of the project, built when missing. */
 export async function tbpBinary(root: string, log: (line: string) => void): Promise<string> {
@@ -70,11 +76,15 @@ export async function startTbp(cmd: string[], root: string): Promise<BotLink> {
     closed = true;
     for (const w of waiting.splice(0)) w({ type: "error", reason: "exited", detail: "the bot program ended" });
   })();
-  const next = () =>
+  const next = (limit = ANSWER_LIMIT) =>
     new Promise<any>((resolve) => {
-      if (closed) resolve({ type: "error", reason: "exited", detail: "the bot program ended" });
-      else if (early.length) resolve(early.shift());
-      else waiting.push(resolve);
+      if (closed) return resolve({ type: "error", reason: "exited", detail: "the bot program ended" });
+      if (early.length) return resolve(early.shift());
+      let timer = setTimeout(() => {
+        // after a sleep of the computer the answer may be waiting to be read: one more turn
+        timer = setTimeout(() => proc.kill("SIGKILL"), 100);
+      }, limit);
+      waiting.push((msg) => (clearTimeout(timer), resolve(msg)));
     });
   const write = (msg: object) => {
     if (closed) return;
@@ -85,7 +95,7 @@ export async function startTbp(cmd: string[], root: string): Promise<BotLink> {
       /* the program ended; `exited` reports it */
     }
   };
-  const info = await next();
+  const info = await next(START_LIMIT);
   if (info?.type !== "info") {
     proc.kill();
     throw new Error("The bot program did not start (no info message).");

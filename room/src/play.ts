@@ -110,6 +110,7 @@ export class RoundPlayer {
     this.#nextcount = options.display_next === false ? 0 : options.nextcount;
     this.#reveals = new Reveals(this.#nextcount);
     this.#reveals.update(engine);
+    engine.events.on("falling.new", () => this.#reveals.update(engine)); // after a hold: `falling.lock` has a lock's
     engine.events.on("falling.lock.pre", () => {
       this.#lastLock = engine.frame;
       this.#lastLockCells = engine.falling.absoluteBlocks.map(([x, y]: Cell) => [x, y]);
@@ -118,6 +119,7 @@ export class RoundPlayer {
     engine.events.on("falling.lock", () => {
       const l = this.locks.at(-1);
       if (l) l.board = boardText(engine.board.state);
+      this.#reveals.update(engine);
     });
   }
 
@@ -140,7 +142,7 @@ export class RoundPlayer {
     if (this.#phase === "done") return { keys: [] };
     const e = this.engine;
     const keys: KeyEvent[] = [];
-    if (e.stats.pieces !== this.#pieces) this.#locked();
+    if (e.stats.pieces !== this.#pieces) this.#locked(frame, keys);
     this.#reveals.update(e);
     if (this.#plan) {
       const want = this.#plan.expected.get(frame);
@@ -303,9 +305,11 @@ export class RoundPlayer {
     this.#held.clear();
   }
 
-  #locked() {
+  #locked(frame: number, keys: KeyEvent[]) {
     const e = this.engine;
     this.#pieces = e.stats.pieces;
+    // hard drop off: the soft drop that led to the lock is still down
+    this.#release(frame, keys);
     if (this.#plan) {
       const rec = this.#plan.rec;
       rec.lockFrame = this.#lastLock;

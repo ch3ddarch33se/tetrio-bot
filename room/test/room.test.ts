@@ -4,8 +4,9 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BotLink } from "../src/bot";
+import { libraryLimit } from "../src/limits";
 import { launch } from "../src/main";
-import { Connector, letGo, libraryLimit, targetFor } from "../src/room";
+import { Connector, letGo, targetFor } from "../src/room";
 import { ROOT, TBP, bots, cellSet, cleanup, setup, sleep, startBot, until } from "./helpers";
 import { EXPECTED, StandIn, makeAccount } from "./server";
 
@@ -164,18 +165,24 @@ test("what the bot let go: chances by kind, a finishing blow over several pieces
 
 test("each library limit is named", async () => {
   const cases: [Record<string, any>, string][] = [
-    [{ are: 7 }, "entry delay"],
-    [{ lineclear_are: 30 }, "line clear delay"],
-    [{ garbageentry: "delayed" }, 'garbage entry "delayed"'],
-    [{ kickset: "NRS" }, "rotation system NRS"],
-    [{ kickset: "ASC" }, "rotation system ASC"],
-    [{ zenith: true }, "Quick Play"],
-    [{ levels: true }, "level gravity"],
-    [{ room_handling: true }, "room handling"]
+    [{ are: 7 }, "entry delay (are 7)"],
+    [{ lineclear_are: 30 }, "line clear delay (lineclear_are 30)"],
+    [{ garbageentry: "delayed" }, "garbage entry (garbageentry delayed)"],
+    [{ kickset: "NRS" }, "rotation system (kickset NRS)"],
+    [{ kickset: "ASC" }, "rotation system (kickset ASC)"],
+    [{ zenith: true }, "Quick Play rules (zenith true)"],
+    [{ levels: true }, "level gravity (levels true)"],
+    [{ room_handling: true }, "room handling (room_handling true)"],
+    [{ stock: 2 }, "extra lives (stock 2)"],
+    [{ boardwidth: 9 }, "board width (boardwidth 9)"],
+    [{ map: "####" }, "a starting board (map ####)"],
+    [{ garbageblocking: "none" }, "garbage blocking (garbageblocking none)"],
+    [{ g: 20 }, "gravity (g 20)"],
+    [{ g: 1, allow_harddrop: false }, "gravity (g 1)"]
   ];
   for (const [o, why] of cases) {
-    expect(libraryLimit(o)).toContain(why);
-    expect(libraryLimit(o, true)).toContain(why);
+    expect(libraryLimit(o)).toBe(why);
+    expect(libraryLimit(o, true)).toBe(why);
   }
   // left out of the lobby's options: no reason yet; the server's own value or none in `game.ready`: one
   expect(libraryLimit({ allclear_b2b: 1 }, true)).toBeNull();
@@ -183,12 +190,13 @@ test("each library limit is named", async () => {
   expect(libraryLimit({ allclear_b2b: 1, allclear_b2b_dupes: true }, true)).toBe("allclear_b2b_dupes");
   expect(libraryLimit({ allclear_b2b: 1, allclear_b2b_dupes: false, allclear_b2b_sends: true })).toBeNull();
   expect(libraryLimit({ are: 0, kickset: "SRS+", garbageentry: "instant", room_handling: false })).toBeNull();
+  expect(libraryLimit({ g: 20, gravitymay20g: false, unheard_of: 1 })).toBeNull();
 });
 
 test("unknown options: one warning line, and the round is played", async () => {
-  const { server, connector, out } = use(setup({ preset: "tetra league" }));
+  const { server, connector, out } = use(setup({ preset: "tetra league", level: "x" }));
   server.rooms.get("ABCD")!.options.newfangled_rule = 3;
-  server.rivalHp = 8;
+  server.rivalHp = 4;
   await connector.connect();
   server.startGame(server.rooms.get("ABCD")!);
   await until(() => connector.rounds.length >= 1, 60_000, "a round");

@@ -236,10 +236,8 @@ export function checkPlan(engine: any, plan: Plan, intended: Cell[]): string | n
   if (down.size > 0) return `keys left down: ${[...down].join(", ")}`;
   const lastKey = plan.keys.length ? plan.keys[plan.keys.length - 1].frame : sim.frame;
   if (lastKey > plan.lockFrame + 1) return "a key after the lock";
-  while (sim.frame <= plan.lockFrame) {
-    if (locks.length > 0) return `locked early at frame ${locks[0].frame}`;
-    sim.tick(byFrame.get(sim.frame) ?? []);
-  }
+  // a lock by lock delay is recorded with the next frame's number (`tick` counts the frame before the piece falls)
+  while (sim.frame <= plan.lockFrame && locks.length === 0) sim.tick(byFrame.get(sim.frame) ?? []);
   if (locks.length !== 1) return locks.length === 0 ? "no lock" : "more than one lock";
   if (locks[0].frame !== plan.lockFrame) return `locked at frame ${locks[0].frame}, not ${plan.lockFrame}`;
   if (!sameCells(locks[0].cells, intended)) return "locked in other cells";

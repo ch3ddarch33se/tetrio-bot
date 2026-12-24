@@ -9,8 +9,8 @@ import { fallingCells, fallingLocation, pieceLetter, tbpBoard } from "./pieces";
 export const NEVER = 4294967295;
 const BAG7 = ["Z", "L", "O", "S", "I", "J", "T"];
 
-/** Every piece a player has seen in this game, in the order they were dealt: the first falling piece and each
- *  preview as it came into view. */
+/** Every piece a player has seen in this game, in the order they were dealt: the first falling piece, then each
+ *  preview as it came into view, or without previews each falling piece as it appears. */
 export class Reveals {
   seen: string[] = [];
 
@@ -21,18 +21,16 @@ export class Reveals {
     return engine.stats.pieces + 1 + (engine.held ? 1 : 0);
   }
 
-  /** Records the previews now in view. */
+  /** Records the pieces now in view. Once a frame, and at every new falling piece: two may appear in one frame. */
   update(engine: any) {
-    const dealt = Reveals.dealt(engine);
     const visible = [engine.falling.symbol, ...engine.queue.slice(0, this.nextcount)].map(pieceLetter);
     if (this.seen.length === 0) {
       // the first piece of the game is in play (or was held), the previews follow
       this.seen = engine.held ? [pieceLetter(engine.held), ...visible] : visible;
       return;
     }
-    const total = dealt + this.nextcount;
-    const preview = visible.slice(1);
-    for (let n = this.seen.length; n < total; n++) this.seen.push(preview[preview.length - (total - n)]);
+    const total = Reveals.dealt(engine) + this.nextcount;
+    for (let n = this.seen.length; n < total; n++) this.seen.push(visible[visible.length - (total - n)]);
   }
 
   /** TBP `randomizer` for a 7-bag: the pieces of the current bag still to come after the last preview. */
