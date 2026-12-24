@@ -11,7 +11,10 @@ use tb_engine::piece::cells;
 use tb_engine::presets::preset;
 use tb_engine::realtime::{Controller, Handling, Key, KeyEvent, LockRequest};
 use tb_engine::versus::{Match, MatchEvent, MoveError, Strategy};
-use tb_engine::{Board, Passthrough, Piece, PieceState, RuleConfig, Spin, TargetBonus, TetrioRng};
+use tb_engine::zenith::with_mods;
+use tb_engine::{
+    Board, Passthrough, Piece, PieceState, RuleConfig, Spin, TargetBonus, TetrioRng, ZenithMod,
+};
 
 const FULL: u32 = 0x3ff;
 
@@ -954,4 +957,226 @@ fn lock_accepts_a_listed_placement_of_other_options() {
         ..rot3
     };
     assert_eq!(m2.lock(0, spun, true), Err(MoveError::Illegal));
+}
+
+/// `n` seats on a preset, with the event log on.
+fn ranked(name: &str, n: usize) -> Match {
+    let mut m = Match::new(Arc::new(preset(name).unwrap()), n, 9);
+    m.record_events(true);
+    m
+}
+
+fn ranks(m: &Match) -> Vec<Option<u8>> {
+    (0..m.players()).map(|p| m.rank(p)).collect()
+}
+
+fn altitude(m: &Match, p: usize) -> f64 {
+    m.zenith(p).unwrap().altitude()
+}
+
+/// Quick Play: seat `p` clears a line every second until it is `above` m higher than every other seat.
+fn climb(m: &mut Match, p: usize, above: f64) {
+    while (0..m.players()).any(|q| q != p && altitude(m, p) < altitude(m, q) + above) {
+        clear(m, p, 1);
+        m.advance_to(m.frame() + 60);
+    }
+}
+
+/// The (player, rank) pairs of the `Finish` events recorded since the last call.
+fn finishes(m: &mut Match) -> Vec<(u8, u8)> {
+    m.events()
+        .iter()
+        .filter_map(|e| match *e {
+            MatchEvent::Finish { player, rank } => Some((player, rank)),
+            _ => None,
+        })
+        .collect()
+}
+
+// DECISION (NOTES.md §2.7): a Quick Play match is won by the higher climb, not by the last survivor: the seat that is
+// left plays on until it is above every seat that is out, or out itself.
+#[test]
+fn quick_play_is_won_by_the_higher_climb() {
+    let mut m = ranked("quick-play", 2);
+    climb(&mut m, 1, 30.0);
+    top_out(&mut m, 1);
+    let height = altitude(&m, 1);
+    m.advance_to(m.frame() + 60);
+    assert!(altitude(&m, 0) < height && m.alive(0));
+    assert!(!m.finished(), "seat 0 can still climb past seat 1");
+    assert_eq!((ranks(&m), m.winner()), (vec![None, None], None));
+    top_out(&mut m, 0);
+    assert_eq!(altitude(&m, 1), height, "a seat that is out climbs no more");
+    assert!(m.finished());
+    assert_eq!((ranks(&m), m.winner()), (vec![Some(2), Some(1)], Some(1)));
+    assert_eq!(finishes(&mut m), [(0, 2), (1, 1)]);
+}
+
+#[test]
+fn a_quick_play_survivor_wins_once_it_is_above_the_others() {
+    let mut m = ranked("quick-play", 2);
+    climb(&mut m, 1, 10.0);
+    top_out(&mut m, 1);
+    while !m.finished() {
+        assert!(altitude(&m, 0) < altitude(&m, 1));
+        m.advance_to(m.frame() + 1);
+        assert!(m.frame() < 20_000);
+    }
+    assert!(m.alive(0) && altitude(&m, 0) >= altitude(&m, 1));
+    assert_eq!((ranks(&m), m.winner()), (vec![Some(1), Some(2)], Some(0)));
+    // a survivor that is already higher wins at once
+    let mut m = ranked("quick-play", 2);
+    climb(&mut m, 0, 10.0);
+    top_out(&mut m, 1);
+    assert_eq!((m.finished(), m.winner()), (true, Some(0)));
+}
+
+// Expert reversed is the one mod whose climb loses height, down to the start of its floor: there a survivor above the
+// others may still end below them, and has won once its floor starts at their height or above it.
+#[test]
+fn a_quick_play_survivor_that_can_still_fall_has_not_won_yet() {
+    let rules = with_mods(preset("quick-play").unwrap(), &[ZenithMod::ExpertReversed]);
+    let mut m = Match::new(Arc::new(rules), 2, 9);
+    let send = |m: &mut Match, p: usize| {
+        clear(m, p, 1);
+        m.advance_to(m.frame() + 5);
+    };
+    while altitude(&m, 1) < 10.0 {
+        send(&mut m, 1);
+    }
+    top_out(&mut m, 1);
+    let height = altitude(&m, 1);
+    while altitude(&m, 0) < height + 2.0 {
+        send(&mut m, 0);
+    }
+    assert_eq!((ranks(&m), m.finished()), (vec![None, None], false));
+    while altitude(&m, 0) >= height {
+        m.advance_to(m.frame() + 1);
+    }
+    let mut fallen = m.clone();
+    top_out(&mut fallen, 0);
+    assert_eq!(
+        (ranks(&fallen), fallen.winner()),
+        (vec![Some(2), Some(1)], Some(1))
+    );
+    // from floor 2 (50 m) on it cannot fall below them any more
+    while !m.finished() {
+        assert!(altitude(&m, 0) < 50.0);
+        send(&mut m, 0);
+    }
+    assert!(m.alive(0) && altitude(&m, 0) >= 50.0);
+    assert_eq!((ranks(&m), m.winner()), (vec![Some(1), Some(2)], Some(0)));
+}
+
+// Equal heights: the seat that stayed in longer; out together at the same height: a shared rank.
+#[test]
+fn equal_quick_play_climbs() {
+    let mut m = ranked("quick-play", 2);
+    m.advance_to(300);
+    assert_eq!(altitude(&m, 0), altitude(&m, 1));
+    top_out(&mut m, 0);
+    assert_eq!((ranks(&m), m.winner()), (vec![Some(2), Some(1)], Some(1)));
+    let mut m = ranked("quick-play", 3);
+    m.advance_to(300);
+    top_out(&mut m, 0);
+    top_out(&mut m, 1);
+    assert_eq!(
+        (ranks(&m), m.winner()),
+        (vec![Some(2), Some(2), Some(1)], Some(2))
+    );
+}
+
+#[test]
+fn quick_play_ranks_every_seat_by_height() {
+    let mut m = ranked("quick-play", 4);
+    climb(&mut m, 2, 20.0);
+    climb(&mut m, 0, 20.0);
+    top_out(&mut m, 0); // the highest is out first
+    top_out(&mut m, 3);
+    assert_eq!(ranks(&m), [None; 4]);
+    top_out(&mut m, 2);
+    assert_eq!(ranks(&m), [None; 4], "seat 1 is left, far below");
+    top_out(&mut m, 1);
+    // seats 1 and 3 never cleared a line; seat 1 stayed in as long (the same frame) at the same height
+    assert_eq!(ranks(&m), [Some(1), Some(3), Some(2), Some(3)]);
+    assert_eq!(m.winner(), Some(0));
+}
+
+// DECISION (NOTES.md §2.7): when time is up the higher score wins, whatever the seat order.
+#[test]
+fn a_blitz_match_is_won_by_the_higher_score() {
+    let mut m = ranked("blitz", 2);
+    clear(&mut m, 0, 1);
+    clear(&mut m, 1, 1);
+    m.advance_to(100);
+    clear(&mut m, 1, 1);
+    assert!(m.game(1).score() > m.game(0).score());
+    m.advance_to(7199);
+    assert_eq!((ranks(&m), m.finished()), (vec![None, None], false));
+    m.advance_to(7200);
+    assert_eq!((ranks(&m), m.winner()), (vec![Some(2), Some(1)], Some(1)));
+    assert!(m.finished());
+    assert_eq!(finishes(&mut m), [(0, 2), (1, 1)]);
+}
+
+#[test]
+fn equal_blitz_scores_share_the_rank_and_nobody_wins() {
+    let mut m = ranked("blitz", 3);
+    clear(&mut m, 1, 1);
+    m.advance_to(100);
+    clear(&mut m, 2, 1);
+    m.advance_to(7200);
+    assert_eq!(m.game(1).score(), m.game(2).score());
+    assert_eq!(ranks(&m), [Some(3), Some(1), Some(1)]);
+    assert_eq!((m.finished(), m.winner()), (true, None));
+}
+
+#[test]
+fn a_blitz_top_out_ranks_below_every_seat_that_played_on() {
+    let mut m = ranked("blitz", 3);
+    for _ in 0..3 {
+        clear(&mut m, 0, 1);
+        m.advance_to(m.frame() + 10);
+    }
+    top_out(&mut m, 0);
+    assert_eq!(
+        (ranks(&m), m.finished()),
+        (vec![Some(3), None, None], false)
+    );
+    clear(&mut m, 2, 1);
+    m.advance_to(7200);
+    assert!(m.game(0).score() > m.game(2).score());
+    assert_eq!(ranks(&m), [Some(3), Some(2), Some(1)]);
+    // with one seat left nobody can pass it any more
+    let mut m = ranked("blitz", 2);
+    clear(&mut m, 0, 1);
+    m.advance_to(10);
+    top_out(&mut m, 0);
+    assert_eq!((m.finished(), m.winner()), (true, Some(1)));
+}
+
+// 40 Lines: first to finish wins, a top out loses to a seat still in play; the match ends with one seat left to play.
+#[test]
+fn a_line_race_is_won_by_the_first_to_finish() {
+    let mut m = ranked("40l", 3);
+    for k in 0..40 {
+        m.advance_to(k);
+        clear(&mut m, 1, 1);
+    }
+    m.advance_to(40);
+    assert_eq!(
+        (ranks(&m), m.winner()),
+        (vec![None, Some(1), None], Some(1))
+    );
+    assert!(!m.finished(), "two seats still race for second place");
+    top_out(&mut m, 0);
+    assert_eq!(ranks(&m), [Some(3), Some(1), Some(2)]);
+    assert!(m.finished() && m.alive(2));
+    let mut m = ranked("40l", 2);
+    for k in 0..39 {
+        m.advance_to(k);
+        clear(&mut m, 0, 1);
+    }
+    top_out(&mut m, 0);
+    assert_eq!((m.finished(), m.winner()), (true, Some(1)));
 }

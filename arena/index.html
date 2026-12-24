@@ -27,10 +27,16 @@
     <button id="pause" type="button">Pause</button>
     <button id="reset" type="button">Reset</button>
     <label id="turbo-field" class="field-inline" title="run bot-only matches as fast as they compute"><input id="turbo" type="checkbox"> Turbo</label>
+    <label id="mistakes-field" class="field-inline" title="noted beside the bot’s board" hidden><input id="mistakes" type="checkbox"> Show deliberate mistakes</label>
   </span>
   <span id="result" class="result" aria-live="polite"></span>
+  <span id="series" class="series" hidden></span>
   <span id="status" class="status" aria-live="polite"></span>
 </form>
+
+<div id="versus" class="versus" hidden>
+  <span class="goal"><span class="k">GOAL</span> <span id="goal"></span></span>
+</div>
 
 <div id="banners" class="banners"></div>
 

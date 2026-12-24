@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::{Mode, Passthrough, RuleConfig, ZenithMod};
+use crate::config::{Mode, Objective, Passthrough, RuleConfig, ZenithMod};
 use crate::game::{Game, LockResult, Outcome};
 use crate::movegen::{self, GenOpts, Input, Placement};
 use crate::movement::{drop_to_floor, try_down, try_rotate, try_shift, RotDir};
@@ -116,8 +116,21 @@ struct Seat {
     cooldown_until: u32,
     /// `game.tanked()` already reported.
     tanked_seen: u32,
+    /// Frame the seat left play (topped out or cleared the objective).
+    out: Option<u32>,
     rank: Option<u8>,
     killer: Option<u8>,
+}
+
+/// What decides a match of two or more seats (`Match::rank`).
+#[derive(Clone, Copy, PartialEq)]
+enum Decider {
+    /// The order the seats leave play in: clearing the objective is better the earlier, topping out the later.
+    Order,
+    /// Timed objective: the score when time is up; a top out ranks below every seat that played on.
+    Score,
+    /// Quick Play: the final altitude, then the later exit.
+    Altitude,
 }
 
 /// An attack that is invisible until its travel ends ("consistent" / "full" passthrough).
@@ -199,6 +212,7 @@ impl Match {
                 interval: 0,
                 cooldown_until: 0,
                 tanked_seen: 0,
+                out: None,
                 rank: None,
                 killer: None,
             })
@@ -296,6 +310,7 @@ impl Match {
                     s.interval,
                     s.cooldown_until,
                     s.tanked_seen,
+                    s.out,
                     s.rank,
                     s.killer,
                 );
@@ -598,53 +613,107 @@ impl Match {
                 });
             }
         }
+        let by = self.decider();
         let mut changed = false;
         for p in 0..self.seats.len() {
-            if self.seats[p].rank.is_some() {
+            if self.seats[p].out.is_some() || self.seats[p].rank.is_some() {
                 continue;
             }
             let Some(outcome) = self.seats[p].game.outcome() else {
                 continue;
             };
+            self.seats[p].out = Some(self.frame);
             changed = true;
             match outcome {
                 // KO credit: the sender of the last attack that arrived for the victim
                 // src: TETR.IO client IncomingAttack (`killer.gameid`), GameOver (sends `killer`)
                 Outcome::ToppedOut => {
-                    let by = self.seats[p].game.garbage().last_attacker();
-                    self.seats[p].killer = by;
+                    let killer = self.seats[p].game.garbage().last_attacker();
+                    self.seats[p].killer = killer;
                     // src: TETR.IO client ZenithManager.AwardKill (the KO credit's sender; NOTES.md §2.9)
-                    if let Some(k) = by.and_then(|k| self.zenith.get_mut(k as usize)) {
+                    if let Some(k) = killer.and_then(|k| self.zenith.get_mut(k as usize)) {
                         k.award_kill();
                     }
                     self.emit(MatchEvent::Ko {
                         victim: p as u8,
-                        by,
+                        by: killer,
                     });
-                    let rank = self.bottom_rank;
-                    self.bottom_rank -= 1;
-                    self.set_rank(p, rank);
+                    if by != Decider::Altitude {
+                        let rank = self.bottom_rank;
+                        self.bottom_rank -= 1;
+                        self.set_rank(p, rank);
+                    }
                 }
-                Outcome::Cleared { .. } => {
+                Outcome::Cleared { .. } if by == Decider::Order => {
                     let rank = self.top_rank;
                     self.top_rank += 1;
                     self.set_rank(p, rank);
                 }
+                Outcome::Cleared { .. } => {}
             }
             if self.strategies() {
                 self.remove_player(p);
             }
         }
-        if changed && self.targeting() && self.alive_count() == 1 {
-            let last = (0..self.seats.len()).find(|&p| self.alive(p));
-            if let Some(p) = last.filter(|&p| self.seats[p].rank.is_none()) {
-                let rank = self.top_rank;
-                self.top_rank += 1;
-                self.set_rank(p, rank);
-            }
+        // (a Quick Play survivor may pass the others at any frame, not only when a seat leaves play)
+        if (changed || by == Decider::Altitude) && self.seats.len() > 1 {
+            self.decide(by);
         }
         if changed && self.strategies() {
             self.settle();
+        }
+    }
+
+    /// What ranks the seats (one seat alone has nothing to compare: `Order`).
+    fn decider(&self) -> Decider {
+        if self.seats.len() == 1 {
+            Decider::Order
+        } else if self.rules.mode == Mode::QuickPlay {
+            Decider::Altitude
+        } else if matches!(self.rules.objective, Objective::Timed { .. }) {
+            Decider::Score
+        } else {
+            Decider::Order
+        }
+    }
+
+    /// Ranks the seats still without a rank once the match is decided (`rank`): at most one seat is in play and it can
+    /// no longer change the order.
+    fn decide(&mut self, by: Decider) {
+        let n = self.seats.len();
+        if self.alive_count() > 1 || self.seats.iter().all(|s| s.rank.is_some()) {
+            return;
+        }
+        let open: Vec<usize> = (0..n).filter(|&p| self.seats[p].rank.is_none()).collect();
+        let last = (0..n).find(|&p| self.alive(p));
+        let key = |p: usize| match by {
+            Decider::Altitude => {
+                let out = self.seats[p].out.unwrap_or(u32::MAX);
+                (self.zenith[p].altitude(), out)
+            }
+            Decider::Score | Decider::Order => (self.seats[p].game.score() as f64, 0),
+        };
+        let above = |p: usize| open.iter().filter(|&&q| key(q) > key(p)).count();
+        let decided = match (by, last) {
+            // no seat that is out ends above it, however it goes on
+            (Decider::Altitude, Some(p)) => {
+                let least = self.zenith[p].least_final_altitude();
+                open.iter()
+                    .all(|&q| q == p || self.zenith[q].altitude() <= least)
+            }
+            // the others' time is up, the last one's not yet (it lost a life and waits for the revive)
+            (Decider::Score, Some(_)) => open.len() == 1,
+            _ => true,
+        };
+        if !decided {
+            return;
+        }
+        let ranks: Vec<u8> = open
+            .iter()
+            .map(|&p| self.top_rank + above(p) as u8)
+            .collect();
+        for (p, rank) in open.into_iter().zip(ranks) {
+            self.set_rank(p, rank);
         }
     }
 
@@ -921,9 +990,17 @@ impl Match {
         (0..self.seats.len()).filter(|&p| self.alive(p)).count()
     }
 
-    /// Final placement, 1 = best; None while undecided. Seats that top out take the worst free rank (deaths in one
-    /// step are ranked in seat order, so the higher seat index places better); seats that clear their objective,
-    /// and the last survivor of a versus match, take the best free rank.
+    /// Final placement, 1 = best; None while undecided. DECISION (NOTES.md §2.7) for two or more seats:
+    /// - Quick Play: by final altitude, equal altitudes by the later exit (out in one frame: a shared rank). Decided
+    ///   for all seats at once: when every seat is out, or one is left that cannot end below the others any more
+    ///   (`ZenithState::least_final_altitude`).
+    /// - Timed objective: a seat that tops out takes the worst free rank; when time is up the others rank by score,
+    ///   equal scores sharing the rank.
+    /// - Everything else: a seat that tops out takes the worst free rank, one that clears its objective the best.
+    ///
+    /// Outside Quick Play the last seat in play takes the best free rank as soon as it is alone (not while the
+    /// scores of a timed match still have to be compared). Deaths in one step are ranked in seat order, so the
+    /// higher seat index places better.
     pub fn rank(&self, p: usize) -> Option<u8> {
         self.seats[p].rank
     }
@@ -939,12 +1016,12 @@ impl Match {
         self.seats.iter().all(|s| s.rank.is_some())
     }
 
-    /// The rank-1 seat once decided (in solo matches only a seat that cleared its objective).
+    /// The rank-1 seat once decided: None when two seats share rank 1 (a draw), and for a seat alone that topped out.
     pub fn winner(&self) -> Option<usize> {
-        self.seats.iter().position(|s| {
-            s.rank == Some(1)
-                && (self.targeting() || matches!(s.game.outcome(), Some(Outcome::Cleared { .. })))
-        })
+        let mut first = (0..self.seats.len()).filter(|&p| self.seats[p].rank == Some(1));
+        let p = first.next().filter(|_| first.next().is_none())?;
+        let cleared = matches!(self.seats[p].game.outcome(), Some(Outcome::Cleared { .. }));
+        (self.seats.len() > 1 || cleared).then_some(p)
     }
 }
 
