@@ -1,7 +1,7 @@
-//! Benchmarks (`bench --help` lists the commands):
-//! - `bench [movegen] [bot]`: move generation and search speed; each rewrites its own marked part of BENCH.md
-//!   (in the project root, `tb_cli::default_root`: the project around the current directory, else the workspace
-//!   this binary was built from);
+//! Benchmarks (`bench` alone or with `--help` lists the commands and does nothing else):
+//! - `bench movegen`, `bench bot` (or both: `bench movegen bot`): move generation and search speed; each rewrites its
+//!   own marked part of BENCH.md (in the project root, `tb_cli::default_root`: the project around the current
+//!   directory, else the workspace this binary was built from) and names that file before it starts;
 //! - `bench levels [--seeds N] [--seed S] [--threads T] [--profiles FILE]`: for every level of the level table, the compute
 //!   per move (`Bot::suggest` over 60 positions of a solo match on `custom`; time-bound levels think their
 //!   `think_ms` on the real clock) and whether its p99 fits into one piece interval, the PPS it sustains (pieces
@@ -56,7 +56,7 @@ use tb_engine::{Board, Piece, PieceState, RuleConfig, TetrioRng};
 const MIN_TIME: Duration = Duration::from_secs(1);
 
 const USAGE: &str = "\
-usage: bench [movegen] [bot]           speed benchmarks; each rewrites its section of BENCH.md
+usage: bench movegen | bench bot       speed benchmarks; each rewrites its section of BENCH.md
        bench levels [--seeds N] [--seed S] [--threads T] [--profiles FILE]
                                        every level: compute per move, sustained PPS, 40L time (BENCH.md)
        bench duel [--a SPEC] [--b SPEC] [--games N] [--threads T] [--preset NAME] [--pps F] [--nodes N]
@@ -74,7 +74,7 @@ thinks on the real clock: its results depend on the machine and its load. Detail
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "-h" || a == "--help") {
+    if args.is_empty() || args.iter().any(|a| a == "-h" || a == "--help") {
         println!("{USAGE}");
         return;
     }
@@ -109,14 +109,22 @@ fn sections(args: &[String]) -> Result<(), String> {
             format!("unknown section {bad:?}")
         });
     }
-    let all = ["movegen".to_string(), "bot".to_string()];
-    for s in if args.is_empty() { &all[..] } else { args } {
+    for s in args {
+        announce(&default_root(), s);
         match s.as_str() {
             "movegen" => movegen(),
             _ => bot(),
         }
     }
     Ok(())
+}
+
+/// Says which file a benchmark will change, before it starts.
+fn announce(root: &Path, name: &str) {
+    println!(
+        "{name}: will rewrite its section of {} when done",
+        root.join("BENCH.md").display()
+    );
 }
 
 /// Replaces the text between `<!-- {name}:start -->` and `<!-- {name}:end -->` in BENCH.md (appends the section
@@ -845,7 +853,9 @@ fn duel(o: &Opts) -> Result<(), String> {
     let (mut w, mut d, mut l, mut adj) = (0u32, 0u32, 0u32, 0u32);
     let (mut attack, mut pieces, mut kills) = ([0u64; 2], [0u64; 2], [0u64; 2]);
     let mut play = [Play::default(); 2];
-    for (swap, g) in &games {
+    // per side its rates in every match, the two matches on one seed summed
+    let mut rates = [vec![[0.0; 3]; pairs], vec![[0.0; 3]; pairs]];
+    for (j, (swap, g)) in games.iter().enumerate() {
         // seat of side A
         let a = *swap as usize;
         match g.first[a] {
@@ -860,6 +870,10 @@ fn duel(o: &Opts) -> Result<(), String> {
             pieces[side] += g.pieces[seat] as u64;
             kills[side] += g.kills[seat] as u64;
             play[side].merge(&g.play[seat]);
+            let own = g.play[seat].rates(g.pieces[seat] as u64);
+            for (sum, x) in rates[side][j / 2].iter_mut().zip(own) {
+                *sum += x;
+            }
         }
     }
     let n = games.len() as f64;
@@ -885,17 +899,48 @@ fn duel(o: &Opts) -> Result<(), String> {
     side_lines(&attack, &pieces, &kills, n);
     for (side, name) in ["A", "B"].iter().enumerate() {
         play_lines(name, &play[side], pieces[side]);
+        per_match_line(&rates[side]);
     }
     println!("  {:.0} s", t0.elapsed().as_secs_f64());
     Ok(())
 }
 
-/// A side's play as TETR.IO counts it, over its minutes of play (each seat's own): PPS, APM (attack before
-/// cancelling per minute), VS (100 × (attack + garbage cleared) per second), the share of the attack by the kind of
-/// lock that sent it, the T pieces that scored a T-spin, the clears of one line; with the human layer the chances met and
-/// given up by kind, the weaker placements, the skims and the moves that let a finishing blow go.
+/// A side's PPS, APM and VS with every match counted once, as TETR.IO averages a player's games: pooled over all
+/// minutes (`play_lines`) a marathon that no person plays weighs as much as a dozen usual matches. `sums`: per seed
+/// the sums of the rates in its two mirrored matches. ±: standard error over the seeds (a level against itself plays
+/// the same match twice).
+fn per_match_line(sums: &[[f64; 3]]) {
+    let n = sums.len() as f64;
+    let figures: Vec<String> = ["PPS", "APM", "VS"]
+        .iter()
+        .enumerate()
+        .map(|(k, name)| {
+            let mean = sums.iter().map(|x| x[k] / 2.0).sum::<f64>() / n;
+            let var = sums
+                .iter()
+                .map(|x| (x[k] / 2.0 - mean).powi(2))
+                .sum::<f64>()
+                / (n - 1.0);
+            let digits = if k == 0 { 3 } else { 2 };
+            if n > 1.0 {
+                format!("{name} {mean:.digits$} ± {:.digits$}", (var / n).sqrt())
+            } else {
+                format!("{name} {mean:.digits$}")
+            }
+        })
+        .collect();
+    println!(
+        "     per match: {} (every match counts once; the line above pools all minutes)",
+        figures.join(", ")
+    );
+}
+
+/// A side's play as TETR.IO counts it, over its minutes of play (each seat's own): PPS, APM and VS (`Play::rates`),
+/// the share of the attack by the kind of lock that sent it, the T pieces that scored a T-spin, the clears of one
+/// line; with the human layer the chances met and given up by kind, the weaker placements, the skims and the moves
+/// that let a finishing blow go.
 fn play_lines(name: &str, p: &Play, pieces: u64) {
-    let seconds = p.frames.max(1) as f64 / 60.0;
+    let [pps, apm, vs] = p.rates(pieces);
     let share = |x: u32| 100.0 * x as f64 / p.raw.max(1) as f64;
     let sources: Vec<String> = SOURCES
         .iter()
@@ -903,11 +948,8 @@ fn play_lines(name: &str, p: &Play, pieces: u64) {
         .map(|(s, x)| format!("{s} {:.0}%", share(x)))
         .collect();
     println!(
-        "  {name}: PPS {:.3}, APM {:.2}, VS {:.2}; attack: {}; T-spins {:.0}% of {} T pieces; singles {:.0}% \
+        "  {name}: PPS {pps:.3}, APM {apm:.2}, VS {vs:.2}; attack: {}; T-spins {:.0}% of {} T pieces; singles {:.0}% \
          of {} clears",
-        pieces as f64 / seconds,
-        p.raw as f64 * 60.0 / seconds,
-        100.0 * (p.raw + p.garbage_cleared) as f64 / seconds,
         sources.join(", "),
         100.0 * p.t_spins as f64 / p.t_pieces.max(1) as f64,
         p.t_pieces,
@@ -1255,6 +1297,7 @@ fn time_moves(
 }
 
 fn levels(o: &Opts) -> Result<(), String> {
+    announce(&o.root, "levels");
     let custom = preset_rules("custom");
     let sprint = preset_rules("40l");
     let sets = load_weights(&o.root, None)?;
