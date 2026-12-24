@@ -164,7 +164,7 @@ fn a_training_level_may_let_a_finishing_blow_go() {
     let s = suggest_vs(&rules, &g, sparing(1.0), opp());
     assert!(!s.info.kill, "{:?}", s.info);
     assert_eq!(s.info.missed, Some(tb_bot::Missed::Finish));
-    // L6: a blow is plain to see, and the bot takes as long for it either way
+    // a blow is plain to see, and the bot takes as long for it either way
     assert!(s.info.difficulty < Some(1.0), "{:?}", s.info);
     assert_eq!(s.info.difficulty, taken.info.difficulty);
     assert_eq!(s.target, Some(0), "the target is still chosen");

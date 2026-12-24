@@ -129,7 +129,7 @@ fn record() -> String {
 
 const GOLDEN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/levels.txt");
 
-/// D1: without `human` every level plays exactly as before the human layer existed (same moves, lock frames, wasted
+/// Without `human` every level plays exactly as before the human layer existed (same moves, lock frames, wasted
 /// keys and TBP messages). `TB_WRITE_GOLDEN=1` rewrites the record (only ever from the code before a change).
 #[test]
 fn levels_without_human_play_as_recorded() {
@@ -159,7 +159,7 @@ const TRAINING: [&str; 8] = [
     "train-d", "train-c", "train-b", "train-a", "train-s", "train-ss", "train-u", "train-x",
 ];
 
-/// L1 and L3: how often a training level gives up each kind of chance stays within its bounds: four lines seldom at
+/// How often a training level gives up each kind of chance stays within its bounds: four lines seldom at
 /// any level (nobody leaves an open well again and again), T-spins seldom from `train-a` up (below, people mostly do
 /// not see them), spins of other pieces freely; only the two lowest levels let things go in danger too.
 #[test]
@@ -190,7 +190,7 @@ fn training_levels_give_up_chances_within_their_bounds() {
     }
 }
 
-/// A2 and A6: no accidents at a training level (no noise, no sampling, no misdrops, no wasted keys), spins and kill
+/// No accidents at a training level (no noise, no sampling, no misdrops, no wasted keys), spins and kill
 /// logic on, a small random part of the time; the six standard levels keep their error terms and have no human
 /// layer.
 #[test]
@@ -358,7 +358,7 @@ fn human_fields_are_range_checked() {
     assert!(serde_json::from_value::<Profile>(v).is_err());
 }
 
-/// L1: a profile file written before the rates by kind (one `miss` for everything) loads as it did and plays as with
+/// A profile file written before the rates by kind (one `miss` for everything) loads as it did and plays as with
 /// all rates set to that `miss`; nothing is let go in danger.
 #[test]
 fn a_profile_with_one_miss_rate_plays_as_before() {
@@ -427,8 +427,8 @@ fn decision(
     }
 }
 
-/// D2 on hand-made decisions: each term alone, the extremes, and independence from the scale of the scores. L6: a
-/// decision the search finds close is as hard as they get.
+/// `difficulty` of hand-made decisions: each term alone, the extremes, and independence from the scale of the scores;
+/// a decision the search finds close is as hard as they get.
 #[test]
 fn difficulty_of_hand_made_decisions() {
     let clear = (10.0, Some(0.0), 0.0);
@@ -547,10 +547,10 @@ fn piece_time_follows_difficulty_danger_and_drift() {
     }
 }
 
-/// A5 on hand-made moves: the keys come at the end of the piece's time a steady gap apart (a tenth of the piece time,
-/// 3 to 6 frames), the drop at `time`; a frame more or less on an outlying draw; in a hard decision the piece hovers a
-/// third of its time before the drop when there is room; keys that do not fit shrink the gaps, never below 3 frames,
-/// never before the floor.
+/// `key_times` of hand-made moves: the keys come at the end of the piece's time a steady gap apart (a tenth of the
+/// piece time, 3 to 6 frames), the drop at `time`; a frame more or less on an outlying draw; in a hard decision the
+/// piece hovers a third of its time before the drop when there is room; keys that do not fit shrink the gaps, never
+/// below 3 frames, never before the floor.
 #[test]
 fn key_times_of_hand_made_moves() {
     let calm =
@@ -649,7 +649,7 @@ struct Piece_ {
     let_go: bool,
 }
 
-/// The first two minutes of a round, in frames (L7).
+/// The first two minutes of a round, in frames.
 const TWO_MINUTES: u32 = 7_200;
 
 /// Solo runs of 300 pieces on a calm board (`RuleConfig::default()`, the default custom-room rules, with the shipped
@@ -711,10 +711,10 @@ struct Slow {
     given: (usize, usize),
 }
 
-/// A4's and L6's criteria over `pieces` of level `name`: the time leaves room for the keys and the key times follow
-/// A5; of the slow pieces at least 97 % have a reason (`slack` pieces are allowed in a small sample); no frame count
-/// holding at least `min_count` pieces holds more than twice its neighbours' mean share (fewer pieces are sampling
-/// noise).
+/// What the times of `pieces` of level `name` must be like: they leave room for the keys, whose times follow the rule
+/// (NOTES.md §3.6, *Key times*); of the slow pieces at least 97 % have a reason (`slack` pieces are allowed in a small
+/// sample); no frame count holding at least `min_count` pieces holds more than twice its neighbours' mean share (fewer
+/// pieces are sampling noise).
 fn pauses_have_a_reason(name: &str, pieces: &[Piece_], min_count: f64, slack: f64) -> Slow {
     let p = level(name);
     let fpp = frames_per_piece(p.pps);
@@ -775,9 +775,9 @@ fn pauses_have_a_reason(name: &str, pieces: &[Piece_], min_count: f64, slack: f6
     r
 }
 
-/// L7: `pps` is a level's pace in the first two minutes of a round under the default custom-room rules, a calm board
-/// before gravity forces the piece (within 5 %). A4: its pieces vary, slow pieces have a reason, and every time leaves
-/// room for its keys (A5). A sample at the level's own budget (8 games of 300 pieces); the acceptance over 20 000
+/// `pps` is a level's pace in the first two minutes of a round under the default custom-room rules, a calm board
+/// before gravity forces the piece (within 5 %). Its pieces vary, slow pieces have a reason, and every time leaves
+/// room for its keys. A sample at the level's own budget (8 games of 300 pieces); the acceptance over 20 000
 /// pieces per level is `pauses_have_a_reason_over_20_000_pieces` (ignored by default).
 #[test]
 fn training_levels_keep_their_pps_for_two_minutes_with_reasoned_pauses() {
@@ -825,7 +825,7 @@ fn training_levels_keep_their_pps_for_two_minutes_with_reasoned_pauses() {
     }
 }
 
-/// The acceptance of A4, L6 and L7 over at least 20 000 pieces per level at its own budget: the pace of the first two
+/// The same over at least 20 000 pieces per level at its own budget: the pace of the first two
 /// minutes; slow pieces with a reason; a T-spin or an all clear on offer makes the bot stop as often when it takes it
 /// as when it gives it up (within 3 standard errors); from `train-b` up at most 60 % of the slow pieces are ones at
 /// which something is let go. Slow (minutes in release): `cargo test --release -p tb-bot --test human -- --ignored
@@ -872,7 +872,7 @@ fn pauses_have_a_reason_over_20_000_pieces() {
     }
 }
 
-/// D5: a human level's suggestion, its time included, is a function of (seed, observation): the same in any order of
+/// A human level's suggestion, its time included, is a function of (seed, observation): the same in any order of
 /// calls and from a fresh bot; another seed times the pieces differently.
 #[test]
 fn human_suggestions_depend_on_seed_and_observation_only() {
@@ -920,7 +920,7 @@ fn human_suggestions_depend_on_seed_and_observation_only() {
     );
 }
 
-/// One seat of the D6 reference: the pacing rule written from its statement, played beside the `Driver`.
+/// One seat of the reference: the pacing rule written from its statement, played beside the `Driver`.
 struct Shadow {
     bot: Bot,
     /// Match frame of the last lock.
@@ -931,7 +931,7 @@ struct Shadow {
     well: WellMemory,
 }
 
-/// D6: the `Driver` (as `run` and the bench step it) paces a human level exactly as the rule says: observe at f0 =
+/// The `Driver` (as `run` and the bench step it) paces a human level exactly as the rule says: observe at f0 =
 /// max(spawn, last lock + floor), play at f1 = max(f0, last lock + time), observe again when garbage enters the
 /// board between them and play no earlier than then. Checked frame by frame against a reference on duels and on
 /// Quick Play (continuous garbage entry, where lines rise while a piece waits), for every seat, and `run` gives
@@ -1096,7 +1096,7 @@ fn a_kept_move_is_dropped_when_others_play_the_seat() {
     }
 }
 
-/// D7 and A7: TBP's `suggestion` carries `time` and `key_times` (whole milliseconds, the frames recovered as
+/// TBP's `suggestion` carries `time` and `key_times` (whole milliseconds, the frames recovered as
 /// round(ms × 0.06); one per entry of `move_info.inputs`, the last one `time`) only with the human layer.
 #[test]
 fn tbp_reports_the_time_with_the_human_layer_only() {

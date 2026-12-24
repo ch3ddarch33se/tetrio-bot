@@ -3,7 +3,7 @@
 // is handed over, and it must end in the intended cells.
 //
 // Handling (sent at sign-in, `HANDLING`): arr 0 so that a held shift reaches the wall at once after das; das 2 frames
-// so that `das_left` / `das_right` end within the shortest gap between keys (3 frames, R2 key times); a tap is held
+// so that `das_left` / `das_right` end within the shortest gap between keys (3 frames, `KEY_FRAMES`); a tap is held
 // 0.1 frame, far below das, so it moves one cell; dcd 0 and cancel off so that no shift is cut or carried over; sdf
 // 20: the library's engine moves a soft-dropped piece by max(gravity × sdf × t, 0.05 × sdf) rows per fall step
 // (engine/index.ts #fall), so a soft drop held for one subframe step falls exactly one row while gravity is at most

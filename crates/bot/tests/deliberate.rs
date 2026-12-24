@@ -208,9 +208,9 @@ fn median(a: &Asked) -> f32 {
     f[f.len() / 2]
 }
 
-/// L1: what a chance is, on every root move of duels: four or more lines; a T-spin or a spin of another piece that
+/// What a chance is, on every root move of duels: four or more lines; a T-spin or a spin of another piece that
 /// clears and sends; an all clear. A spin that sends nothing is none, whatever the piece, nor is a plain clear. In 40
-/// Lines nothing is a chance (L8), though the same locks occur.
+/// Lines nothing is a chance, though the same locks occur.
 #[test]
 fn chances_are_what_the_rules_say() {
     let p = with(level("train-ss"), 0.3, 0, 0.5);
@@ -255,7 +255,7 @@ fn chances_are_what_the_rules_say() {
     assert!(seen.iter().all(|&n| n > 0), "{seen:?}");
 }
 
-/// L1: a spin that sends nothing is played without a word at any rate: nothing drawn, nothing reported, no pause (its
+/// A spin that sends nothing is played without a word at any rate: nothing drawn, nothing reported, no pause (its
 /// time is the position's: the difficulty is not that of a chance).
 #[test]
 fn a_spin_that_sends_nothing_is_no_chance() {
@@ -280,7 +280,7 @@ fn a_spin_that_sends_nothing_is_no_chance() {
     assert!(quick as f64 >= 0.7 * met as f64, "{quick} of {met}");
 }
 
-/// L1: every kind of chance goes by its own rate, all clears by that of the T-spins. At rates 0 and 1 the kinds do not
+/// Every kind of chance goes by its own rate, all clears by that of the T-spins. At rates 0 and 1 the kinds do not
 /// touch each other; in between (over bot seeds, one decision per position) the share given up is the rate.
 #[test]
 fn each_kind_of_chance_has_its_own_rate() {
@@ -344,7 +344,7 @@ fn each_kind_of_chance_has_its_own_rate() {
     }
 }
 
-/// L1: after four lines given up the next four lines on offer are taken: whole games, duels and alone, of a bot that
+/// After four lines given up the next four lines on offer are taken: whole games, duels and alone, of a bot that
 /// would give up every one (rate 1) never leave a well twice running, and give up every other one.
 #[test]
 fn an_open_well_is_never_left_twice_running() {
@@ -393,7 +393,7 @@ fn threatened(o: &Observation, lines: u16, wait: u32) -> Observation {
     o
 }
 
-/// L3 at every level: garbage due within the next two pieces counts as danger. On calm positions where the bot gives a
+/// At every level garbage due within the next two pieces counts as danger. On calm positions where the bot gives a
 /// chance up, skims or plays a weaker placement, enough garbage on its way in to put the stack in danger ends that: it
 /// plays its best. A level that lets things go in danger does so there neither.
 #[test]
@@ -441,7 +441,7 @@ fn garbage_about_to_come_in_ends_the_mistakes() {
     );
 }
 
-/// L3 at the levels that let things go in danger (`Human::miss_in_danger`): there too chances are given up and lines
+/// The levels that let things go in danger (`Human::miss_in_danger`): there too chances are given up and lines
 /// skimmed, exactly where the stack is no higher after it than before, no garbage is about to come in and it is no
 /// emergency; never a weaker placement, never a finishing blow. The other levels let nothing go in danger.
 #[test]
@@ -506,7 +506,7 @@ fn some_levels_let_things_go_in_danger_where_it_does_no_harm() {
     assert!(chances >= 10 && skims >= 10 && none >= 50 && due >= 30);
 }
 
-/// L6: a pause belongs to the position, not to what the bot does there. Whatever is let go, the difficulty is the one
+/// A pause belongs to the position, not to what the bot does there. Whatever is let go, the difficulty is the one
 /// of the same bot that lets nothing go, so are the time and the hover (moves of as many keys: the time leaves room
 /// for them); with a T-spin or an all clear on offer it is the hardest.
 #[test]
@@ -563,7 +563,7 @@ fn a_pause_tells_nothing_about_what_is_played() {
     assert!(same >= 50 && hard >= 30, "{same} {hard}");
 }
 
-/// L8: while the bot goes for a finishing blow nothing else is let go. At every rate 1 but that of the blows (0) it
+/// While the bot goes for a finishing blow nothing else is let go. At every rate 1 but that of the blows (0) it
 /// plays its best at every position with a kill on; at rate 1 for the blows too what it lets go there is only ever a
 /// `Missed::Finish`.
 #[test]
@@ -608,7 +608,7 @@ fn a_finishing_blow_is_given_up_only_as_one() {
     );
 }
 
-/// L8: in 40 Lines no chance exists: a training level that would give up every one of them reports none over whole
+/// In 40 Lines no chance exists: a training level that would give up every one of them reports none over whole
 /// races, though it scores some that count elsewhere.
 #[test]
 fn nothing_is_a_chance_in_40_lines() {
@@ -634,7 +634,7 @@ fn nothing_is_a_chance_in_40_lines() {
     assert!(fours + others >= 5, "{fours} {others}");
 }
 
-/// A8: every deviation from the search's best root is reported in `missed` and every reported miss is a deviation,
+/// Every deviation from the search's best root is reported in `missed` and every reported miss is a deviation,
 /// of the kind it says; none while danger ≥ 0.5 (emergency defence reports danger 1), with the garbage due within the
 /// next two pieces counted.
 #[test]
@@ -735,7 +735,7 @@ fn every_deviation_is_a_reported_deliberate_miss() {
     );
 }
 
-/// A8: with `miss` 0, `skim` 0 and `mistake_every` 0 the bot plays the search's best root every time and lets
+/// With `miss` 0, `skim` 0 and `mistake_every` 0 the bot plays the search's best root every time and lets
 /// nothing go; with `miss` 1 it never scores a chance on a calm board when another root exists.
 #[test]
 fn miss_0_plays_the_best_root_and_miss_1_never_takes_a_chance() {
@@ -766,7 +766,7 @@ fn miss_0_plays_the_best_root_and_miss_1_never_takes_a_chance() {
     assert!(taken >= 20 && given >= 20, "{taken} {given}");
 }
 
-/// A8: the observed rates match the profile: chances given up at `miss` (within 3 standard deviations; one decision
+/// The observed rates match the profile: chances given up at `miss` (within 3 standard deviations; one decision
 /// per run of `CHANCE_RUN` pieces, here a bot seed per position), one weaker placement in every run of `mistake_every`
 /// pieces (exactly one piece per run is due, and a due piece gets it exactly when a root fits), finishing blows let go
 /// at `miss` per run. Skims: `skimmed_lines_match_the_profile`.
@@ -867,7 +867,7 @@ fn deliberate_rates_match_the_profile() {
     assert!(weaker >= 40, "{weaker} of {due}");
 }
 
-/// A3b and A8: at a calm move whose best clears nothing, where a line to skim exists, it is skimmed at the rate `skim`
+/// At a calm move whose best clears nothing, where a line to skim exists, it is skimmed at the rate `skim`
 /// (within 3 standard deviations), always at `skim` 1 and never at 0; at every other move nothing changes.
 #[test]
 fn skimmed_lines_match_the_profile() {
@@ -918,7 +918,7 @@ fn scored(r: &tb_engine::game::LockResult) -> bool {
     r.pc || r.scored_lines >= 4 || spin
 }
 
-/// A3.1 and A8: after a given-up chance the bot does not make up for it at once: its next two pieces score a chance
+/// After a given-up chance the bot does not make up for it at once: its next two pieces score a chance
 /// in at most 15 % of the cases (duels of every training level, `miss` 0.5).
 #[test]
 fn a_given_up_chance_is_not_made_up_at_once() {
@@ -1242,7 +1242,7 @@ fn an_opponent_let_live_is_not_finished_at_once() {
     );
 }
 
-/// A8: the layer compares scores only as ratios, so the weights' scale does not matter. Multiplying every evaluation
+/// The layer compares scores only as ratios, so the weights' scale does not matter. Multiplying every evaluation
 /// weight by 8 is exact in floating point (a power of two): no decision, time or key time changes. Multiplying by 10
 /// rounds the last bit of every score: a near tie may flip (at most 0.5 % of the placements) and a time may round to
 /// the next frame. The one exception is a position in which every move tops out (the score of a loss is a constant).
@@ -1305,7 +1305,7 @@ fn the_scale_of_the_weights_does_not_matter() {
     );
 }
 
-/// A2: a custom profile with the human layer and a misdrop chance slips at the plain flat rate (no difficulty or
+/// A custom profile with the human layer and a misdrop chance slips at the plain flat rate (no difficulty or
 /// danger scaling): over many calm positions the rate of placements other than the exact level's is the misdrop.
 #[test]
 fn a_human_profile_misdrops_at_the_flat_rate() {

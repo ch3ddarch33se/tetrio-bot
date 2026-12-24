@@ -1954,7 +1954,7 @@ time left at the session's measured pace (+25 %). Pitfalls:
   - A round of Quick Play goes to the one that ends higher, as soon as that is certain (2.9). DECISION: while you are
     out and higher and the bot climbs on, "Next round" (or R) computes the rest of its climb at once, then come the
     result and the next round as after any round (after a single game too: you asked for it; a decided series stops at
-    its result). The first rule, whoever is higher at the press has the round, was withdrawn: in the review's 200
+    its result). The first rule, whoever is higher at the press has the round, was withdrawn: in a review's 200
     two-bot matches the seat that was out first was still higher in 30, and the other passed it in 29 of them (the last
     was undecided after 15 minutes). So the button decided the round and not the climb.
   - `Game.skip` computes the rest with the page's own loop, its frames neither held to the clock nor drawn: the round
@@ -2126,7 +2126,7 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
   `profile.json` is the level's matter. `test/pace.test.ts` checks it for all eight training levels as a room plays
   them: through the round player on the library's engine, offline (the bot's answers take no frames, so the load of the
   machine does not count), rounds of two minutes without garbage, 1 000 pieces a level, within 5 %. With the final bot
-  (tag `bot-final`, 2026-12-24; standard error about 1 %): `train-d` +0.2 %, `-c` +2.6 %, `-b` +2.8 %, `-a` +3.1 %, `-s`
+  (2026-12-24; standard error about 1 %): `train-d` +0.2 %, `-c` +2.6 %, `-b` +2.8 %, `-a` +3.1 %, `-s`
   −0.7 %, `-ss` −0.1 %, `-u` −3.4 %, `-x` −2.9 %. `pps` is the pace of the first two minutes (§3.6); later gravity
   forces the pieces and the pace grows. From the fourth minute on a room is quicker than the arena: in a room the piece
   falls from the moment it appears, the arena holds it at the spawn until the bot looks, so with fast gravity it lands
@@ -2165,7 +2165,7 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
   leave options out (the library's note on `room.options`): what is missing there is no reason to sit out, and a round
   refused by the full options of `game.ready` keeps the bot out until the lobby's options change. Of the library's
   presets, default, both Tetra League ones, quickplay and 4wide are played. An option our importer does not know is
-  ignored with a warning line: whether it changes the game cannot be told.
+  ignored with a warning line (DECISION): whether it changes the game cannot be told.
 - **What it let go** (the line after each round) counts `move_info.missed`; a finishing blow is let go by one decision,
   move after move, so moves in a row that report it count once, as in the arena ("1 finishing attack", for the reason
   given there).
@@ -2281,9 +2281,9 @@ Tests (`cd room && bun run test`; plain `bun test` says so and stops, see `troub
   below is several processes with `ROOM_PIECES`, `ROOM_LEVELS`, `ROOM_PRESETS`, `ROOM_CALM`, `ROOM_CALM_LEVELS` and an
   `ROOM_OUT` each.
 
-The long run (2026-12-23, real time, the levels of tag `bot-api`, one process per preset, load averages 10 to 46): 5 616
-pieces in 184 rounds, first to 99, the presets Tetra League, Tetra League season 1, default, Quick Play and 4-wide at
-`train-d`, `-b`, `-s` and `-x`, about 280 pieces each.
+The long run (2026-12-23, real time, the levels as they were then, one process per preset, load averages 10 to 46):
+5 616 pieces in 184 rounds, first to 99, the presets Tetra League, Tetra League season 1, default, Quick Play and 4-wide
+at `train-d`, `-b`, `-s` and `-x`, about 280 pieces each.
 - Pieces that locked elsewhere than suggested: 0. Rounds in which the server's replay of our frames differs: 0. Refused
   keys: 0. Rounds our engine replays exactly: 184 of 184.
 - First plans that failed: 118 of 5 604 (2.1 %). 99 were played with the same keys, 3 frames apart, from then on, 14 in
@@ -2292,22 +2292,22 @@ pieces in 184 rounds, first to 99, the presets Tetra League, Tetra League season
   after 31 frames, `train-d` looks at it after 30 and plans as if it still hung there (the arena holds it). Harmless:
   the piece goes where the bot wanted it, only quicker than the bot meant to be.
 - The bot's answers: median 2 to 19 ms, 99th percentile 5 to 134 ms per match.
-After the merge of the finished bot (2026-12-24, tag `bot-done`, one process per preset, load averages 5.6 to 7.2): 110
-rounds with 2 731 pieces at the same four levels in six rooms, those five presets and default without hard drop. Again 0
-pieces elsewhere than suggested, 0 rounds that differ in the server's replay, 0 refused keys, 0 pieces without a plan,
-and 110 of 110 rounds exact in our engine. 59 of 2 725 first plans failed (2.2 %, 53 of them at `train-d`), none ended
-as a plain drop; no answer came late; answers: median 1 to 11 ms, 99th percentile 4 to 33 ms.
+With a later state of the bot (2026-12-24, one process per preset, load averages 5.6 to 7.2): 110 rounds with 2 731
+pieces at the same four levels in six rooms, those five presets and default without hard drop. Again 0 pieces elsewhere
+than suggested, 0 rounds that differ in the server's replay, 0 refused keys, 0 pieces without a plan, and 110 of 110
+rounds exact in our engine. 59 of 2 725 first plans failed (2.2 %, 53 of them at `train-d`), none ended as a plain drop;
+no answer came late; answers: median 1 to 11 ms, 99th percentile 4 to 33 ms.
 Both runs had the optimizing compiler on. Without it (2026-12-24, one match each through `bun start` itself, side by
 side, load averages 4 to 8): `train-b` 305 pieces in 8 rounds, `train-x` 655 in 12. Once more 0 pieces elsewhere than
 suggested, 0 rounds that differ in the server's replay, 0 refused keys, 0 pieces without a plan, and no late answer;
 answers: median 5 and 11 ms, 99th percentile 25 and 47 ms.
-With the final bot (tag `bot-final`, 2026-12-24, without the compiler, load averages 2 to 17): the default run of the
-tests, 39 rounds with 1 040 pieces, and one match at each of the four levels through `bun start` itself, side by side,
-26 rounds with 1 208. Again 0 pieces elsewhere than suggested, 0 rounds that differ in the server's replay, 0 refused
-keys, 0 pieces without a plan and no late answer; 39 of 39 rounds exact in our engine. 24 and 31 first plans failed, one
-ended as a plain drop; 45 of them at `train-d` (17 of 212 and 28 of 141 pieces): at its new pace no key is due before
-the 38th frame after a lock, and a piece that rests on a stack at the spawn locks by itself after 31, so it is played
-with quicker keys. Answers: median 0 to 21 ms, 99th percentile 1 to 84 ms.
+With the bot as it is now (2026-12-24, without the compiler, load averages 2 to 17): the default run of the tests, 39
+rounds with 1 040 pieces, and one match at each of the four levels through `bun start` itself, side by side, 26 rounds
+with 1 208. Again 0 pieces elsewhere than suggested, 0 rounds that differ in the server's replay, 0 refused keys, 0
+pieces without a plan and no late answer; 39 of 39 rounds exact in our engine. 24 and 31 first plans failed, one ended
+as a plain drop; 45 of them at `train-d` (17 of 212 and 28 of 141 pieces): at its new pace no key is due before the 38th
+frame after a lock, and a piece that rests on a stack at the spawn locks by itself after 31, so it is played with
+quicker keys. Answers: median 0 to 21 ms, 99th percentile 1 to 84 ms.
 
 Assumptions about the real server that the stand-in cannot prove (it was built from the library, not from tetr.io):
 - Sign-in: the JSON transport and a token taken from the browser are accepted (`new`, `session`, `server.authorize`);
