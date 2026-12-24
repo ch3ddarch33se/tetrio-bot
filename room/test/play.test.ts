@@ -1,6 +1,8 @@
 // The round player alone on the library's engine, without a server: frame by frame, each answer of the bot used at
 // the next frame (no clock). Pieces that would lock by themselves before the level's first key, and the targeting.
 import { afterAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Game } from "@haelp/teto/classes";
 import type { BotLink } from "../src/bot";
 import { HANDLING } from "../src/keys";
@@ -13,6 +15,7 @@ import { readyOptions, roomOptions, type Options } from "./options";
 afterAll(() => bots.splice(0).forEach((b) => b.close()));
 
 interface Solo {
+  seed?: number;
   level?: string;
   bot?: BotLink;
   change?: Options;
@@ -23,7 +26,7 @@ interface Solo {
 
 /** Plays until `pieces` pieces have locked (or the board is full); the engine, the player and the keys still down. */
 async function solo(pieces: number, s: Solo) {
-  const player = { seed: 21, gameid: 1, username: "b", handling: { ...HANDLING } };
+  const player = { seed: s.seed ?? 21, gameid: 1, username: "b", handling: { ...HANDLING } };
   const options = readyOptions({ ...roomOptions("tetra league"), ...s.change }, player);
   const e: any = Game.createEngine(options as any, 1, [{ gameid: 1 }, { gameid: 2 }, { gameid: 3 }] as any);
   s.prepare?.(e);
@@ -171,3 +174,34 @@ test("the targeting follows the suggestion: the kill flag and the target's game 
   await solo(3, { bot: { ...real, suggest } as BotLink, opponents, aim });
   expect(calls).toEqual([[false, 9], [true, 9], [false, undefined]]);
 });
+
+test("a bot program started anew in mid-round plays on as the one before: it knows of the well let go", async () => {
+  // a level that lets every open well go, but never two running: what a program knows shows at the next one
+  const p = JSON.parse(readFileSync(join(ROOT, "profile.json"), "utf8"))["train-d"];
+  const profile = { ...p, human: { ...p.human, miss_four_lines: 1, miss_t_spin: 0, miss_spin: 0 } };
+  const options = readyOptions(roomOptions("tetra league"), { seed: 21, gameid: 1, username: "b", handling: {} });
+  const rules = { tetrio_options: options, profile, seed: 4 };
+  const program = async () => {
+    const bot = await startBot();
+    expect((await bot.rules(rules)).type).toBe("ready");
+    return bot;
+  };
+  const one = await program(); // answers everything, by its own memory
+  let bot = await program(); // replaced whenever it has let a well go
+  let replaced = 0;
+  const suggest = async (start: any) => {
+    const reply = await bot.suggest(start);
+    const { well_left, ...own } = start;
+    expect(await one.suggest(own)).toEqual(reply);
+    const m = reply.move_info.missed;
+    if (m?.what !== "chance" || m.lines < 4) return reply;
+    replaced++;
+    bot.close();
+    bot = await program();
+    return reply;
+  };
+  for (let seed = 1; replaced < 5; seed++) {
+    expect(seed).toBeLessThan(20);
+    await solo(300, { seed, level: "train-d", bot: { ...one, suggest } as BotLink });
+  }
+}, 60_000);

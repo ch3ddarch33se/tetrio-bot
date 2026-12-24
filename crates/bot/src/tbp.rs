@@ -148,13 +148,17 @@
 //! - With `"human"`, `move_info` carries `"missed"` when the bot let something go on purpose at this move
 //!   (`SearchInfo::missed`, NOTES.md §3.6), absent otherwise: `{"what": "chance", "piece": "T", "lines": 2, "spin":
 //!   "full", "all_clear": false}` (its best move was four lines, an all clear or a spin that clears and sends a
-//!   line, and it played another; piece and spin spelled as in moves, `lines` as the lock scores them; four lines are
-//!   not let go twice running: the session remembers its own answers since `rules`, by the number of pieces placed, so
-//!   a frontend that sends every position with its own `start` states `pieces`), `{"what": "finish"}` (the
-//!   kill check saw a finishing blow and it let the opponent live: another move than the one that goes for the kill,
-//!   and one that finishes nobody as the boards stand), `{"what": "placement", "loss": 0.31}` (a deliberately weaker
-//!   placement: (best − it) / (best − median root move) over the search scores, two decimals) or `{"what": "skim"}` (a
-//!   single that sends nothing, cleared early where its best move cleared nothing).
+//!   line, and it played another; piece and spin spelled as in moves, `lines` as the lock scores them), `{"what":
+//!   "finish"}` (the kill check saw a finishing blow and it let the opponent live: another move than the one that goes
+//!   for the kill, and one that finishes nobody as the boards stand), `{"what": "placement", "loss": 0.31}` (a
+//!   deliberately weaker placement: (best − it) / (best − median root move) over the search scores, two decimals) or
+//!   `{"what": "skim"}` (a single that sends nothing, cleared early where its best move cleared nothing).
+//! - Four lines are not let go twice running (`Observation::well_left`). The session remembers its own answers since
+//!   `rules`, by the number of pieces placed, so a frontend that sends every position with its own `start` states
+//!   `pieces`. `move_info` carries `"well_left": true` while the last four lines on offer were let go and none have
+//!   been taken since, absent otherwise. A frontend that may go on in mid-game with another session, such as a bot
+//!   program started anew, hands it back: `"well_left"` (bool) in `start` or `play` is what the session then knows
+//!   before that piece (the value after the last answer for an earlier piece), in place of its own memory.
 //! - `error` carries `"reason"` and a human-readable `"detail"`. Reasons: `unsupported_rules` (the rules message
 //!   was rejected; send `rules` again), `invalid_message` (not JSON, no `type`, or a malformed or out-of-range
 //!   attribute), `unexpected_message` (out of order: `start` before `ready`, `suggest`/`play`/`new_piece`/`stop`
@@ -399,7 +403,7 @@ pub struct Session {
     setup: Option<Setup>,
     position: Option<Position>,
     /// `Observation::well_left` from the bot's own answers since `rules` (a frontend may send every position with its
-    /// own `start`).
+    /// own `start`), or as the frontend stated it.
     well: WellMemory,
     quit: bool,
 }
@@ -673,6 +677,7 @@ impl Session {
             ext: Ext,
         }
         let m: Msg = parse(v)?;
+        let well_left = m.ext.well_left;
         let rules = &setup.rules;
         let frame = m.ext.frame.unwrap_or(0);
         let mut pos = Position {
@@ -707,7 +712,7 @@ impl Session {
             zenith: (rules.mode == Mode::QuickPlay).then(ZenithView::default),
         };
         m.ext.apply(rules, &mut pos)?;
-        self.position = Some(pos);
+        self.go_to(pos, well_left);
         Ok(vec![])
     }
 
@@ -744,7 +749,11 @@ impl Session {
                         }
                     }
                 }
-                suggestion(rules.kickset, &s)
+                let mut msg = suggestion(rules.kickset, &s);
+                if self.well.left(obs.pieces + 1) {
+                    msg["move_info"]["well_left"] = json!(true);
+                }
+                msg
             }
         };
         Ok(vec![reply])
@@ -842,14 +851,23 @@ impl Session {
             next.incoming.sort_by_key(|i| i.ready_frame);
             consume(&mut next.incoming, out.tanked);
         }
+        let well_left = m.ext.well_left;
         let frame = m.ext.frame.unwrap_or(next.frame);
         next.multiplier = multiplier_at(rules, frame);
         next.garbage_cap = cap_at(rules, frame);
         next.twenty_g = None;
         next.current = None;
         m.ext.apply(rules, &mut next)?;
-        self.position = Some(next);
+        self.go_to(next, well_left);
         Ok(vec![])
+    }
+
+    /// The position of an accepted `start` or `play`, and the memory of the last open well if it states one.
+    fn go_to(&mut self, pos: Position, well_left: Option<bool>) {
+        if let Some(left) = well_left {
+            self.well.state(pos.pieces, left);
+        }
+        self.position = Some(pos);
     }
 
     fn new_piece(&mut self, v: Value) -> Result<Vec<Value>, Error> {
@@ -901,6 +919,8 @@ struct Ext {
     messiness: Option<[f64; 2]>,
     opponents: Option<Vec<OpponentMsg>>,
     zenith: Option<ZenithMsg>,
+    /// `Observation::well_left` (`WellMemory::state`; not part of the position).
+    well_left: Option<bool>,
 }
 
 /// The `zenith` attribute: the fields present replace the session's.

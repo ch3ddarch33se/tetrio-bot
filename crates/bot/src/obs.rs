@@ -244,6 +244,15 @@ impl WellMemory {
         }
     }
 
+    /// Takes over what a frontend says was known before the piece numbered `piece` (TBP `"well_left"`).
+    pub fn state(&mut self, piece: u32, left: bool) {
+        *self = WellMemory {
+            piece,
+            before: left,
+            after: left,
+        };
+    }
+
     /// Notes the bot's answer for the piece numbered `piece`.
     pub fn note(&mut self, piece: u32, s: &Suggestion) {
         let before = self.left(piece);

@@ -92,6 +92,9 @@ export class RoundPlayer {
   #held = new Set<string>();
   #again = false;
   #reveals: Reveals;
+  /** What the bot knows of the last open well (`well_left`, crates/bot/src/tbp.rs): the piece it answered last, before
+   *  that piece and after it. Goes with every position, for a program started anew in mid-round. */
+  #well = { piece: -1, before: false, after: false };
   #lastLockCells: Cell[] | null = null;
   #nextcount: number;
 
@@ -196,10 +199,12 @@ export class RoundPlayer {
       // the `targeted` IGEs)
       targetedBy: this.senders.length < 2 ? 0 : Math.min(1, this.opponents().filter((o) => o.alive).length)
     });
-    this.hooks.onStart?.(start);
-    const seen = this.opponents().filter((o) => o.live).map((o) => o.gameid); // `start.opponents`, in its order
     const id = ++this.#ask;
     const pieces = this.engine.stats.pieces;
+    const before = pieces === this.#well.piece ? this.#well.before : this.#well.after;
+    if (this.level.human) start.well_left = before;
+    this.hooks.onStart?.(start);
+    const seen = this.opponents().filter((o) => o.live).map((o) => o.gameid); // `start.opponents`, in its order
     this.#phase = "asking";
     this.#again = again;
     bot.suggest(start).then((reply) => {
@@ -207,6 +212,7 @@ export class RoundPlayer {
         if (id === this.#ask) this.onBotLost();
         return;
       }
+      if (reply?.move_info) this.#well = { piece: pieces, before, after: !!reply.move_info.well_left };
       this.#answer = { id, pieces, reply: { ...reply, start, target: seen[reply.move_info?.target] }, again };
     });
   }

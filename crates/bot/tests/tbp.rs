@@ -2517,7 +2517,8 @@ fn tbp_reports_what_was_let_go_and_the_key_times() {
 
 /// L1 over TBP: a frontend that sends every position with its own `start` (the arena's worker, the room connector) gets
 /// the moves of the `Driver` (turbo, the bench), though these depend on what the bot let go before: an open well given
-/// up once is taken the next time. Asking again for the same piece changes nothing, and a new game starts afresh.
+/// up once is taken the next time. Asking again for the same piece changes nothing, and a new game starts afresh. A
+/// session that takes over in mid-game (a bot program started anew) gives the same answers once it is told `well_left`.
 #[test]
 fn a_session_remembers_an_open_well_over_start_messages() {
     let rules = Arc::new(RuleConfig::default());
@@ -2533,15 +2534,14 @@ fn a_session_remembers_an_open_well_over_start_messages() {
         }),
         ..base
     };
-    let mut s = Session::new(Config {
-        profile,
-        ..config(RuleConfig::default())
-    });
-    let ready = one(
-        &mut s,
-        &json!({"type": "rules", "profile": profile, "seed": 5, "randomizer": "seven_bag"}),
-    );
-    assert_eq!(ready["type"], "ready");
+    let session = || {
+        let mut s = Session::new(config(RuleConfig::default()));
+        let msg =
+            json!({"type": "rules", "profile": profile, "seed": 5, "randomizer": "seven_bag"});
+        assert_eq!(one(&mut s, &msg)["type"], "ready");
+        s
+    };
+    let mut s = session();
     let w = WeightSets::default().for_rules(&rules);
     let (mut left, mut taken) = (0, 0);
     for seed in 1..=4 {
@@ -2550,7 +2550,7 @@ fn a_session_remembers_an_open_well_over_start_messages() {
         let mut d = tb_bot::Driver::new(bot, 0, profile.pps);
         // the session's answer to the observation whose move waits for its frame
         let mut asked: Option<Value> = None;
-        let mut before = false;
+        let (mut before, mut known) = (false, false);
         while m.game(0).pieces() < 200 {
             let Some(f) = d.due(&m) else { break };
             m.advance_to(f);
@@ -2572,6 +2572,15 @@ fn a_session_remembers_an_open_well_over_start_messages() {
                     one(&mut s, &json!({"type": "suggest"})),
                     "sent again"
                 );
+                let (mut other, mut told) = (session(), start);
+                told["well_left"] = json!(known);
+                silent(&mut other, &told);
+                assert_eq!(
+                    first,
+                    one(&mut other, &json!({"type": "suggest"})),
+                    "another session"
+                );
+                known = first["move_info"].get("well_left").is_some();
                 asked = Some(first);
             }
             let Some(want) = d.think(&m) else { continue };
@@ -2588,6 +2597,7 @@ fn a_session_remembers_an_open_well_over_start_messages() {
             assert_eq!(missed, want.info.missed.is_some(), "{at}: {got}");
             if want.info.chance == Some(tb_bot::Chance::FourLines) {
                 assert!(!(missed && before), "{at}: left twice running");
+                assert_eq!(known, missed, "{at}: {got}");
                 before = missed;
                 left += missed as u32;
                 taken += !missed as u32;
