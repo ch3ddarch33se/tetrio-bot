@@ -1,10 +1,11 @@
 // The game lifecycle with bot seats: pause / resume / reset of a realtime match (its bot workers) and of a turbo one,
 // and switching modes while a game runs: the old match's workers end and none of its frames shows up afterwards;
 // a match ended right after Start, while its workers still load, cancels none of their requests, the next match
-// takes them over and plays; 20 such matches of 16 bots never leave more workers alive than one pool.
-// Workers are counted by the browser (Playwright's page.workers()), and in the last test by the page as well.
+// takes them over and plays; 20 such matches of 16 bots never leave more workers alive than one pool; the tests' own
+// stepped clock goes on after a match that stops while a bot still thinks.
+// Workers are counted by the browser (Playwright's page.workers()), and in one test by the page as well.
 
-import { test, expect, open, boards, frames } from './fixtures.js';
+import { test, expect, open, boards, frames, steppedClock } from './fixtures.js';
 
 const hook = (page) =>
   page.evaluate(() => ({
@@ -242,4 +243,26 @@ test('switching modes while a game runs: the old workers end, no frame of the ol
   await page.waitForFunction(() => window.__arena.frame >= 300 || window.__arena.finished);
   const end = await hook(page);
   expect(end.pieces.every((p) => p > 0)).toBe(true);
+});
+
+test('the stepped clock goes on after a match that stops while a bot still thinks', async ({ page }) => {
+  // `hard` on seed 6: a bot is asked for a move in the last of 600 frames, and its worker ends before it has answered
+  const step = await steppedClock(page, '?mode=duel&preset=tetra-league-s2&seed=6&profile=hard&maxframes=600');
+  await page.evaluate(() => {
+    const { terminate } = window.Worker.prototype;
+    window.Worker.prototype.terminate = function () {
+      window.__left ??= window.__requests;
+      terminate.call(this);
+    };
+  });
+  const play = async () => {
+    await page.evaluate(() => window.__arena.start());
+    while ((await step()) === 'running');
+    return page.evaluate(() => [window.__arena.state, window.__arena.snapshot()]);
+  };
+  const [state, snapshot] = await play();
+  expect([state, snapshot.frame]).toEqual(['stopped', 600]);
+  expect(await page.evaluate(() => window.__left), 'requests open at the stop').toBeGreaterThan(0);
+  // Start deals the same seed again: the same game, no answer late
+  expect(await play()).toEqual([state, snapshot]);
 });
