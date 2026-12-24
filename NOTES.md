@@ -1404,11 +1404,11 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
   | train-u | 3.6, 3 % | 5.9, 4 % | 13.9, 62 % | 40 % | 5.7 / 5.0 + 1.7 | 72 % | 2.1 % | 0.0 % |
   | train-x | 4.0, 2 % | 6.5, 3 % | 15.1, 65 % | 44 % | 6.3 / 5.0 + 1.4 | 72 % | 1.6 % | 0.0 % |
 
-  The calm games: the pace of the first two minutes against `pps` (asked: within 5 %) and over all 300 pieces; top outs
-  (asked: at most 5 % at -d, 2 % at -c, 1 % at -b, 0.5 % from -a up); slow pieces (longer than 1.75 × fpp); how many of
-  them are deliberate deviations (asked: at most 60 % from -b up); how often a T-spin or all clear on offer made a slow
-  piece, taken / given up (asked: the same). Last column: score in duels against the level below (200 games, seeds from
-  92000001, asked: 0.6).
+  The calm games (at train-ss 1 600 more for the top outs): the pace of the first two minutes against `pps` (asked:
+  within 5 %) and over all 300 pieces; top outs (asked: at most 5 % at -d, 2 % at -c, 1 % at -b, 0.5 % from -a up); slow
+  pieces (longer than 1.75 × fpp); how many of them are deliberate deviations (asked: at most 60 % from -b up); how
+  often a T-spin or all clear on offer made a slow piece, taken / given up (asked: the same). Last column: score in
+  duels against the level below (200 games, seeds from 92000001, asked: 0.6).
 
   | level | `pps` | first two minutes | over 300 pieces | top outs | slow pieces | deliberate | slow, taken / given up | vs one below |
   |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -1417,7 +1417,7 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
   | train-b | 1.1 | 1.10 (+0.1 %) | 1.13 (+2.7 %) | 2 of 1 000 | 2.4 % | 36 % | 28 / 28 % | 0.895 |
   | train-a | 1.32 | 1.33 (+0.6 %) | 1.34 (+1.4 %) | 3 of 1 000 | 3.5 % | 24 % | 41 / 39 % | 0.730 |
   | train-s | 1.6 | 1.57 (-1.6 %) | 1.58 (-1.1 %) | 3 of 1 000 | 5.1 % | 26 % | 44 / 46 % | 0.800 |
-  | train-ss | 2 | 2.01 (+0.7 %) | 2.01 (+0.6 %) | 2 of 400 | 5.2 % | 21 % | 36 / 34 % | 0.725 |
+  | train-ss | 2 | 2.01 (+0.7 %) | 2.01 (+0.6 %) | 4 of 2 000 | 5.2 % | 21 % | 36 / 34 % | 0.725 |
   | train-u | 2.333 | 2.30 (-1.5 %) | 2.30 (-1.6 %) | 0 of 300 | 4.7 % | 20 % | 34 / 37 % | 0.765 |
   | train-x | 2.86 | 2.81 (-1.9 %) | 2.81 (-1.9 %) | 0 of 300 | 3.9 % | 15 % | 28 / 28 % | 0.790 |
 
@@ -1941,12 +1941,12 @@ ShouldFallFaster (rotation resets > lock resets + 15), input during a lost life.
   comes near this height.
 
 **Bot**
-- Training levels (3.6, measured 2026-12-24): every level is inside its bounds, two of them only just. train-d attacks
-  9.7 % more than its rank (asked: within 10 %, standard error 1.5) and 4.3 % of its calm games top out (asked: at most
-  5 %); what lowers the one raises the other. train-ss topped out in 2 of 400 calm games (asked: at most 0.5 %). The
-  levels clear more garbage than their ranks (VS 12 to 20 % higher from train-d to -b). train-d and -c get faster from
-  about the fourth minute, because gravity then forces their pieces: nothing keeps a piece alive on the ground with
-  small moves, as a person would.
+- Training levels (3.6, measured 2026-12-24): every level is inside its bounds, train-d only just: it attacks 9.7 % more
+  than its rank (asked: within 10 %, standard error 1.5; 8.7 and 8.3 % on two other sets of seeds) and 4.3 % of its calm
+  games top out (asked: at most 5 %; 4.5 % on 2 000 others); what lowers the one raises the other. The levels clear more
+  garbage than their ranks (VS 12 to 20 % higher from train-d to -b). train-d and -c get faster from about the fourth
+  minute, because gravity then forces their pieces: nothing keeps a piece alive on the ground with small moves, as a
+  person would. From train-b up a level still attacks two to three times as much per piece in danger as out of it.
 - `Sim` approximations (3.3): "rng" rounding to nearest; hole columns of the queued lines entering after the root
   drawn with the messiness chances and `nosame` / `center` (sim.rs `determinise` / `pick_column`; wound lines
   uniform), without Quick Play's `garbagefavor` or Volatile reversed's column drawn one ahead (Double Hole's second
