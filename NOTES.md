@@ -1739,11 +1739,12 @@ time left at the session's measured pace (+25 %). Pitfalls:
     so the page goes on painting (19 such rounds in the three browsers on a busy machine: longest gap between two
     animation frames 19 ms at the median, 131 ms at most). A second of game time takes about 0.01 s with `train-b` and
     `train-s`, 0.04–0.15 s with `hard` and 0.26–0.29 s with `expert` (100 000 nodes a piece; all 15 minutes would be
-    some four minutes): measured on 2026-12-23 in the three browsers at load averages of 36 to 95. A level that thinks
-    by the clock (`max`) would take as long as the wait: it plays the rest at turbo's 20 000 nodes. At PPS "max" the
-    rest is played a piece a frame, as in turbo (a round waited for goes there as fast as the machine thinks). DECISION:
-    a rest still undecided after 15 minutes of game time (`MORE_MINUTES`) goes by the heights at that point, and the
-    result says so (seen in the three browsers with `train-s` at 0.5 PPS: 3.3 s of computing).
+    some four minutes): measured on 2026-12-23 in the three browsers (`expert` in Chromium and WebKit only) at load
+    averages of 36 to 95. A level that thinks by the clock (`max`) would take as long as the wait: it plays the rest at
+    turbo's 20 000 nodes. At PPS "max" the rest is played a piece a frame, as in turbo (a round waited for goes there as
+    fast as the machine thinks). DECISION: a rest still undecided after 15 minutes of game time (`MORE_MINUTES`) goes by
+    the heights at that point, and the result says so (seen in the three browsers with `train-s` at 0.5 PPS: 3.3 s of
+    computing).
   - Whether the answers come in time at 60 Hz (Chromium, the same busy machine): `train-x` played none of 138 moves
     late; `hard`, climbing alone, 9 of 140, by one or two frames. Against a player `hard` and `expert` are often late
     (by 0.7 and 2.4 frames on average), because the match has changed by the frame of the move and they are asked again.
