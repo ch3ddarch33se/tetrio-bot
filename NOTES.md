@@ -2191,6 +2191,10 @@ rounds with 2 731 pieces at the same four levels in six rooms, those five preset
 pieces elsewhere than suggested, 0 rounds that differ in the server's replay, 0 refused keys, 0 pieces without a plan,
 and 110 of 110 rounds exact in our engine. 59 of 2 725 first plans failed (2.2 %, 53 of them at `train-d`), none ended
 as a plain drop; no answer came late; answers: median 1 to 11 ms, 99th percentile 4 to 33 ms.
+Both runs had the optimizing compiler on. Without it (2026-12-24, one match each through `bun start` itself, side by
+side, load averages 4 to 8): `train-b` 305 pieces in 8 rounds, `train-x` 655 in 12. Once more 0 pieces elsewhere than
+suggested, 0 rounds that differ in the server's replay, 0 refused keys, 0 pieces without a plan, and no late answer;
+answers: median 5 and 11 ms, 99th percentile 25 and 47 ms.
 
 Assumptions about the real server that the stand-in cannot prove (it was built from the library, not from tetr.io):
 - Sign-in: the JSON transport and a token taken from the browser are accepted (`new`, `session`, `server.authorize`);
