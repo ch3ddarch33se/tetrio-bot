@@ -118,10 +118,12 @@ function watchLocks(e: any): { frame: number; cells: Cell[] }[] {
 }
 
 /** Builds the key events of `inputs`, input i pressed no earlier than frame `at[i]` (absolute; the copy starts at
- *  `engine.frame`), by playing them on a copy: a shift held for das is released once the piece stands at the wall,
- *  a soft drop step is one subframe, a sonic drop repeats steps until the piece stands on the floor (and, as the
- *  last input when hard drop is off, stays down until the piece locks). Returns the plan or why it cannot be. */
-export function planKeys(engine: any, inputs: Input[], at: number[], maxFrames = 600): Plan | string {
+ *  `engine.frame`), by playing them on a copy: a shift held for das is released once the piece stands at the wall
+ *  (`taps`: single taps to the wall instead, which take no frames and give gravity no time), a soft drop step is one
+ *  subframe, a sonic drop repeats steps until the piece stands on the floor (and, as the last input when hard drop is
+ *  off, stays down until the piece locks). Returns the plan or why it cannot be. */
+export function planKeys(engine: any, inputs: Input[], at: number[], taps = false): Plan | string {
+  const maxFrames = 600;
   const sim = copyEngine(engine);
   const locks = watchLocks(sim);
   const start = sim.frame;
@@ -139,8 +141,9 @@ export function planKeys(engine: any, inputs: Input[], at: number[], maxFrames =
   };
   const press = (type: KeyEvent["type"], key: string, subframe: number) =>
     frameKeys.push({ type, frame: sim.frame, data: { key, subframe: round1(subframe) } });
-  const preview = () => {
+  const preview = (gravity = true) => {
     const c = copyEngine(sim);
+    if (!gravity) c.dynamic.gravity.set(0);
     c.tick(frameKeys);
     return c;
   };
@@ -163,6 +166,10 @@ export function planKeys(engine: any, inputs: Input[], at: number[], maxFrames =
       case "das_left":
       case "das_right": {
         const dx = input === "das_left" ? -1 : 1;
+        if (taps) {
+          for (let n = 0; n < sim.board.width && !blocked(preview(false), dx, 0); n++) tap(key);
+          break;
+        }
         if (sub > 0.8) commit();
         press("keydown", key, sub);
         let held = 0;

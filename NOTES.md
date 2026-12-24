@@ -556,6 +556,13 @@ crate is named.
   zenith_ally / zenith_allyexpert / zenith_isshadowedside, TEMP_zenith_rng, bagtype zenith without zenith. The base
   Quick Play option set imports onto preset `quick-play` exactly (tests: tetrio.rs
   `quick_play_options_are_the_quick_play_preset`, `quick_play_mods`, `quick_play_grace_table_and_bag`).
+- **Importer for a live room** `RuleConfig::from_tetrio_options_ignoring_unknown` (TBP `tetrio_options`, §3.8 and §5b):
+  the same rules, but options the importer does not know are left out and returned, sorted, instead of refused; a
+  known option with a value the engine lacks is refused as above. Both read the options with one function, which this
+  change split. Compared on 2026-12-23 with the version before the split, built beside it: the 13 importer tests of
+  `crates/engine/tests/tetrio.rs`, 21 318 objects with one option set (209 names, 8 258 accepted), 60 000 generated
+  objects with several (47 189 accepted, 5 899 with an unknown name) and the ten room presets of the client library
+  gave the same rules and the same messages every time. No intended difference in `from_tetrio_options`.
 
 ### 2.9 Quick Play (Quick Play 2 / Zenith tower)
 
@@ -1369,6 +1376,8 @@ The protocol and every extension are documented at the top of `crates/bot/src/tb
   (`targeted_by`); Quick Play has none. A Quick Play frontend sends `incoming` (with its phases), `entering` and
   `entry_locked_until` with every `play`, and the session's counters then match the engine's over whole games
   (tests/tbp.rs, both cases).
+- `rules` takes a TETR.IO game's options as they are (`"tetrio_options"`, §2.8) instead of a `"ruleset"`; `ready` then
+  names the options it ignored (`"ignored"`). For the room connector (§5b).
 - Messages of unknown type are ignored (spec); malformed, out-of-range or out-of-order messages get `{"type":"error",
   "reason","detail"}` and change nothing, except a rejected `rules`, which leaves no rules in force. Reasons:
   unsupported_rules, invalid_message, unexpected_message, invalid_position, invalid_move, invalid_piece. A

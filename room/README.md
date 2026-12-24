@@ -66,9 +66,9 @@ Ctrl-C leaves the room and closes the connection.
 
 ## Levels
 
-`d` … `x` stand for the levels `train-d` … `train-x` of `profile.json`; any other level name of that file works too.
-The bot is paced by the level: it waits as long as the level's player would before it looks at a piece, and presses
-its keys at the times the level gives.
+`d` … `x` stand for the levels `train-d` … `train-x` of `profile.json`, which play like people of the TETR.IO League
+ranks D to X (main README, *Difficulty*). The level decides how long each piece takes, when its keys are pressed and
+what the bot lets go on purpose. Any other level name of `profile.json` works too, for example `hard`.
 
 ## What it does each round
 
@@ -79,11 +79,13 @@ its keys at the times the level gives.
   rotation systems than SRS / SRS+ / SRS-X / TETRA-X, room handling, level gravity, Quick Play rules, bombs, and a few
   garbage options the library does not model (`classic`, `arcade`, `delays`, `royale` and `bombs` presets).
 - It plans every piece's keys and plays them on a copy of the library's engine first; only a plan that ends in the
-  bot's chosen cells is sent. A plan that fails is retried, then the bot is asked again, then a plain drop is played.
+  bot's chosen cells is sent. A plan that fails (the piece would lock too early) is tried again with quicker keys,
+  then the bot is asked again, then a plain drop is played.
+- With three or more players it sets the bot's targeting: eliminations when it sees a finishing blow, else even.
 - It spectates the opponents and gives the bot only what a player sees: the board, hold, the previews, the garbage
   bar and the opponents' boards; never the rest of the queue.
 - After each round it prints the result and series score, PPS, APM, VS and what the bot let go, for example
-  "Let go: 3 T-spins, 1 quad; 2 weak placements."
+  "Let go: 3 T-spins, 1 quad; 2 weak placements; 5 early line clears."
 - If the bot program stops, it is restarted once per round; if it stops again the bot sits out.
 - A lost connection is tried again at most 3 times, after growing pauses; then the program stops.
 

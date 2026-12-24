@@ -18,10 +18,11 @@ import { copyEngine, planKeys, HANDLING, type Input } from "../src/keys";
 import { boardText, type Cell } from "../src/pieces";
 import { readyOptions, roomOptions, type Options } from "./options";
 import { offlineFetch, OfflineWebSocket } from "./preload";
-import { fixGarbageOrder } from "../src/garbage";
+import { fixGarbageOrder, fixSentCount } from "../src/garbage";
 
 // the stand-in plays as TETR.IO does (src/garbage.ts)
 fixGarbageOrder(GarbageQueue);
+fixSentCount(Engine);
 
 export interface Account {
   id: string;

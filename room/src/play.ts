@@ -51,7 +51,7 @@ export interface PieceRecord {
   lockFrame?: number;
   plannedLock: number;
   /** "asked" (as the bot timed it), "hurried" (the same keys from now on, `KEY_FRAMES` apart), "at once" (all in one
-   *  frame), "again" (asked again), "plain" (a plain drop). */
+   *  frame, taps for held shifts), "again" (asked again), "plain" (a plain drop). */
   how: "asked" | "hurried" | "at once" | "again" | "plain";
   /** Frames the first key was later than the bot asked (its answer came late). */
   late: number;
@@ -241,7 +241,7 @@ export class RoundPlayer {
       ["at once", inputs.map(() => frame)]
     ];
     for (const [how, at] of attempts) {
-      const plan = planKeys(e, inputs, at);
+      const plan = planKeys(e, inputs, at, how === "at once");
       const why = typeof plan === "string" ? plan : checkPlan(e, plan, intended);
       if (why === null) {
         rec.how = again ? "again" : how;

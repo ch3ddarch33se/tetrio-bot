@@ -3,6 +3,7 @@
 // one named player (`owner`); any other chat is ignored, never run, evaluated or passed on.
 // The client class without the package's entry point: that one asks registry.npmjs.org for a newer version on import.
 import { Client } from "@haelp/teto/src/classes/client/index.ts";
+import { Engine } from "@haelp/teto/src/engine/index.ts";
 import { GarbageQueue } from "@haelp/teto/src/engine/garbage/index.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,9 +11,10 @@ import type { BotLink } from "./bot";
 import { HANDLING } from "./keys";
 import type { OpponentSource } from "./observe";
 import { RoundPlayer, type Level, type PieceRecord, type RoundHooks } from "./play";
-import { fixGarbageOrder } from "./garbage";
+import { fixGarbageOrder, fixSentCount } from "./garbage";
 
 fixGarbageOrder(GarbageQueue);
+fixSentCount(Engine);
 
 /** `game <name>`: the library's room presets (classes/room/presets.ts). */
 export const GAMES: Record<string, string> = {
@@ -135,6 +137,10 @@ export class Connector {
   #roundNo = 0;
   /** Game ids of this round's players who are out, as the server reported them. */
   #out = new Set<number>();
+  /** DECISION: a new random seed for the bot every round. It draws its deliberate mistakes and the wander of its pace
+   *  from its seed, the piece number and the frame; with the program's constant seed every round would repeat them
+   *  at the same pieces. Not the game's seed, which no player sees. */
+  #seed = 0;
   #ready: { options: any } | null = null;
   #started: any = null;
   #stopping = false;
@@ -311,7 +317,8 @@ export class Connector {
     this.#restartsThisRound = 0;
     const o = me.options;
     const limit = libraryLimit(o);
-    const reply = limit ? null : await this.bot.rules({ tetrio_options: o, profile: this.level.name });
+    this.#seed = crypto.getRandomValues(new Uint32Array(1))[0];
+    const reply = limit ? null : await this.#roundRules(o);
     this.cfg.hooks?.onRules?.(o, reply);
     if (limit || reply?.type !== "ready") {
       const why = limit
@@ -333,6 +340,10 @@ export class Connector {
     );
     this.#ready = { options: o };
     this.#begin();
+  }
+
+  #roundRules(options: any): Promise<any> {
+    return this.bot!.rules({ tetrio_options: options, profile: this.level.name, seed: this.#seed });
   }
 
   #roundStart(setTick: (f: any) => void, engine: any) {
@@ -435,7 +446,7 @@ export class Connector {
       this.bot = await this.cfg.startBot();
       this.#watchBot();
       const o = this.client?.game?.self?.options;
-      if (o) await this.bot.rules({ tetrio_options: o, profile: this.level.name });
+      if (o) await this.#roundRules(o);
       this.player?.botRestarted();
     } catch {
       this.bot = null;

@@ -84,6 +84,26 @@ test("a piece that would lock before the bot's first key: the same keys earlier,
   }
 });
 
+test("fast gravity: a held shift during which the piece would fall past a gap is tapped instead", async () => {
+  // a wall of 19 rows between the piece and the left columns: the O stands on row 19 when the answer comes, and falls
+  // three rows in the two frames a shift is held
+  const prepare = (e: any) => {
+    e.initiatePiece("o");
+    for (let y = 0; y < 19; y++) e.board.state[y][2] = { mino: "gb", connections: 0 };
+  };
+  const suggest = async () => ({
+    type: "suggestion",
+    moves: [{ location: { type: "O", orientation: "north", x: 0, y: 0 }, spin: "none" }],
+    move_info: { inputs: ["das_left", "hard_drop"] }
+  });
+  const bot = { ...(await startBot()), suggest } as unknown as BotLink;
+  const { p } = await solo(1, { level: "x", bot, prepare, change: { g: 1.5, gincrease: 0 } });
+  played(p);
+  expect(p.failures.length).toBe(1);
+  expect(p.records[0].how).toBe("at once");
+  expect(cellSet(p.records[0].cells)).toBe("0,0 0,1 1,0 1,1");
+});
+
 test("the targeting follows the suggestion: the kill flag and the target's game id", async () => {
   const real = await startBot();
   const calls: any[] = [];

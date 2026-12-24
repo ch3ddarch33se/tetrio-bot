@@ -315,6 +315,32 @@ test("the bot program dies: restarted once, then the bot sits out", async () => 
   allExpected(server);
 }, 90_000);
 
+test("a new seed for the bot every round, the same one after a restart, never the game's", async () => {
+  const rules: any[] = [];
+  const recording = async (): Promise<BotLink> => {
+    const b = await startBot();
+    return { ...b, rules: (m: any) => (rules.push(m), b.rules(m)) };
+  };
+  const seeds = () => rules.filter((m) => m.seed !== undefined).map((m) => m.seed); // the lobby checks have none
+  const { server, connector, out } = use(setup({ preset: "tetra league", ft: 9, startBot: recording }));
+  server.rivalHp = Infinity;
+  server.garbageEvery = [1e9, 1e9];
+  await connector.connect();
+  server.startGame(server.rooms.get("ABCD")!);
+  await until(() => (connector.player?.records.length ?? 0) >= 1, 30_000, "a piece");
+  process.kill(connector.bot!.pid, "SIGKILL");
+  await until(() => seeds().length === 2, 10_000, "the restarted bot's rules");
+  expect(seeds()[1]).toBe(seeds()[0]);
+  server.endGame();
+  await until(() => connector.room!.state === "lobby", 5_000, "the lobby");
+  server.startGame(server.rooms.get("ABCD")!);
+  await until(() => out.some((l) => l.startsWith("Round 2:")), 10_000, "the second round");
+  expect(seeds().length).toBe(3);
+  expect(seeds()[2]).not.toBe(seeds()[0]);
+  for (const m of rules) if (m.seed !== undefined) expect(m.seed).not.toBe(m.tetrio_options.seed);
+  allExpected(server);
+}, 90_000);
+
 test("a slow bot: its keys come late, every placement is still the intended one", async () => {
   const slow = async (): Promise<BotLink> => {
     const b = await startBot();
