@@ -145,7 +145,8 @@
 //!   (`SearchInfo::missed`, NOTES.md §3.6), absent otherwise: `{"what": "chance", "piece": "T", "lines": 2, "spin":
 //!   "full", "all_clear": false}` (its best move was four lines, an all clear or a spin that clears and sends a
 //!   line, and it played another; piece and spin spelled as in moves, `lines` as the lock scores them; four lines are
-//!   not let go twice running, which the session remembers from its own answers since `rules`), `{"what": "finish"}` (the
+//!   not let go twice running: the session remembers its own answers since `rules`, by the number of pieces placed, so
+//!   a frontend that sends every position with its own `start` states `pieces`), `{"what": "finish"}` (the
 //!   kill check saw a finishing blow and it let the opponent live: another move than the one that goes for the kill,
 //!   and one that finishes nobody as the boards stand), `{"what": "placement", "loss": 0.31}` (a deliberately weaker
 //!   placement: (best − it) / (best − median root move) over the search scores, two decimals) or `{"what": "skim"}` (a

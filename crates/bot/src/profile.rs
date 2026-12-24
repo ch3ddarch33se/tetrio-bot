@@ -338,13 +338,13 @@ impl Profiles {
             p(6.0, 150, 0, 0, 12, 0.0, 0.0, 0.0, 0.0),
             // the training levels, rank D to X (calibration: NOTES.md §3.6): pps, nodes, width, depth, mean difficulty
             training(
-                0.65,
+                0.64,
                 4_000,
                 128,
                 1,
-                0.379,
+                0.374,
                 Lets {
-                    miss: [0.77, 0.25, 0.8, 1.0],
+                    miss: [0.77, 0.2, 0.85, 1.0],
                     in_danger: true,
                     weaker: (0, 1.0),
                     skim: 1.0,

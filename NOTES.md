@@ -1205,7 +1205,8 @@ medium 1.6 PPS, 6 000, 64, 4, 0.4, 0.2, 0.015, 0.1, no kill logic, no tail; hard
 no errors. Eight training levels follow them (DECISION: the levels with the human layer
 below), one per TETR.IO League rank from D to X: `train-d`, `train-c`, `train-b`, `train-a`, `train-s`, `train-ss`,
 `train-u`, `train-x`. Each aims at its rank's average PPS and APM in duels, not at the rank's strength; table under
-*Training levels by rank* below. No noise, temperature, misdrop or finesse error; spins, hold, kill logic and tail on.
+*Training levels by rank* below. No noise, temperature, misdrop or finesse error; spins, hold and kill logic on, the
+tail from train-b up.
 All have hold and diversity 4. A level is node-bound or time-bound (DECISION): exactly one of `nodes` and
 `think_ms` is positive, and `Profile::validate` refuses both or neither in one message naming the level, both fields
 and the rule (a patch that gives one of them, TBP `rules.profile` or a bench SPEC, sets the other to 0:
@@ -1261,8 +1262,9 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
     memory, the only one of the layer: `Observation::well_left`, which the seat's `Driver` and the TBP session fill
     from the bot's own answers (`obs::WellMemory`; asking again for the same piece changes nothing), so `Bot::suggest`
     stays a function of (seed, observation), and a frontend that sends every position with its own `start` gets the same
-    game (test `a_session_remembers_an_open_well_over_start_messages`). An open well that is also a finishing blow goes
-    by the next item: while an opponent is let live it may be passed over more than once, reported as `finish`.
+    game (test `a_session_remembers_an_open_well_over_start_messages`; a match switched between turbo and realtime
+    midway forgets the last well). An open well that is also a finishing blow goes by the next item: while an opponent
+    is let live it may be passed over more than once, reported as `finish` (@@TWICE@@).
   - *A finishing blow let go* (`Missed::Finish`, `miss`): the kill check (§3.5) found one and the bot decides to let
     the opponent live, one draw per run of 7 pieces (`FINISH_RUN`), so that the decision holds while the blow is on.
     DECISION (2026-12-23): let go means let go. The main search still goes for the kill: its best is the move the bot
@@ -1303,8 +1305,8 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
     plies (attack per piece in duels at `skim` 0 / 0.5 / 1: train-d's old search 0.796 / 0.768 / 0.778, train-c's 0.823
     / 0.784 / 0.771, train-b's 0.837 / 0.797 / 0.748; no top outs; singles 52 → 55 % of the clears), because a
     well-planned stack has a plain line to clear in only 3 % of its moves. A search of two plies has one in 13 to 16 %:
-    calm solo attack per piece 0.688 / 0.350 / 0.161, still no top outs in 200 games. Hence the levels that skim plan
-    two plies (train-c to train-s) or one (train-d).
+    calm solo attack per piece 0.688 / 0.350 / 0.161, still no top outs in 200 games. Hence the levels that skim much
+    plan two plies (train-c to train-a) or one (train-d).
   - Decision difficulty `bot::difficulty` ∈ [0, 1] of the position, taken from the search's best move whatever is
     played (DECISION, 2026-12-24; before, a deliberate mistake was the hardest decision, so that 84 to 99 % of the
     long pauses announced one): 0.25 × min(keys − 2, 4) / 4 (keys of its path, the drop included) + 0.2 if it tucks (a
@@ -1401,45 +1403,47 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
   | train-u | 2204 m | 35.6 s (0 %) | 337 521 |
   | train-x | 3048 m | 30.3 s (0 %) | 502 889 |
 
-  - What the levels are made of (`profile.json`): `pps`, the search (train-d one ply, 128 wide, 8 000 nodes; train-c to
-    train-s two; -ss four, -u five, -x six; the tail adds the next piece), `skim` (1 at -d, -c, -b, 0.8 at -a, 0.2 at
-    -s, 0 above), `miss`, weaker placements (none at -d, small ones, `mistake_size` 0.6, in one of 20 pieces at -c,
-    average ones in one of 12 at -b and -a, 14, 16, 18 and 20 above). Kept believable: `miss` at most 0.8,
-    `mistake_every` 0 or at least 4.
-  - **train-d attacks 62 % more than rank D** (per piece 0.254 against 0.157), and train-c 13 % more than rank C (next
-    item): the two rows that are not met. On a calm board train-d plays its rank, 0.17 attack per piece. But a sixth of
-    its pieces fall in danger (the stack above two thirds of the field), where it lets nothing go by design: there it
-    takes every quad and spin and digs in combos, 0.69 per piece. And its duels last four minutes, because it does not
-    throw games. By minute, attack per piece 0.07, 0.15, 0.25, 0.31, 0.52 (100 matches): half of its rank's in the
-    first, its rank's in the second, above it once the boards fill up; after the third minute the garbage multiplier
-    rises as well. (Assumed: people of rank D top out earlier. The published averages carry no game length.) Tried,
-    each with 60 to 300 duels and 400 to 1 000 calm solo games: *the piece in hand only* (one ply, no tail) comes
-    closest, 0.15 to 0.21 per piece for `miss` 0.8 to 0, but cannot dig itself out of a high stack: 32 of 400 calm
-    games topped out at `miss` 0.8; 42, 17 and 8 of 1 000 at 0.3, 0.15 and 0 (allowed: 5). *Two plies over a few moves*
-    (width 4, 8, 16) topped out in 31, 21 and 11 of 400: a narrow search leaves few lines to skim. *Two plies without
-    hold*: 0.16 and 0.17 per piece at `miss` 0.8 and 0.5, VS as the rank's, but 72 and 38 of 600 topped out. *Slower
-    under danger* (`pressure` 1.5 and 3 instead of 0.4): no clear effect (0.24 and 0.25). *Two plies and the tail*, the
-    level before this one: 0.28 to 0.29, 80 to 86 % too much, and train-c scored only 0.53 and 0.68 against it.
-    DECISION: one ply and the tail. It plans the piece in hand and the next one: the least attack among the searches
-    that still defend themselves, and a clear step below train-c. Its `miss` 0.77 lies between two limits: at 0.8, 0.7
-    and 0.62 it topped out in 4, 8 and 11 of 1 000 calm games, and spins, quads and all clears made 43, 48 and 50 % of
-    its attack (asked: 45). The difference to the row stays and is documented.
-  - train-c is 13 % over its APM (asked: 10), like train-d because of its pieces in danger: a quarter of them, with
-    58 % of its attack. `miss` 0.8 and `skim` 1 are at their bounds, so what is left is the pace and the weaker
-    placements. With an average one in 12 pieces it was 7 to 12 % over (four sets of seeds) and topped out in 9 of
-    1 200 calm games (allowed: 6); with a smaller one in 20, as it ships, 11 to 13 % over (three sets) and 3 of 1 800.
-    Its `pps` went from 0.952 to 0.885, which puts its PPS 3.7 % below the rank's; less would leave that row. Two
-    pieces planned, like train-d, should meet the APM (train-d's 0.25 per piece), but then only speed would set the two
-    levels apart. DECISION: as it is, it beats train-d clearly.
-  - The bag-expectation tail (`speculate`, from 8 000 nodes on) is what lets a shallow search defend itself: two plies
-    with `miss` 0.8 and `skim` 1 topped out in 2 of 600 calm games with it, in 10 without. Weaker placements cost the
-    most: the two-ply train-d topped out in 7 of 1 000 games with one in 20 pieces and in 1 of 1 000 without, so
-    train-d has none.
-  - train-s skims a little (0.2) although three plies or no skimming would do for its APM: without it a third of its
-    attack came from plain clears (style 64 %).
-  - The fit: damped steps on 100 duels and 60 calm solo games a round: `miss` moves the attack per piece, `pps` the PPS
-    in duels (danger slows a level, so `pps` is above the rank's at the low levels), `mean_difficulty` the calm pace.
-    `bench duel`, `bench solo` and `bench quickplay` print every figure above.
+  - What the levels are made of (`profile.json`): `pps`; the search (train-d one ply and train-c two, both with 4 000
+    nodes and no tail; -b and -a two and -s and -ss three with 8 000 and the tail; -u four with 10 000, -x five with
+    16 000); and what they let go:
+
+    | level | four lines | T-spins, all clears | other spins | finishing blows | weaker placement: at most one in (size) | `skim` |
+    |---|---:|---:|---:|---:|---:|---:|
+    | train-d | 0.2 | 0.85 | 1 | 0.77 | – | 1 |
+    | train-c | 0.15 | 0.5 | 1 | 0.8 | 20 (0.6) | 1 |
+    | train-b | 0.1 | 0.45 | 1 | 0.53 | 12 (1) | 1 |
+    | train-a | 0.05 | 0.05 | 0.85 | 0.27 | 12 (1) | 0.8 |
+    | train-s | 0.05 | 0.05 | 1 | 0.27 | 8 (1) | 0.2 |
+    | train-ss | 0.05 | 0.05 | 0.9 | 0.61 | 16 (1) | 0 |
+    | train-u | 0.05 | 0.05 | 0.95 | 0.58 | 18 (1) | 0 |
+    | train-x | 0.05 | 0.05 | 1 | 0.52 | 20 (1) | 0 |
+
+  - DECISION (2026-12-24): a level gets its rank from a shallow search first, and only then from what it lets go. Bounds
+    of the rates: four lines at most 0.3 at train-d, 0.15 at -c, 0.1 at -b, 0.05 from -a
+    up; T-spins at most 0.35 at -a, 0.25 at -s, 0.15 above, free below, where people mostly do not see them; other
+    spins free; finishing blows at most 0.8; `mistake_every` 0 or at least 4. Before, train-ss, -u and -x planned four
+    to six plies and threw 49, 43 and 42 % of all their chances away.
+  - T-spins before other spins: what a level from train-a up has to give up are the spins of the other pieces, minis
+    worth little. So T-spins are the most common spin that sends lines there, and more T pieces score one than before
+    (17, 23, 24, 29 and 34 % at -a, -s, -ss, -u and -x). Below train-a they stay rare, as at those ranks. @@TRATE@@
+  - train-d is one ply without the tail. With it (8 000 nodes) the level defended itself too well: its duels lasted,
+    its boards filled up, and it attacked 62 % more than its rank; with a weaker placement in one of 6 or 4 pieces
+    still 25 and 11 %, while 2.2 and 4.5 % of its calm games topped out. Without the tail it stays within 10 % at the
+    price of more top outs, which is as it should be: a rank D player who never tops out is the less believable one.
+    The two pull against each other whatever is changed (500 to 3 000 duels and 1 500 to 8 000 calm games each): four
+    lines at 0.3 and T-spins at 0.85: + 7.4 % and 4.8 %; at 0.15 and 0.8: + 9.3 % and 4.2 %; a weaker placement in one
+    of 16 to 40 pieces: less attack, but 5.3 to 7.3 % top outs, so it has none; `skim` 0.8 and 0.6 instead of 1: 9 to
+    12 and 13 to 16 %; nothing let go in danger: 4.4 instead of 5.9 %. Two plies over four moves (300 nodes): 0.20 per
+    piece and 21 %. Two plies without hold: the rank's attack, but 6 to 12 %. Slower under danger (`pressure` 1.5 and 3
+    instead of 0.4): no clear effect; those were pieces that gravity already forced (above), with no room to slow down.
+  - train-c plans two plies without the tail. With it (8 000 nodes) it meets its row as well, in three to four times
+    the computing time. From train-b up the tail stays: it is what lets a shallow search defend itself. Without it a
+    two-ply level with `skim` 1 topped out in 10 instead of 2 of 600 calm games, and train-a, three plies deep, in 2 of
+    160.
+  - The fit: 100 duels (`tetra-league-s2`) and 60 to 400 calm solo games per variant, 300 to 3 000 duels at train-d and
+    -c: first the depth, then the rate of the other spins (-a and up) or of the T-spins (below), `pps` for the PPS in
+    duels and `mean_difficulty` for the pace of the first two minutes. `bench duel`, `bench solo` and `bench quickplay`
+    print what the tables show, the pauses and paces come from the ignored test named above.
 - `Driver::new` needs a node budget (it refuses `nodes == 0`: the library has no clock and `|| false` never stopped
   the search); `Driver::timed` (native tools only) gives a time-bound level a real clock of `think_ms`. Every bench
   command plays a time-bound level (no `nodes=` / `--nodes`) time-bound through `Driver::timed` and prints that the
