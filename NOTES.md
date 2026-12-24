@@ -1731,8 +1731,9 @@ time left at the session's measured pace (+25 %). Pitfalls:
     so the page goes on painting (19 such rounds in the three browsers on a busy machine: longest gap between two
     animation frames 19 ms at the median, 131 ms at most). A second of game time takes about 0.1 s with `train-b` and
     `hard`, 0.6 s with `expert` (100 000 nodes a piece). A level that thinks by the clock (`max`) would take as long as
-    the wait: it plays the rest at turbo's 20 000 nodes. DECISION: a rest still undecided after 15 minutes of game time
-    (`MORE_MINUTES`) goes by the heights at that point, and the result says so.
+    the wait: it plays the rest at turbo's 20 000 nodes. At PPS "max" the rest is played a piece a frame, as in turbo (a
+    round waited for goes there as fast as the machine thinks). DECISION: a rest still undecided after 15 minutes of
+    game time (`MORE_MINUTES`) goes by the heights at that point, and the result says so.
   - The bot is out, you climb and are lower: the button is "Give up", and the heights as they are decide. DECISION: only
     the button gives up; R starts the round again, as in any round you are still playing.
 - **The bot's keys** (`show_keys`, `BotSeat::show_keys`): a human level's suggestion says when each key is pressed

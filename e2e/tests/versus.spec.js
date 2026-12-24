@@ -314,6 +314,7 @@ test('Quick Play: the bot is out and higher: give up, climb past it, or R for ne
   const start = page.locator('#start');
   const series = page.locator('#series');
   const botOut = async () => {
+    while ((await step()) === 'countdown');
     await expect(start).toBeDisabled();
     while ((await seat(page, 1)).alive) await step();
     await expect(page.locator('#goal')).toHaveText(
@@ -336,14 +337,12 @@ test('Quick Play: the bot is out and higher: give up, climb past it, or R for ne
   // the next round starts as after any round; you climb past the bot and have won
   await page.clock.runFor(3100);
   await expect(countdown(page)).toHaveText('3');
-  await page.clock.runFor(3100);
   await botOut();
   await stepThrough(page, step, `(${greedy})({ frames: 1200, w: 10 })`);
   await expect(result(page)).toHaveText(/^You win · [\d.]+ m to [\d.]+ m$/);
   await expect(series).toHaveText('You 1 – 1 Bot · first to 3');
   // R gives nothing up: it starts the round again
   await page.keyboard.press('KeyR');
-  await page.clock.runFor(3100);
   await botOut();
   await page.keyboard.press('KeyR');
   await expect(countdown(page)).toHaveText('3');
