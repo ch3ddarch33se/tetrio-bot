@@ -1,30 +1,44 @@
-// A fault of bun 1.3.11 (JavaScriptCore), without anything of ours: `bun test/stale-scope.js` (7 s, not part of
-// `bun test`). A function made in the second pass of a loop answers with the first pass's variable. It takes an async
-// function that waits in the first pass, after that pass's variable was made and before the function that uses it is:
-// after 5 s the garbage collector drops the code of a function that is not running. The code is built again with a
-// new record of the scope; the old one still says "made only once", and the optimizing compiler relies on it
-// (NOTES.md §5b).
-// Right with BUN_JSC_useDFGJIT=0 (no optimizing compiler), with BUN_JSC_forceCodeBlockLiveness=1 (code is not dropped),
-// with WAIT=1000, or when a plain function makes the inner function. Exit code 1 while the fault is there.
+// A fault of JavaScriptCore, the engine of bun 1.3.11, without anything of ours: `bun test/stale-scope.js` (7 s, not
+// part of `bun test`; exit code 1 while the fault is there). After an `await` of more than 5 s an async function may
+// leave its inner functions with old values of its variables: a full garbage collection drops the code of a function
+// that is not running once it is 5 s old, the code is built again with new records of its scopes, and the optimizing
+// compiler goes on trusting the old ones (NOTES.md §5b). Right with WAIT=1000, with BUN_JSC_useDFGJIT=0 (no optimizing
+// compiler) and with BUN_JSC_forceCodeBlockLiveness=1 (code is not dropped).
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const WAIT = Number(process.env.WAIT ?? 5500);
-let wrong = 0;
 
-async function main() {
-  for (let pass = 1; pass <= 2; pass++) {
-    const mine = pass;
-    if (pass === 1) {
-      setTimeout(() => Bun.gc(true), WAIT - 200); // while `main` waits; without this line it is up to chance
-      await sleep(WAIT);
-    }
-    const look = () => mine;
-    for (let i = 1; i <= 3000; i++) {
-      if (look() !== pass) wrong++;
-      if (i % 50 === 0) await sleep(0); // the compiler works in the background
-    }
+/** How many of 3 000 calls do not give `want`. The pauses let the compiler, which works in the background, finish. */
+async function wrong(look, want) {
+  let n = 0;
+  for (let i = 1; i <= 3000; i++) {
+    if (look() !== want) n++;
+    if (i % 50 === 0) await sleep(0);
   }
+  return n;
 }
 
-await main();
-console.log(`bun ${Bun.version}: ${wrong} of 6000 calls gave the variable of another pass`);
-process.exit(wrong ? 1 : 0);
+/** A function made in a loop after the wait: that of the second pass gets the variable of the first. */
+async function madeInLoop() {
+  let n = 0;
+  for (let pass = 1; pass <= 2; pass++) {
+    const mine = pass;
+    if (pass === 1) await sleep(WAIT);
+    n += await wrong(() => mine, pass);
+  }
+  return n;
+}
+
+/** A variable assigned after the wait: the function that reads it, made before, keeps the old value. */
+async function assignedAgain() {
+  let value = 1;
+  const look = () => value;
+  await sleep(WAIT);
+  const n = await wrong(look, 1);
+  value = 2;
+  return n + (await wrong(look, 2));
+}
+
+setTimeout(() => Bun.gc(true), WAIT - 200); // while both wait; without it the moment is up to chance
+const [a, b] = await Promise.all([madeInLoop(), assignedAgain()]);
+console.log(`bun ${Bun.version}: wrong in ${a} of 6000 calls (made in a loop), in ${b} of 6000 (assigned again)`);
+process.exit(a + b ? 1 : 0);

@@ -2118,14 +2118,26 @@ fails, and one test checks that it does):
   twice; pieces without a plan; the winner with and without `game.advance`, a round whose end was not heard; the
   connection lost twice in a round (same boards on both sides afterwards); a move to another worker while joining; no
   connection at the sign-in; no network at all.
-  Found while merging (2026-12-24): bun 1.3.11 sometimes gets a condition wrong that is looked at every few
-  milliseconds. The test of the lost connection waits twice for "five more pieces"; the second wait now and then ended
-  at once, and a trace showed its condition running with the values of the first (goal 10 instead of 16). With the
-  optimizing compiler of JavaScriptCore off (`BUN_JSC_useDFGJIT=0`) 0 of 160 runs failed like this, with it on 9 of 80
-  in one form of the test, 6 of 80 in another and 6 of 220 in the first (after the test before it; alone 0 of 88). The
-  cause inside bun is not known: a small script with the same waits never showed it (1 000 trials). The test counts the
-  locks by their events now (80 of 80 passed) and compares the game's frames instead of asking for a piece within the
-  1.2 s gap, which a deliberate pause can fill. Open: whether the connector itself can be hit; no test has shown it.
+  A fault of the runtime behind an earlier form of that test (2026-12-24): after an `await` of more than 5 s an `async`
+  function or generator may leave its inner functions with old values of its variables. A full garbage collection
+  drops the code of a function that is not running once it is 5 s old; the code is built again with new records of its
+  scopes, and the optimizing compiler goes on trusting the old ones. Two shapes are hit: a function made in a loop
+  after the wait gets the variable of an earlier pass; a variable that the async function assigns after the wait keeps
+  its old value for the functions that read it. `room/test/stale-scope.js` shows both without our code: 20 of 20 runs;
+  none of 20 with `BUN_JSC_useDFGJIT=0`, none of 20 with `BUN_JSC_forceCodeBlockLiveness=1` (code is not dropped, the
+  compiler stays on). It is not bun's own: the `jsc` of macOS (JavaScriptCore 21623.1.14) has both too.
+  The test waited in a loop for `pieces() >= now + 5`: after the test before it the second wait ended early in 35 of 77
+  runs (7 failed), with one collection forced into the first gap in 16 of 18, with the condition made by a plain
+  function in 0 of 27. Its other failure was no fault: it wanted a piece in every gap of 1.2 s, and 1.8 % of the pieces
+  of `train-s` take longer (219 of 12 098, each as long as the bot asked, 98 frames at most). The gaps last 2 s now,
+  and each must hold keys and a piece on the server's board.
+  The connector is not hit. A parser looked for both shapes: none in the library; in `room/src` only `connector` in
+  `launch` (`main.ts`), read by a function that runs once at most and so is never compiled that far. `startTbp` gave
+  12 000 right answers over a first start of 5.6 s and two restarts. So `bun start` sets nothing. Without the optimizing
+  compiler a `train-x` match is as quick (627 and 629 pieces: answers p50 16 and 15 ms, p99 65 and 72 ms, late 1 and
+  0) for a fifth more processor time.
+  Rule: in such a place let a plain function make the function (`printed` in `trouble.test.ts`), or keep the value in
+  an object.
 - `settings.test.ts`: the list of played settings against our engine (above). `ROOM_SETTINGS` games per value.
 - `pace.test.ts`: the pace of all eight training levels, offline. `ROOM_PACE` pieces per level.
 - `play.test.ts`: the round player on the library's engine without a server: 20G with a lock delay of 12 frames at
