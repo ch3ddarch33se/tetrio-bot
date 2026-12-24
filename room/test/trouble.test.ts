@@ -261,27 +261,24 @@ test("moved to the spectators by somebody else: it waits, and plays again when i
   allExpected(server);
 }, 60_000);
 
-/** Reasons of the bot's own to sit out: what makes it leave, the chat lines at that time, the reason in the chat and in
- *  the terminal, and what brings it back. */
-const OWN: Record<string, [leave: string, lines: number, chat: string, terminal: string, back: string]> = {
-  settings: [
-    "settings", 1, "entry delay (are 7) is not supported by the client library",
-    "entry delay (are 7) is not supported by the client library", "settings"
-  ],
-  sit: ["sit", 0, "my owner told me to", 'it was told to ("sit"); "play" brings it back', "play"],
-  warning: [
-    "warning", 0, "a TETR.IO moderator has warned this account",
-    'a TETR.IO moderator has warned this account; type "play" if it may go on', "play"
-  ]
+const ENTRY_DELAY = "entry delay (are 7) is not supported by the client library";
+const WARNED = "a TETR.IO moderator has warned this account";
+/** Reasons of the bot's own to sit out: the number of chat lines when it leaves, and the reason as the chat and the
+ *  terminal hear it when somebody moves the bot back. */
+const OWN = {
+  settings: { lines: 1, chat: ENTRY_DELAY, terminal: ENTRY_DELAY },
+  sit: { lines: 0, chat: "my owner told me to", terminal: 'it was told to ("sit"); "play" brings it back' },
+  warning: { lines: 0, chat: WARNED, terminal: `${WARNED}; type "play" if it may go on` }
 };
-for (const [name, [leave, lines, chat, terminal, back]] of Object.entries(OWN)) {
+for (const [name, { lines, chat, terminal }] of Object.entries(OWN)) {
   test(`out for a reason of its own (${name}) and moved back: it leaves again, one chat line says why`, async () => {
     const { server, connector, bot, bracket, push, out, start } = use();
     await connector.connect();
-    if (leave === "settings") server.setOptions("ABCD", { are: 7 });
-    else if (leave === "warning") push("staff.warn", { banid: "w1", msg: "Stop." });
+    if (name === "settings") server.setOptions("ABCD", { are: 7 });
+    else if (name === "warning") push("staff.warn", { banid: "w1", msg: "Stop." });
     else expect(await connector.command("sit", "terminal")).toBe("Sitting out.");
     await until(() => bracket() === "spectator", 5_000, "among the spectators");
+    await until(() => server.chats.length === lines, 5_000, `${lines} chat lines`);
     await sleep(200);
     expect(server.chats.length).toBe(lines);
     const said = () => out.filter((l) => l === `Sitting out: ${terminal}.`).length;
@@ -290,6 +287,7 @@ for (const [name, [leave, lines, chat, terminal, back]] of Object.entries(OWN)) 
       server.move("ABCD", bot, "player");
       await until(() => said() === before + n, 5_000, `line ${n} in the terminal`);
       expect(bracket()).toBe("spectator");
+      await until(() => server.chats.length === 1, 5_000, "the chat line");
       await sleep(200);
       expect(server.chats.map((c) => c.content)).toEqual([`I sit out: ${chat}.`]);
     };
@@ -303,8 +301,8 @@ for (const [name, [leave, lines, chat, terminal, back]] of Object.entries(OWN)) 
     server.endGame();
     server.setOptions("ABCD", {});
     await until(() => bracket() === "spectator", 5_000, "among the spectators after the round");
-    if (back === "play") expect(await connector.command("play", "terminal")).toBe("Playing.");
-    else server.setOptions("ABCD", { are: 0 });
+    if (name === "settings") server.setOptions("ABCD", { are: 0 });
+    else expect(await connector.command("play", "terminal")).toBe("Playing.");
     await until(() => bracket() === "player", 5_000, "back in");
     await sleep(100);
     expect(bracket()).toBe("player");
@@ -316,7 +314,7 @@ for (const [name, [leave, lines, chat, terminal, back]] of Object.entries(OWN)) 
 test("`play` in a room with settings the bot cannot play answers with the reason", async () => {
   const { server, connector, bracket, out } = use({ owner: "friend" });
   await connector.connect();
-  const why = "Sitting out: entry delay (are 7) is not supported by the client library.";
+  const why = `Sitting out: ${ENTRY_DELAY}.`;
   const play = () => connector.command("play", "terminal");
   server.setOptions("ABCD", { are: 7 });
   await until(() => bracket() === "spectator", 5_000, "sitting out");
@@ -352,8 +350,7 @@ test("a moderator's warning that comes while `play` is being answered stays in f
     await sleep(50);
     return ask(m);
   };
-  const why = 'a TETR.IO moderator has warned this account; type "play" if it may go on';
-  expect(await connector.command("play", "terminal")).toBe(`Sitting out: ${why}.`);
+  expect(await connector.command("play", "terminal")).toBe(`Sitting out: ${OWN.warning.terminal}.`);
   bot.rules = ask;
   server.setOptions("ABCD", {});
   await sleep(200);

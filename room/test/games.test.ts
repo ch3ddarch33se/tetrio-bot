@@ -54,7 +54,7 @@ test("a game is its preset, and besides it only defaults of what other presets c
   expect(unknown).not.toContain("gamebgm");
 });
 
-test("one game after another in a room: each playable one is played, and why not is said after each other", async () => {
+test("one game after another in a room: each playable one is played, the others say why not", async () => {
   const s = setup({ host: true });
   current = s;
   const { server, connector, out } = s;
