@@ -1872,8 +1872,8 @@ time left at the session's measured pace (+25 %). Pitfalls:
   request only 4 and 7 of the 24 with many wells are; `arena-loop.test.mjs` keeps three such games.
   One exception to "realtime = turbo": with three or more seats a level with kill logic remembers its last target
   (`target_hysteresis`, 3.5), and the realtime loop asks it more often than turbo does, so it may aim elsewhere. Royale,
-  8 seats, seeds 40–47, 1 500 frames: another game in 5 of 8 for train-b and in 4 of 8 for hard (2 000 nodes); in none
-  for either with `target_hysteresis` 0. With two seats there is one target, and nothing differs.
+  8 seats, seeds 40–47, 1 500 frames, final bot: another game in 5 of 8 for train-b and in 5 of 8 for hard (2 000
+  nodes); in none for either with `target_hysteresis` 0. With two seats there is one target, and nothing differs.
 - **A match ended while its workers load** (Reset, R or a mode switch right after Start): a new worker gets `{hello}`
   and answers `{up}` once loaded (`bot-worker.js`); until then the pool (`BotPool`, `arena/js/game.js`) holds its
   messages to it. At the match's end a worker that has answered ends; one still loading goes on a list the next pool
@@ -2129,8 +2129,9 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
   −0.7 %, `-ss` −0.1 %, `-u` −3.4 %, `-x` −2.9 %. `pps` is the pace of the first two minutes (§3.6); later gravity
   forces the pieces and the pace grows. From the fourth minute on a room is quicker than the arena: in a room the piece
   falls from the moment it appears, the arena holds it at the spawn until the bot looks, so with fast gravity it lands
-  sooner and leaves less time (`self_lock_cap`). With the bot of tag `bot-done`, in the sixth minute of a game:
-  `train-d` 1.32 against 0.89 pieces per second, `train-c` 1.45 against 1.07 (not measured again).
+  sooner and leaves less time (`self_lock_cap`). In the fourth and the sixth minute of calm rounds (60 per level, played
+  as in that test): `train-d` 0.90 and 1.16 pieces per second against 0.71 and 0.80 in the arena, `train-c` 1.09 and
+  1.41 against 0.94 and 1.01.
 - **Which settings are played.** The keys are planned on the library's engine, so the bot plays only settings which
   that engine plays as the game does. `src/limits.ts` lists every setting our importer reads with the values that are
   played, and `test/settings.test.ts` proves the list: it plays games on the library's engine with every value, alone
@@ -2515,6 +2516,8 @@ ShouldFallFaster (rotation resets > lock resets + 15), input during a lost life.
 - Realtime play (arena/js/game.js) with real worker latency: a move is played when its suggestion arrives if that is
   later than its frame, so at the time-bound expert / max levels a realtime bot can lock later than the same seat in
   turbo (`match_run`); only realtime games whose replies all arrive in time are turbo's lock for lock (§5).
+- Turbo switched on or off in mid-match (bots only): `match_run`'s `Driver` and the workers' sessions each remember the
+  last open well they answered for (§3.6), so the first one after the switch may be let go though the last was too.
 - A bot worker still loading when its match ends is taken over by the next match (§5) with its load: one whose load
   fails fails that match with its error (also a failure not yet reported at that match's Start); one whose load never
   completes leaves that match's seats waiting, and those of every later match, until the page is reloaded.
