@@ -2314,7 +2314,8 @@ Tests (`cd room && bun run test`; plain `bun test` says so and stops, see `troub
 - `cli.test.ts`: `bun start` as a child process against the stand-in: terminal commands, Ctrl-C, SIGTERM, SIGHUP and a
   closed terminal window leave the room and close the connection, Ctrl-C during the sign-in, `quit`, a user account
   (exit code 1, only the public-API request). A copy without the library, and with another version: one sentence, and a
-  registry on 127.0.0.1 is asked for nothing. A token on the command line is in no output. The safeguard described under
+  registry on 127.0.0.1 is asked for nothing; what loads the library without that check gets bun's error, and the
+  registry is asked for nothing either. A token on the command line is in no output. The safeguard described under
   `trouble.test.ts`: `stale-scope.js`, started as `bun start` starts the program, gives no wrong answer; the program
   started without the switch, or with it in vain, prints the sentence for that and has read and opened nothing.
 - `games.test.ts`: all 90 ordered pairs of games on the library's tables: the second is the same as alone; on the
@@ -2416,13 +2417,20 @@ Both runs had the optimizing compiler on. Without it (2026-12-24, one match each
 side, load averages 4 to 8): `train-b` 305 pieces in 8 rounds, `train-x` 655 in 12. Once more 0 pieces elsewhere than
 suggested, 0 rounds that differ in the server's replay, 0 refused keys, 0 pieces without a plan, and no late answer;
 answers: median 5 and 11 ms, 99th percentile 25 and 47 ms.
-With the bot as it is now (2026-12-24, without the compiler, load averages 2 to 17): the default run of the tests, 39
+With the bot at its new pace (2026-12-24, without the compiler, load averages 2 to 17): the default run of the tests, 39
 rounds with 1 040 pieces, and one match at each of the four levels through `bun start` itself, side by side, 26 rounds
 with 1 208. Again 0 pieces elsewhere than suggested, 0 rounds that differ in the server's replay, 0 refused keys, 0
 pieces without a plan and no late answer; 39 of 39 rounds exact in our engine. 24 and 31 first plans failed, one ended
 as a plain drop; 45 of them at `train-d` (17 of 212 and 28 of 141 pieces): at its new pace no key is due before the 38th
 frame after a lock, and a piece that rests on a stack at the spawn locks by itself after 31, so it is played with
 quicker keys. Answers: median 0 to 21 ms, 99th percentile 1 to 84 ms.
+With the final bot (the same day, after the last rules of §3.6): the default run, 44 rounds with 1 166 pieces, and the
+four matches through `bun start`, 31 rounds with 1 367 at load averages of 3 to 5. Again 0 pieces elsewhere than
+suggested, 0 rounds that differ in the server's replay, 0 refused keys and 0 pieces without a plan; 44 of 44 rounds
+exact in our engine. 37 and 20 first plans failed, two ended as a plain drop. In the four matches no answer came late
+(median 1 to 24 ms, 99th percentile 3 to 83 ms). Beside builds, browser tests and benchmarks some did: 4 in the default
+run, and 36 of 1 381 in an earlier set of the four matches (33 rounds, 1 360 pieces, load averages up to 12), by 6
+frames on average; every one of those pieces still went where the bot wanted it.
 
 Assumptions about the real server that the stand-in cannot prove (it was built from the library, not from tetr.io):
 - Sign-in: the JSON transport and a token taken from the browser are accepted (`new`, `session`, `server.authorize`);
