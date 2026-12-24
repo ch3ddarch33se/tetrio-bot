@@ -1510,7 +1510,8 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
   last rules (two matches each before / after them, `bench quickplay --players 4 --games 2 --a level=<level> --seed
   62200001`: 297 / 292 m at train-d, 656 / 712 at -b, 1 054 / 1 091 at -s, 2 773 / 2 717 at -x); 40 Lines, 300 races
   (`bench solo --tests 40l --a level=<level> --seeds 300 --seed 62000001`; train-d did not finish 5 of them, the others
-  finished all); Blitz, 40 games (`--tests blitz`, seed 62100001), before and after `pps` held under T-spins too:
+  finished all; that is 3, 7, 10, 11, 23, 31, 26 and 17 % more pieces a second than `pps`, because fewer decisions are
+  hard there); Blitz, 40 games (`--tests blitz`, seed 62100001), before and after `pps` held under T-spins too:
 
   | level | Quick Play, mean altitude | 40 Lines, mean time (quad share) | Blitz score, before / after |
   |---|---:|---:|---:|

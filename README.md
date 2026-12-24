@@ -120,11 +120,11 @@ early (never in 40 Lines). `mistake_every`: at most one piece in so many (0 = no
 opposite. T-spins are rare below train-a, as at those ranks: lower `miss_t_spin` for more (train-d at 0: 11, not 7 % of
 its T pieces, and 22 to 26 % more attack per match). `pps` is the pace in Tetra League and calm play, over the first two
 minutes (`mean_difficulty…`, one per class of spin rule, sets it; `spread`, `hesitation`, `pressure`, `drift` shape the
-times). In 40 Lines the levels play up to a quarter faster, as people do, because fewer decisions are hard. Later
-gravity raises the pace. In the arena a bot's piece does not fall while the bot waits: at Rank D and C it can be seen
-hanging at the top from about the fourth minute, and the bot gets more time there than the game would give. In a TETR.IO
-room the game's gravity applies, and the two play faster late in a round (minutes four to six: Rank D 0.92, 1.14, 1.17
-pieces a second against 0.69, 0.76, 0.82 in the arena; Rank C 1.08, 1.28, 1.42 against 0.92, 0.98, 1.03).
+times). In 40 Lines the levels play 3 (train-d) to 31 % (train-ss) faster, as people do, because fewer decisions are
+hard. Later gravity raises the pace. In the arena a bot's piece does not fall while the bot waits: at Rank D and C it
+can be seen hanging at the top from about the fourth minute, and the bot gets more time there than the game would give.
+In a TETR.IO room the game's gravity applies, and the two play faster late in a round (minutes four to six: Rank D 0.92,
+1.14, 1.17 pieces a second against 0.69, 0.76, 0.82 in the arena; Rank C 1.08, 1.28, 1.42 against 0.92, 0.98, 1.03).
 
 ## Evaluation weights: `weights.json`
 
