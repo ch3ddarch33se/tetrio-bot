@@ -867,7 +867,8 @@ test('a change of game every round leaves the other modes their own ruleset', as
 
 test('the bot moves its piece key by key and notes what it let go, on a stepped clock', async ({ page }) => {
   test.setTimeout(120_000);
-  const step = await steppedClock(page, '?mode=human&preset=40l&seed=4&profile=train-d&maxframes=900');
+  // (seed 9: notes at frames 550 and 839)
+  const step = await steppedClock(page, '?mode=human&preset=40l&seed=9&profile=train-d&maxframes=900');
   const { missedText } = await import('../../arena/js/versus.js');
   await page.evaluate(() => window.__arena.start());
   const look = () =>
