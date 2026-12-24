@@ -12,7 +12,9 @@
 //
 // Bot settings changed while a game or a series is under way (level, weights, seats, PPS in turbo) apply from the next
 // game, with a notice; PPS applies at once to realtime bots, a new series length to the running series. Handling edited
-// in the Controls panel applies from the next game too (the engine, as TETR.IO, fixes it at the start).
+// in the Controls panel applies from the next game too (the engine, as TETR.IO, fixes it at the start). Nothing changes a
+// round of Human vs bot that only the bot still plays: PPS and rules then wait for the next round as well, and a length
+// for the next series if the round may decide this one.
 //
 // Human vs bot (js/versus.js holds its words): the Game picker names one of four rulesets and nothing else, so the
 // Rules select, the editor and the picker cannot disagree; the line under the settings shows the goal, the round's
@@ -42,6 +44,8 @@ const NOTICE_MS = 4000;
 const NEXT_GAME_MS = 1500;
 /** The same against you: time to read the result (a countdown follows). */
 const NEXT_ROUND_MS = 3000;
+/** How long Start and R do nothing after a round that they ended: a second press belongs to the first. */
+const SECOND_PRESS_MS = 1000;
 /** The lengths of a Human vs bot series. */
 const ROUNDS = [1, 3, 5, 7];
 /** The PPS slider: 0 = the level's own, 1..60 = 0.5..30, 61 = max. */
@@ -449,7 +453,7 @@ async function main() {
       r.addEventListener('input', () => show(ppsOf(Number(r.value))));
       r.addEventListener('change', () => {
         opt.pps = ppsOf(Number(r.value));
-        if (!live()) return changed();
+        if (!live() || botAlone()) return changed();
         game.setPace(seatSetup().pace); // realtime bots take the new pace at once
         if (game.turbo) showNotice('the new PPS applies to turbo from the next game (R or Reset)');
       });
@@ -556,13 +560,15 @@ async function main() {
     newGame();
   }
 
-  /** You chose a ruleset: a new match with it. A series against you runs on, between two rounds with the next one, in a
-   *  round with new pieces (as with R: no round of a series is played twice on the same ones). */
+  /** You chose a ruleset: a new match with it. A series against you runs on: between two rounds, or while only the bot
+   *  still plays one, the ruleset is the next round's; a round you still play starts again with new pieces, as with R
+   *  (the first one starts the series over, as Reset does). */
   function playRules(next) {
     useRules(next);
     chosen = rules;
     showFields();
-    if (mode !== 'human' || !inSeries()) newGame();
+    if (!series.over && botAlone()) changed();
+    else if (mode !== 'human' || !inSeries()) newGame();
     else if (game.state === 'finished') updateResult();
     else newGame(randomSeed(), true);
   }
@@ -574,11 +580,14 @@ async function main() {
     showNotice('the new settings apply from the next game (R or Reset)');
   }
 
-  /** The length of the series changed: at once, unless someone has that many wins already. */
+  /** The length of the series changed: at once, unless someone has that many wins already or the round that only the
+   *  bot still plays may decide the series. */
   function lengthChanged() {
     const n = opt.firstTo[mode];
     if (!live() && !inSeries()) return void newGame();
-    if (n <= Math.max(...series.wins)) return showNotice('the new length applies from the next series (Reset)');
+    if (n <= Math.max(...series.wins) || (matchPoint() && botAlone())) {
+      return showNotice('the new length applies from the next series (Reset)');
+    }
     series.firstTo = n;
     series.over = n <= 1;
     updateStatus();
@@ -643,14 +652,22 @@ async function main() {
   function wayOut() {
     if (mode !== 'human' || !['running', 'paused'].includes(game.state)) return null;
     const { snapshot: snap, human: you } = game;
-    const out = climbingOn(snap, rules, you);
+    const out = climbingOn(snap, game.rules, you);
     if (out === 'you') return 'skip';
     return out && snap.seats[you].zenith.altitude < snap.seats[1 - you].zenith.altitude ? 'giveUp' : null;
   }
   const WAY_OUT = {
-    skip: ['Next round', 'Finishes the bot’s climb at once. Then the next round starts.'],
-    giveUp: ['Give up', 'Ends the round with the heights as they are: the bot wins it.'],
+    skip: () => {
+      const then = matchPoint() ? '' : ' Then the next round starts.';
+      return ['Next round', `Finishes the bot’s climb at once.${then}`];
+    },
+    giveUp: () => ['Give up', 'Ends the round with the heights as they are: the bot wins it.'],
   };
+  /** Only the bot still plays the round (Quick Play, you are out): the rest of its climb decides it, and what you set
+   *  now is for after it. */
+  const botAlone = () => game.state === 'skipping' || wayOut() === 'skip';
+  /** One more win decides the series. */
+  const matchPoint = () => series.firstTo > 1 && Math.max(...series.wins) === series.firstTo - 1;
   /** The Start button's label, and what it does when that is not plain. */
   function labelStart(text, hint = '') {
     write($('start'), text);
@@ -662,7 +679,7 @@ async function main() {
     const { state, snapshot: snap, human: you } = game;
     if (!snap || you < 0) return;
     const over = state === 'finished';
-    const climbing = !over && climbingOn(snap, rules, you);
+    const climbing = !over && climbingOn(snap, game.rules, you);
     write($('goal'), climbing ? climbText(snap, you, state === 'skipping') : goalText(rules));
     if (state === 'running') round = null;
     const cls = !over ? 'last' : round?.winner === you ? 'win' : round?.winner === null ? '' : 'lost';
@@ -678,9 +695,9 @@ async function main() {
       `series${decided ? (won > lost ? ' win' : ' lost') : ''}`,
     );
     const way = wayOut();
-    if (way) labelStart(...WAY_OUT[way]);
+    if (way) labelStart(...WAY_OUT[way]());
     else labelStart(state === 'skipping' || (over && !series.over) ? 'Next round' : 'Start');
-    $('start').disabled = live() && !way;
+    $('start').disabled = (live() && !way) || settling !== 0;
   }
 
   /** The result line: the series score, the winner, or the human's targeting. */
@@ -752,8 +769,9 @@ async function main() {
    *  single one it does if you asked for the next round (`goOn`). */
   function endOfGame() {
     if (mode === 'human') {
-      round = roundResult(game.snapshot, rules, game.human);
-      rotateDue = opt.rotate;
+      if (goOn) settle();
+      round = roundResult(game.snapshot, game.rules, game.human);
+      rotateDue = opt.rotate && rules === game.rules; // (else you chose the next one while the bot played on)
     }
     if (series.firstTo > 1) {
       const w = round ? round.winner : game.snapshot.winner;
@@ -764,6 +782,14 @@ async function main() {
     if (goOn) nextGame = setTimeout(next, mode === 'human' ? NEXT_ROUND_MS : NEXT_GAME_MS);
   }
   let goOn = false;
+  /** Start or R has ended the round: the timer until they do something again. */
+  let settling = 0;
+  function settle() {
+    settling = setTimeout(() => {
+      settling = 0;
+      updateResult();
+    }, SECOND_PRESS_MS);
+  }
 
   /** A series goes on: a game of it is over and nobody has won it yet. */
   const inSeries = () => !series.over && (series.game > 1 || game.state === 'finished');
@@ -793,12 +819,13 @@ async function main() {
    *  round only one of the two still plays (`wayOut`): its result comes first, and the next round as after any round;
    *  giving up is for the button alone. */
   function nextRound(key) {
-    if (game.state === 'skipping') return;
+    if (game.state === 'skipping' || settling) return;
     const way = wayOut();
     if (way === 'skip') {
       goOn = true;
       game.skip(MORE_MINUTES * 60 * 60);
     } else if (way && !key) {
+      settle();
       game.finish();
     } else if (series.over || game.state === 'finished') {
       next();
@@ -826,6 +853,8 @@ async function main() {
    */
   function newGame(s = seed(), keepSeries = false) {
     clearTimeout(nextGame);
+    clearTimeout(settling);
+    settling = 0;
     goOn = waiting = false;
     if (s === null) return false;
     if (mode === 'human' && rotateDue) {
@@ -899,8 +928,8 @@ async function main() {
   // ---- rule editor and controls panel -----------------------------------------------------------------------------
   const editor = new RuleEditor($('editor'), engine, info, presets, (edited) => {
     playRules(edited);
-    if (inSeries() && game.state === 'finished') next();
-    else play(true);
+    if (game.state === 'ready') play(true);
+    else if (!series.over && (game.state === 'finished' || botAlone())) nextRound(false);
   });
   $('edit-rules').addEventListener('click', () => {
     game.pause();

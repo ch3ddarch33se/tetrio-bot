@@ -129,6 +129,8 @@ class BotPool {
  */
 export class Game {
   state = 'idle';
+  /** The ruleset of the match. */
+  rules = null;
   snapshot = null;
   seed = 0;
   maxFrames = Infinity;
@@ -192,6 +194,7 @@ export class Game {
     this.#stopBots();
     const res = this.#engine.call({ op: 'match_new', rules, seed, seats });
     if (!res.ok) throw new Error(`match_new: ${res.error}`);
+    this.rules = rules;
     this.seed = seed;
     this.#runNodes = runNodes;
     this.#human = seats.findIndex((s) => s.kind === 'human'); // the keyboard drives the first human seat

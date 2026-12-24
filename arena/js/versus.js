@@ -88,7 +88,8 @@ export const MORE_MINUTES = 15;
 /**
  * How a round ended, in the game's own terms: `{winner: seat | null, text}`. A Quick Play round ended before it is
  * certain who ends higher goes by the heights as they are (equal ones: to the one still climbing, as in the engine's
- * ranking). With you still climbing, you gave up; with the bot still climbing, its MORE_MINUTES were over.
+ * ranking). With you still climbing, you gave up; with the bot still climbing, its MORE_MINUTES were over. Heights that
+ * read the same (a round is often over in the frame in which the bot passes you) come with what tells them apart.
  */
 export function roundResult(snap, rules, you) {
   const by = decider(rules);
@@ -109,7 +110,11 @@ export function roundResult(snap, rules, you) {
   let how;
   if (by === 'height') {
     const [a, b] = heights(w.zenith.altitude, l.zenith.altitude);
-    how = `${a} to ${b}${out === 'you' ? ` (stopped after ${MORE_MINUTES} more minutes)` : ''}`;
+    const notes = [];
+    if (w.zenith.altitude === l.zenith.altitude) notes.push(`${winner === you ? 'you' : 'it'} stayed in longer`);
+    else if (a === b) notes.push('by less than 1 cm');
+    if (out === 'you') notes.push(`stopped after ${MORE_MINUTES} more minutes`);
+    how = `${a} to ${b}${notes.length ? ` (${notes.join(', ')})` : ''}`;
   } else if (by === 'lines' && w.outcome === 'cleared') {
     how = `${lines(rules.objective.lines)} in ${formatTime(snap.frame, 1)}`;
   } else if (by === 'score' && l.outcome === 'cleared') {

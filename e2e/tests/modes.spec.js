@@ -5,7 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect, open, boards, frames, seat, PRESETS, hashFile } from './fixtures.js';
+import { test, expect, open, boards, frames, seat, steppedClock, PRESETS, hashFile } from './fixtures.js';
 
 const MODES = { solo: 'Solo', duel: 'Duel', ffa: 'FFA', human: 'Human vs bot' };
 
@@ -199,14 +199,12 @@ test('Duel best-of-N: the series goes on until a bot has N wins', async ({ page 
 });
 
 test('Duel best-of-N: the series goes on behind an open panel', async ({ page }) => {
-  await page.clock.install({ time: 0 });
-  await open(page, '?mode=duel&preset=tetra-league-s2&seed=20&turbo=1&nodes=300');
+  const step = await steppedClock(page, '?mode=duel&preset=tetra-league-s2&seed=20&turbo=1&nodes=300');
   await page.locator('#first-to').fill('9');
   await page.locator('#first-to').dispatchEvent('change');
   await page.locator('#start').click();
-  await page.waitForFunction(() => window.__arena.state === 'finished', null, { timeout: 60_000 });
-  // the panel opens in the pause between two games
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 10);
+  // the panel opens in the pause between two games, in which the clock stands still
+  while ((await step()) !== 'finished');
   await page.locator('#open-controls').click();
   await page.clock.resume();
   await page.waitForFunction(() => window.__arena.series.game >= 3, null, { timeout: 30_000 });
