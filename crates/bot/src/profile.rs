@@ -96,7 +96,7 @@ pub struct Human {
     #[serde(default)]
     pub mistake_size: f32,
     /// Chance per move of clearing one line early (a single that sends nothing) although the best move builds on
-    /// without clearing; 0 = never.
+    /// without clearing; 0 = never. Never in 40 Lines.
     #[serde(default)]
     pub skim: f32,
 }

@@ -609,13 +609,14 @@ fn a_finishing_blow_is_given_up_only_as_one() {
     );
 }
 
-/// In 40 Lines no chance exists: a training level that would give up every one of them reports none over whole
-/// races, though it scores some that count elsewhere.
+/// In 40 Lines no chance exists and no line is skimmed (every line counts there): a training level that would give up
+/// every chance and skim wherever it can reports nothing over whole races, though it scores some chances that count
+/// elsewhere and passes lines it could clear.
 #[test]
 fn nothing_is_a_chance_in_40_lines() {
     let rules = Arc::new(preset("40l").unwrap());
     let w = shipped(&rules);
-    let p = with(level("train-b"), 1.0, 0, 0.5);
+    let p = skimming(with(level("train-b"), 1.0, 0, 0.5), 1.0);
     let (mut fours, mut others) = (0, 0);
     for seed in 1..=16 {
         let mut m = Match::new(Arc::clone(&rules), 1, seed);

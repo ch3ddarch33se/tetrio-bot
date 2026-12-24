@@ -792,7 +792,11 @@ impl Bot {
                     if let Some((j, loss)) = weaker {
                         choice = j;
                         missed = Some(Missed::Placement { loss });
-                    } else if after[best].1.lines == 0 && skims(self.seed, hash, h.skim) {
+                    } else if !matches!(rules.objective, Objective::Lines(_))
+                        && after[best].1.lines == 0
+                        && skims(self.seed, hash, h.skim)
+                    {
+                        // (in 40 Lines every line counts: a line cleared early is no waste there)
                         if let Some(j) = roots.single(safe) {
                             choice = j;
                             missed = Some(Missed::Skim);
