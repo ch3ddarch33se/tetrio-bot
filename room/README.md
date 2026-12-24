@@ -41,7 +41,7 @@ cd room
 bun install --frozen-lockfile                      # once (or copy node_modules from tools/refgen)
 bun start -- --room ABCD --level b                 # join room ABCD
 bun start -- --host --level c --owner myname       # host a private room; prints its code
-bun test                                           # the tests (no network)
+bun test                                           # the tests (no network; 18 minutes, matches run in real time)
 ```
 
 Options: `--room <code>` or `--host`; `--level <level>` (default `b`); `--owner <name>`: the player whose chat

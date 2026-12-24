@@ -14,7 +14,8 @@
 // attack may have several parts (a B2B surge, the clear, an all clear). The library offers them to its queue one by
 // one and stops at the first that is not cancelled whole (engine/index.ts #lock), so the parts after it are sent but
 // not counted. src: TETR.IO client FightLines / Offence count every part, as `fight` and `offence` in
-// crates/engine/src/garbage.rs.
+// crates/engine/src/garbage.rs; the library itself takes the count from the server's `stats.garbage.sent` when it
+// joins a running game (classes/game/index.ts).
 
 /** Makes `GarbageQueue.tank` take ready garbage in arrival order (once per class). */
 export function fixGarbageOrder(cls: { prototype: any }) {
