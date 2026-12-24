@@ -1958,6 +1958,10 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
   takes one per value); a second comparison, written apart from it, 1 344 and 3 567 games, 2 differ: there
   a hold into a full spawn, which ends the game, was not taken for its end. The library plays on after a piece spawned
   into full cells, and without `nolockout` after a lock above the field: the server ends such a game.
+  How well the bot plays such rooms, offline through the round player (every played value alone, two presets, `train-d`
+  and `-s`, 480 rooms, 32 012 pieces): no piece without a plan, 38 plain drops, 30 of them with `lockresets` 0 (9 % of
+  the pieces there) or `g` 5 (4 %). The bot's path finder knows neither the lock resets nor partial falls (§6, *Move
+  generation*).
   In the lobby the bot switches to the spectators, names the setting and comes back when it changes. The lobby may
   leave options out (the library's note on `room.options`): what is missing there is no reason to sit out, and a round
   refused by the full options of `game.ready` keeps the bot out until the lobby's options change. Of the library's
@@ -2046,8 +2050,8 @@ pieces in 184 rounds, first to 99, the presets Tetra League, Tetra League season
   after 31 frames, `train-d` looks at it after 30 and plans as if it still hung there (the arena holds it). Harmless:
   the piece goes where the bot wanted it, only quicker than the bot meant to be.
 - The bot's answers: median 2 to 19 ms, 99th percentile 5 to 134 ms per match.
-After the merge of the finished bot (2026-12-24, tag `bot-done`, one process per preset, load averages 5.6 to 7.2): 2 731
-pieces in 110 rounds at the same four levels in six rooms, those five presets and default without hard drop. Again 0
+After the merge of the finished bot (2026-12-24, tag `bot-done`, one process per preset, load averages 5.6 to 7.2): 110
+rounds with 2 731 pieces at the same four levels in six rooms, those five presets and default without hard drop. Again 0
 pieces elsewhere than suggested, 0 rounds that differ in the server's replay, 0 refused keys, 0 pieces without a plan,
 and 110 of 110 rounds exact in our engine. 59 of 2 725 first plans failed (2.2 %, 53 of them at `train-d`), none ended
 as a plain drop; no answer came late; answers: median 1 to 11 ms, 99th percentile 4 to 33 ms.
