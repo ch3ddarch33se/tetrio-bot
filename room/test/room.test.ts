@@ -389,8 +389,7 @@ test("a lost connection: three tries with growing pauses, then stop", async () =
   const c = await launch(
     { room: "ABCD", host: false, level: "train-b", tokenFile: f },
     { root: ROOT, out: (l) => out.push(l), botCommand: [TBP], reconnectPause: 100 }
-  );
-  rmSync(dir, { recursive: true });
+  ).finally(() => rmSync(dir, { recursive: true }));
   expect(c).not.toBeNull();
   current.connector = c!;
   // one loss that heals: the library resumes the session

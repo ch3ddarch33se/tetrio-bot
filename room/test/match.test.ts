@@ -1,14 +1,15 @@
 // Whole matches against the stand-in's scripted rival (it plays and sends garbage), at four levels and in every
 // preset the connector plays. Per piece: the placement is the one the bot chose; the server's own replay of the
-// bot's frames locks the same cells into the same board; no key is refused. Per round a TETR.IO replay file is
-// written, and `crates/engine/tests/replay.rs` replays it again with our engine (`full` snapshot after every lock).
+// bot's frames locks the same cells into the same board; no key is refused. Every round is also written as a TETR.IO
+// replay file, which `crates/engine/tests/replay.rs` replays with our engine (`full` snapshot after every lock).
 // Then calm matches (no garbage): the pieces per second of the level (`profile.json`).
 // ROOM_PIECES (default 30) is the target per level and preset, ROOM_CALM (default 300) the pieces of a calm match and
 // ROOM_CALM_LEVELS (default train-x, the quickest) its levels: real time, so the long run (5 000 pieces and every
 // level's pace, NOTES.md §5b) is several processes, each with its own ROOM_OUT. ROOM_SPEED (default 1) runs the clock
-// that many times faster (the bot's answers then arrive more frames late: no pace check).
+// that many times faster (the bot's answers then arrive more frames late: no pace check). ROOM_OUT is a folder in which
+// the replay files and the totals stay; without it the files are gone when they have been replayed.
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BotLink } from "../src/bot";
@@ -31,8 +32,8 @@ const PRESETS = names(
 const VARIANTS: Record<string, { preset: string; change: Record<string, any>; slow?: boolean }> = {
   "default without hard drop": { preset: "default", change: { allow_harddrop: false }, slow: true }
 };
-const OUT = process.env.ROOM_OUT ?? mkdtempSync(join(process.env.ROOM_TMP ?? tmpdir(), "room-replays-"));
-mkdirSync(OUT, { recursive: true });
+const OUT = process.env.ROOM_OUT;
+if (OUT) mkdirSync(OUT, { recursive: true });
 
 /** Runs the clock `k` times faster for the library and the stand-in (both read `performance.now`). */
 function speedUp(k: number) {
@@ -73,7 +74,7 @@ interface Totals {
   mismatches: string[];
 }
 const totals: Record<string, Totals> = {};
-const replays: string[] = [];
+const replays: { name: string; text: string }[] = [];
 const failures: string[] = [];
 
 function zero(): Totals {
@@ -227,9 +228,8 @@ for (const preset of PRESETS) {
         connector.rounds.forEach((cr, i) => account(t, cr.player, rounds[i], !variant?.slow));
         failures.push(...connector.rounds.flatMap((r) => r.player.failures).slice(0, 30).map((f) => `${key}: ${f}`));
         for (const r of rounds) {
-          const file = join(OUT, `${key.replace(/[^a-z0-9]+/gi, "-")}-${r.round}.ttr`);
-          writeFileSync(file, JSON.stringify(ttr(r, ignored)));
-          replays.push(file);
+          const name = `${key.replace(/[^a-z0-9]+/gi, "-")}-${r.round}.ttr`;
+          replays.push({ name, text: JSON.stringify(ttr(r, ignored)) });
         }
         const bad = server.fromClient.map((m) => m.command).filter((c) => !EXPECTED.has(c));
         expect(bad).toEqual([]);
@@ -248,26 +248,33 @@ for (const preset of PRESETS) {
 }
 
 test("our engine replays every round the stand-in recorded (crates/engine/tests/replay.rs)", async () => {
-  if (process.env.ROOM_RUST_REPLAY === "0" || replays.length === 0) return;
-  const log = join(OUT, "replay.log");
-  const p = Bun.spawn(["cargo", "test", "--offline", "-q", "-p", "tb-engine", "--test", "replay"], {
-    cwd: ROOT,
-    env: { ...process.env, TETRIO_REPLAY_DIR: OUT, TETRIO_REPLAY_LOG: log },
-    stdout: "pipe",
-    stderr: "pipe"
-  });
-  const code = await p.exited;
-  const text = await Bun.file(log).text().catch(() => "");
-  const lines = text.split("\n").filter(Boolean);
-  const verdicts = lines.filter((l) => l.startsWith("file "));
-  const exact = verdicts.filter((l) => /: exact\b/.test(l)).length;
-  console.log(`Rust replay: ${exact} exact of ${verdicts.length} verdicts (${replays.length} files)`);
-  if (code !== 0 || exact !== replays.length) {
-    console.log(verdicts.filter((l) => !/: exact\b/.test(l)).slice(0, 10).join("\n"));
-    console.log((await new Response(p.stderr).text()).split("\n").slice(-15).join("\n"));
+  if (replays.length === 0) return;
+  const dir = OUT ?? mkdtempSync(join(process.env.ROOM_TMP ?? tmpdir(), "room-replays-"));
+  try {
+    for (const { name, text } of replays) writeFileSync(join(dir, name), text);
+    if (process.env.ROOM_RUST_REPLAY === "0") return;
+    const log = join(dir, "replay.log");
+    const p = Bun.spawn(["cargo", "test", "--offline", "-q", "-p", "tb-engine", "--test", "replay"], {
+      cwd: ROOT,
+      env: { ...process.env, TETRIO_REPLAY_DIR: dir, TETRIO_REPLAY_LOG: log },
+      stdout: "pipe",
+      stderr: "pipe"
+    });
+    const code = await p.exited;
+    const text = await Bun.file(log).text().catch(() => "");
+    const lines = text.split("\n").filter(Boolean);
+    const verdicts = lines.filter((l) => l.startsWith("file "));
+    const exact = verdicts.filter((l) => /: exact\b/.test(l)).length;
+    console.log(`Rust replay: ${exact} exact of ${verdicts.length} verdicts (${replays.length} files)`);
+    if (code !== 0 || exact !== replays.length) {
+      console.log(verdicts.filter((l) => !/: exact\b/.test(l)).slice(0, 10).join("\n"));
+      console.log((await new Response(p.stderr).text()).split("\n").slice(-15).join("\n"));
+    }
+    expect(code).toBe(0);
+    expect(exact).toBe(replays.length);
+  } finally {
+    if (!OUT) rmSync(dir, { recursive: true });
   }
-  expect(code).toBe(0);
-  expect(exact).toBe(replays.length);
 }, 900_000);
 
 test("every piece takes the time the bot gave it (within 5 % over all), every input within a frame", () => {
@@ -321,7 +328,7 @@ const calm: string[] = [];
 
 afterAll(() => {
   const all = zero();
-  console.log(`\nspeed ${SPEED}, replays in ${OUT}`);
+  console.log(`\nspeed ${SPEED}${OUT ? `, replays in ${OUT}` : ""}`);
   for (const [k, t] of Object.entries(totals)) {
     for (const f of Object.keys(all) as (keyof Totals)[]) if (typeof t[f] === "number") (all as any)[f] += t[f];
     all.mismatches.push(...t.mismatches.map((m) => `${k}: ${m}`));
@@ -349,6 +356,7 @@ afterAll(() => {
   if (calm.length) console.log(calm.join("\n"));
   if (all.mismatches.length) console.log(all.mismatches.slice(0, 20).join("\n"));
   if (process.env.ROOM_SHOW_FAILURES) console.log(failures.slice(0, 40).join("\n"));
+  if (!OUT) return;
   const brief = (t: Totals) => ({ ...t, answers: answerTimes(t.answers) });
   const byKey = Object.fromEntries(Object.entries(totals).map(([k, t]) => [k, brief(t)]));
   const report = { speed: SPEED, totals: byKey, all: brief(all), calm };

@@ -520,19 +520,13 @@ pub fn write_outputs(root: &Path, st: &State, threads: usize) -> Result<(), Stri
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn temp(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("tb-tuner-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
+    use crate::TempDir;
 
     /// On a copy of the project's weights.json, whatever sets it holds (a re-tune adds members): a preset without a
     /// member gets a new last member, an existing member is replaced in place.
     #[test]
     fn weights_update_keeps_the_other_sets() {
-        let dir = temp("report_weights");
+        let dir = TempDir::new("report_weights");
         let path = dir.join("weights.json");
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../weights.json");
         let mut original = std::fs::read_to_string(root).unwrap();
@@ -675,7 +669,7 @@ mod tests {
     /// partly written weights.json.
     #[test]
     fn concurrent_outputs_lose_nothing() {
-        let dir = temp("report_race");
+        let dir = TempDir::new("report_race");
         let original = std::fs::read_to_string(
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../weights.json"),
         )
@@ -742,7 +736,7 @@ mod tests {
         assert!(adopt(&st).unwrap_err().contains("weaker"));
         st.validations.clear();
         assert!(adopt(&st).is_err());
-        let dir = temp("report_adopt");
+        let dir = TempDir::new("report_adopt");
         std::fs::write(dir.join("weights.json"), "{}\n").unwrap();
         write_outputs(&dir, &st, 1).unwrap();
         assert_eq!(

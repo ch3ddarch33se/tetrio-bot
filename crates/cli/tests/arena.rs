@@ -401,13 +401,12 @@ fn without_root_falls_back_to_the_workspace_it_was_built_from() {
     let outside =
         std::env::temp_dir().join(format!("tb-arena-root-outside-{}", std::process::id()));
     std::fs::create_dir_all(&outside).unwrap();
-    if arena::find_root(&outside).is_none() {
-        assert_eq!(
-            arena::default_root(&outside, &crate_dir),
-            Some(built.clone())
-        );
+    let around = arena::find_root(&outside);
+    let root = arena::default_root(&outside, &crate_dir);
+    std::fs::remove_dir_all(&outside).unwrap();
+    if around.is_none() {
+        assert_eq!(root, Some(built.clone()));
     }
-    let _ = std::fs::remove_dir_all(&outside);
     // Inside another workspace without an arena: the built one too.
     let other = temp_dir("arena-root-other");
     write(&other, "Cargo.toml", b"[workspace]\n");
@@ -458,7 +457,7 @@ fn binary_prints_its_url() {
 /// root without `arena/index.html`.
 #[test]
 fn binary_refuses_bad_arguments_and_roots() {
-    let empty = std::env::temp_dir().join(format!("tb arena empty {}", std::process::id()));
+    let empty = temp_dir("arena empty root");
     std::fs::create_dir_all(empty.join("arena")).unwrap();
     for (args, msg) in [
         (vec!["--bogus"], "arena: unknown option --bogus".to_string()),
@@ -481,7 +480,6 @@ fn binary_refuses_bad_arguments_and_roots() {
         assert_eq!(err.lines().next(), Some(msg.as_str()), "{args:?}");
         assert!(out.stdout.is_empty(), "{args:?}");
     }
-    std::fs::remove_dir_all(&empty).unwrap();
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_arena"))
         .arg("--help")
         .output()

@@ -27,10 +27,15 @@ function cargo(...args) {
 
 before(async () => {
   execFileSync('sh', [path.join(root, 'arena', 'build.sh')], { stdio: ['ignore', 'inherit', 'inherit'] });
-  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-wasm-')), 'script.json');
-  // the test profile (opt-level 2): the bots' searches take minutes unoptimised; results are the same
-  cargo('run', '--quiet', '--profile', 'test', '-p', 'tb-wasm', '--example', 'api_script', '--', out);
-  script = JSON.parse(fs.readFileSync(out, 'utf8'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tb-wasm-'));
+  try {
+    const out = path.join(dir, 'script.json');
+    // the test profile (opt-level 2): the bots' searches take minutes unoptimised; results are the same
+    cargo('run', '--quiet', '--profile', 'test', '-p', 'tb-wasm', '--example', 'api_script', '--', out);
+    script = JSON.parse(fs.readFileSync(out, 'utf8'));
+  } finally {
+    fs.rmSync(dir, { recursive: true }); // 64 MB
+  }
   cargo('build', '--quiet', '-p', 'tb-cli', '--bin', 'arena');
   server = spawn(path.join(targetDir, 'debug', `arena${exe}`), ['--root', root, '--port', '0'], {
     stdio: ['ignore', 'pipe', 'inherit'],

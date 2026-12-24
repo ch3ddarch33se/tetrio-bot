@@ -191,27 +191,29 @@ function cost(board: any[][], width: number, at: number[][]) {
 /** Replays the games with our engine; the names of those that differ, with the first difference. */
 async function replayed(games: { name: string; file: object }[]): Promise<string[]> {
   const dir = mkdtempSync(join(process.env.ROOM_TMP ?? tmpdir(), "room-settings-"));
-  const names = games.map((g, i) => {
-    const name = `g${String(i).padStart(5, "0")}.ttr`;
-    writeFileSync(join(dir, name), JSON.stringify(g.file));
-    return name;
-  });
-  const log = join(dir, "replay.log");
-  const p = Bun.spawn(["cargo", "test", "--offline", "-q", "-p", "tb-engine", "--test", "replay"], {
-    cwd: ROOT,
-    env: { ...process.env, TETRIO_REPLAY_DIR: dir, TETRIO_REPLAY_LOG: log },
-    stdout: "ignore",
-    stderr: "ignore"
-  });
-  await p.exited;
-  const verdicts = readFileSync(log, "utf8").split("\n").filter((l) => l.startsWith("file "));
-  expect(verdicts.length).toBe(names.length);
-  const differ = verdicts.flatMap((v) => {
-    const game = games[Number(/^file (\d+)/.exec(v)![1])];
-    return /: exact\b/.test(v) ? [] : [`${game.name}: ${v.replace(/^file \d+ /, "").slice(0, 200)}`];
-  });
-  if (differ.length === 0) rmSync(dir, { recursive: true });
-  return differ;
+  try {
+    const names = games.map((g, i) => {
+      const name = `g${String(i).padStart(5, "0")}.ttr`;
+      writeFileSync(join(dir, name), JSON.stringify(g.file));
+      return name;
+    });
+    const log = join(dir, "replay.log");
+    const p = Bun.spawn(["cargo", "test", "--offline", "-q", "-p", "tb-engine", "--test", "replay"], {
+      cwd: ROOT,
+      env: { ...process.env, TETRIO_REPLAY_DIR: dir, TETRIO_REPLAY_LOG: log },
+      stdout: "ignore",
+      stderr: "ignore"
+    });
+    await p.exited;
+    const verdicts = readFileSync(log, "utf8").split("\n").filter((l) => l.startsWith("file "));
+    expect(verdicts.length).toBe(names.length);
+    return verdicts.flatMap((v) => {
+      const game = games[Number(/^file (\d+)/.exec(v)![1])];
+      return /: exact\b/.test(v) ? [] : [`${game.name}: ${v.replace(/^file \d+ /, "").slice(0, 200)}`];
+    });
+  } finally {
+    rmSync(dir, { recursive: true }); // about 85 kB a game
+  }
 }
 
 test("the table has every setting the importer reads", () => {

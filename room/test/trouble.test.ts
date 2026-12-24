@@ -374,8 +374,7 @@ async function started(server: StandIn, reconnectPause: number) {
   const c = await launch(
     { room: "ABCD", host: false, level: "train-s", tokenFile },
     { root: ROOT, out: (l) => out.push(l), botCommand: [TBP], reconnectPause }
-  );
-  rmSync(dir, { recursive: true });
+  ).finally(() => rmSync(dir, { recursive: true }));
   current.connector = c!;
   return { connector: c!, out };
 }
