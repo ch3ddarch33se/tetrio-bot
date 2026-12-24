@@ -7,11 +7,11 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
-use tb_bot::bot::{drift_noise, key_times, piece_frames, KEY_FRAMES, MEAN_DIFFICULTY};
+use tb_bot::bot::{drift_noise, key_times, piece_frames, CLOSE_CALL, KEY_FRAMES, MEAN_DIFFICULTY};
 use tb_bot::tbp::{Config, Session};
 use tb_bot::{
-    act_due, bot_seed, difficulty, frames_per_piece, human_floor, run, Bot, Decision, Driver,
-    Human, Missed, Observation, Profile, Profiles, WeightSets, Weights,
+    act_due, bot_seed, difficulty, frames_per_piece, human_floor, run, Bot, Chance, Decision,
+    Driver, Human, Observation, Profile, Profiles, WeightSets, Weights, WellMemory,
 };
 use tb_engine::presets::preset;
 use tb_engine::versus::Match;
@@ -159,6 +159,37 @@ const TRAINING: [&str; 8] = [
     "train-d", "train-c", "train-b", "train-a", "train-s", "train-ss", "train-u", "train-x",
 ];
 
+/// L1 and L3: how often a training level gives up each kind of chance stays within its bounds: four lines seldom at any
+/// level (nobody leaves an open well again and again), T-spins seldom from `train-a` up (below, people mostly do not see
+/// them), spins of other pieces freely; only the two lowest levels let things go in danger too.
+#[test]
+fn training_levels_give_up_chances_within_their_bounds() {
+    let bounds = [
+        ("train-d", 0.3, 1.0),
+        ("train-c", 0.15, 1.0),
+        ("train-b", 0.1, 1.0),
+        ("train-a", 0.05, 0.35),
+        ("train-s", 0.05, 0.25),
+        ("train-ss", 0.05, 0.15),
+        ("train-u", 0.05, 0.15),
+        ("train-x", 0.05, 0.15),
+    ];
+    assert_eq!(bounds.map(|b| b.0), TRAINING);
+    for (name, four_lines, t_spin) in bounds {
+        let h = level(name).human.unwrap();
+        // every rate is stated, none falls back to that of the finishing blows
+        assert!(h.miss_four_lines.is_some() && h.miss_t_spin.is_some() && h.miss_spin.is_some());
+        assert!(h.rate(Chance::FourLines) <= four_lines, "{name}: {h:?}");
+        assert!(h.rate(Chance::TSpin) <= t_spin, "{name}: {h:?}");
+        assert_eq!(h.rate(Chance::AllClear), h.rate(Chance::TSpin), "{name}");
+        assert_eq!(
+            h.miss_in_danger,
+            ["train-d", "train-c"].contains(&name),
+            "{name}"
+        );
+    }
+}
+
 /// A2 and A6: no accidents at a training level (no noise, no sampling, no misdrops, no wasted keys), spins and kill
 /// logic on, a small random part of the time; the six standard levels keep their error terms and have no human
 /// layer.
@@ -176,8 +207,11 @@ fn training_levels_make_no_accidents() {
         let h = p.human.unwrap_or_else(|| panic!("{name}: no human layer"));
         assert!(h.spread <= 0.15 && h.drift <= 0.08, "{name}: {h:?}");
         assert!(h.miss > 0.0 && h.miss <= 0.8, "{name}: {h:?}");
-        // a weaker placement at most every fourth piece, none at train-d (its games then end by themselves too often)
-        assert!(h.mistake_every >= 4 || name == "train-d", "{name}: {h:?}");
+        // a weaker placement at most every fourth piece (0: none)
+        assert!(
+            h.mistake_every == 0 || h.mistake_every >= 4,
+            "{name}: {h:?}"
+        );
     }
     for name in ["beginner", "easy", "medium", "hard", "expert"] {
         let p = level(name);
@@ -238,6 +272,27 @@ fn human_fields_are_range_checked() {
             Human { skim: 1.1, ..h },
             "human.skim: 1.1 is out of range (allowed: 0..=1)",
         ),
+        (
+            Human {
+                miss_four_lines: Some(1.5),
+                ..h
+            },
+            "human.miss_four_lines: 1.5 is out of range (allowed: 0..=1)",
+        ),
+        (
+            Human {
+                miss_t_spin: Some(-0.5),
+                ..h
+            },
+            "human.miss_t_spin: -0.5 is out of range (allowed: 0..=1)",
+        ),
+        (
+            Human {
+                miss_spin: Some(f32::NAN),
+                ..h
+            },
+            "human.miss_spin: NaN is out of range (allowed: 0..=1)",
+        ),
     ] {
         assert_eq!(with(bad).validate(), Err(vec![msg.to_string()]));
     }
@@ -248,11 +303,15 @@ fn human_fields_are_range_checked() {
         pressure: 4.0,
         drift: 1.0,
         miss: 2.0,
+        miss_four_lines: Some(2.0),
+        miss_t_spin: Some(2.0),
+        miss_spin: Some(2.0),
+        miss_in_danger: true,
         mistake_every: 3,
         mistake_size: 2.0,
         skim: 2.0,
     };
-    assert_eq!(with(all).validate().unwrap_err().len(), 8);
+    assert_eq!(with(all).validate().unwrap_err().len(), 11);
     let table = Profiles([("mine".to_string(), with(Human { drift: 0.6, ..h }))].into());
     assert_eq!(
         table.validate(),
@@ -264,13 +323,21 @@ fn human_fields_are_range_checked() {
     let hard = serde_json::to_value(level("hard")).unwrap();
     assert!(hard.get("human").is_none(), "{hard}");
     let mut v = serde_json::to_value(base).unwrap();
+    // (`miss_in_danger` only where it is set)
     assert_eq!(
         v["human"],
         json!({"spread": h.spread, "hesitation": h.hesitation, "mean_difficulty": h.mean_difficulty,
-            "pressure": h.pressure, "drift": h.drift, "miss": h.miss, "mistake_every": h.mistake_every,
+            "pressure": h.pressure, "drift": h.drift, "miss": h.miss, "miss_four_lines": h.miss_four_lines,
+            "miss_t_spin": h.miss_t_spin, "miss_spin": h.miss_spin, "mistake_every": h.mistake_every,
             "mistake_size": h.mistake_size, "skim": h.skim})
     );
     assert_eq!(serde_json::from_value::<Profile>(v.clone()).unwrap(), base);
+    let c = serde_json::to_value(level("train-c")).unwrap();
+    assert_eq!(c["human"]["miss_in_danger"], json!(true));
+    assert_eq!(
+        serde_json::from_value::<Profile>(c).unwrap(),
+        level("train-c")
+    );
     v["human"]["shyness"] = json!(1);
     assert!(serde_json::from_value::<Profile>(v.clone()).is_err());
     v["human"] = json!({"spread": 0.3});
@@ -291,6 +358,57 @@ fn human_fields_are_range_checked() {
     assert!(serde_json::from_value::<Profile>(v).is_err());
 }
 
+/// L1: a profile file written before the rates by kind (one `miss` for everything) loads as it did and plays as with
+/// all rates set to that `miss`; nothing is let go in danger.
+#[test]
+fn a_profile_with_one_miss_rate_plays_as_before() {
+    let old: Profile = serde_json::from_value(json!({
+        "pps": 1.337, "nodes": 8000, "max_width": 128, "diversity": 4, "max_depth": 2, "eval_noise": 0.0,
+        "temperature": 0.0, "misdrop": 0.0, "finesse_error": 0.0, "spins": true, "hold": true, "kill_logic": true,
+        "speculate": true, "human": {"spread": 0.12, "hesitation": 1.4, "mean_difficulty": 0.449, "pressure": 0.4,
+            "drift": 0.06, "miss": 0.27, "mistake_every": 12, "mistake_size": 1.0, "skim": 0.8}
+    }))
+    .unwrap();
+    assert_eq!(old.validate(), Ok(()));
+    let h = old.human.unwrap();
+    assert_eq!(
+        (
+            h.miss_four_lines,
+            h.miss_t_spin,
+            h.miss_spin,
+            h.miss_in_danger
+        ),
+        (None, None, None, false)
+    );
+    for c in [
+        Chance::FourLines,
+        Chance::TSpin,
+        Chance::AllClear,
+        Chance::Spin,
+    ] {
+        assert_eq!(h.rate(c), 0.27);
+    }
+    // written back as it was read
+    let v = serde_json::to_value(old).unwrap();
+    assert!(v["human"].get("miss_spin").is_none(), "{v}");
+    let all = Profile {
+        human: Some(Human {
+            miss_four_lines: Some(0.27),
+            miss_t_spin: Some(0.27),
+            miss_spin: Some(0.27),
+            ..h
+        }),
+        ..old
+    };
+    let rules = || preset("tetra-league-s2").unwrap();
+    for seed in 1..=3 {
+        assert_eq!(
+            game(rules(), 2, seed, old, 5_400),
+            game(rules(), 2, seed, all, 5_400)
+        );
+    }
+}
+
 fn decision(
     keys: usize,
     tuck: bool,
@@ -303,13 +421,14 @@ fn decision(
         tuck,
         hold,
         covers,
-        chosen: scores.0,
+        best: scores.0,
         alternative: scores.1,
         median: scores.2,
     }
 }
 
-/// D2 on hand-made decisions: each term alone, the extremes, and independence from the scale of the scores.
+/// D2 on hand-made decisions: each term alone, the extremes, and independence from the scale of the scores. L6: a
+/// decision the search finds close is as hard as they get.
 #[test]
 fn difficulty_of_hand_made_decisions() {
     let clear = (10.0, Some(0.0), 0.0);
@@ -331,11 +450,12 @@ fn difficulty_of_hand_made_decisions() {
     // closeness: the gap to the alternative against the best move's lead over the median
     for (scores, want) in [
         ((10.0, Some(5.0), 0.0), 0.125),
-        ((10.0, Some(10.0), 0.0), 0.25),
-        ((4.0, Some(10.0), 0.0), 0.25), // the noise picked a worse move: torn
-        ((3.0, Some(3.0), 3.0), 0.25),  // every move scores the same
-        ((10.0, None, 10.0), 0.0),      // no alternative
-        ((f32::NEG_INFINITY, Some(1.0), 0.0), 0.25),
+        ((10.0, Some(9.0), 0.0), 0.225),
+        ((10.0, Some(10.0), 0.0), 1.0), // two moves as good as each other
+        ((10.0, Some(9.99), 0.0), 1.0),
+        ((3.0, Some(3.0), 3.0), 1.0), // every move scores the same
+        ((10.0, None, 10.0), 0.0),    // no alternative
+        ((f32::NEG_INFINITY, Some(f32::NEG_INFINITY), 0.0), 1.0),
         ((1.0, Some(f32::NEG_INFINITY), 0.0), 0.0),
     ] {
         assert_eq!(
@@ -344,9 +464,17 @@ fn difficulty_of_hand_made_decisions() {
             "{scores:?}"
         );
     }
-    // the hardest decision
+    // the edge of a close call: just below it closeness counts like the other terms
+    let lead = |c: f32| (1.0, Some(c), 0.0);
     assert_eq!(
-        close(&decision(7, true, true, true, (2.0, Some(2.5), -1.0))),
+        close(&decision(2, false, false, false, lead(CLOSE_CALL))),
+        1.0
+    );
+    let d = close(&decision(2, false, false, false, lead(CLOSE_CALL - 0.001)));
+    assert!((d - 0.25).abs() < 0.001, "{d}");
+    // everything at once
+    assert_eq!(
+        close(&decision(7, true, true, true, (2.0, Some(2.0), -1.0))),
         1.0
     );
     // the weights' scale does not matter
@@ -359,7 +487,7 @@ fn difficulty_of_hand_made_decisions() {
         assert!((0.0..=1.0).contains(&base));
         for k in [0.01f32, 3.0, 1000.0] {
             let scaled = Decision {
-                chosen: d.chosen * k,
+                best: d.best * k,
                 alternative: d.alternative.map(|a| a * k),
                 median: d.median * k,
                 ..d
@@ -378,10 +506,7 @@ fn piece_time_follows_difficulty_danger_and_drift() {
         mean_difficulty: 0.35,
         pressure: 1.0,
         drift: 0.08,
-        miss: 0.3,
-        mistake_every: 10,
-        mistake_size: 0.5,
-        skim: 0.0,
+        ..level("train-b").human.unwrap()
     };
     let fpp = 43;
     let t = |d: f32, danger: f32, drift: f32, z: f32, keys: usize, wasted: u8| {
@@ -423,9 +548,9 @@ fn piece_time_follows_difficulty_danger_and_drift() {
 }
 
 /// A5 on hand-made moves: the keys come at the end of the piece's time a steady gap apart (a tenth of the piece time,
-/// 3 to 6 frames), the drop at `time`; a frame more or less on an outlying draw; after a deliberate mistake the
-/// piece hovers a third of its time before the drop when there is room; keys that do not fit shrink the gaps, never
-/// below 3 frames, never before the floor.
+/// 3 to 6 frames), the drop at `time`; a frame more or less on an outlying draw; in a hard decision the piece hovers a
+/// third of its time before the drop when there is room; keys that do not fit shrink the gaps, never below 3 frames,
+/// never before the floor.
 #[test]
 fn key_times_of_hand_made_moves() {
     let calm =
@@ -509,68 +634,88 @@ fn positions(
     out
 }
 
-/// One piece of a paced run: its time, keys, key times, difficulty, danger and whether it was a deliberate miss or
-/// weaker placement.
+/// One piece of a paced run.
 struct Piece_ {
+    /// The lock's frame, the bot's time for the piece, its keys and their times.
+    frame: u32,
     time: u32,
     keys: usize,
     at: Vec<u32>,
     d: f32,
     danger: f32,
-    deviated: bool,
+    /// A T-spin or an all clear was on offer.
+    look: bool,
+    /// Something was let go on purpose.
+    let_go: bool,
 }
 
-/// Paced solo runs (`RuleConfig::default()` with its shipped weights, no garbage, seeds `seeds`), each as long as
-/// 300 pieces take at the level's `pps`, the games `mean_difficulty` is measured on (the first minute, on a board still
-/// empty, runs slower): each piece and the sustained PPS (pieces ÷ game seconds).
-fn paced(profile: Profile, seeds: std::ops::Range<u32>) -> (Vec<Piece_>, f64) {
+/// The first two minutes of a round, in frames (L7).
+const TWO_MINUTES: u32 = 7_200;
+
+/// Solo runs of 300 pieces on a calm board (`RuleConfig::default()`, the default custom-room rules, with the shipped
+/// weights, no garbage, seeds `seeds`): every piece, and the pace in pieces per second over the first two minutes and
+/// over all 300 pieces.
+fn paced(profile: Profile, seeds: std::ops::Range<u32>) -> (Vec<Piece_>, f64, f64) {
     let rules = Arc::new(RuleConfig::default());
     let w = shipped().for_rules(&rules);
-    let (mut pieces, mut seconds) = (Vec::new(), 0.0);
-    let frames = (300.0 * 60.0 / profile.pps as f64) as u32;
+    let mut pieces: Vec<Piece_> = Vec::new();
+    let (mut early, mut first, mut whole) = (0u32, 0u32, 0u32);
     for seed in seeds {
         let mut m = Match::new(Arc::clone(&rules), 1, seed);
         let bot = Bot::new(Arc::clone(&rules), w, profile, bot_seed(seed, 0));
         let mut d = [Driver::new(bot, 0, profile.pps)];
-        run(&mut m, &mut d, frames - 1, &mut |_, _, s, _| {
-            pieces.push(Piece_ {
-                time: s.time.expect("a human level's time"),
-                keys: s.keys(),
-                at: s.key_times.clone().expect("a human level's key times"),
-                d: s.info.difficulty.expect("a human level's difficulty"),
-                danger: s.info.danger,
-                deviated: matches!(
-                    s.info.missed,
-                    Some(Missed::Chance { .. } | Missed::Placement { .. })
-                ),
-            });
-        });
-        let f = if m.game(0).outcome().is_some() {
-            m.frame().min(frames)
-        } else {
-            frames
-        };
-        seconds += f as f64 / 60.0;
+        let (mut n, mut last) = (0, 0);
+        while n < 300 {
+            let Some(f) = d[0].due(&m) else { break };
+            m.advance_to(f);
+            if d[0].due(&m) != Some(m.frame()) {
+                continue;
+            }
+            for (_, s, _) in act_due(&mut m, &mut d) {
+                (n, last) = (n + 1, m.frame());
+                early += (last < TWO_MINUTES) as u32;
+                let look = matches!(s.info.chance, Some(Chance::TSpin | Chance::AllClear));
+                pieces.push(Piece_ {
+                    frame: last,
+                    time: s.time.expect("a human level's time"),
+                    keys: s.keys(),
+                    at: s.key_times.clone().expect("a human level's key times"),
+                    d: s.info.difficulty.expect("a human level's difficulty"),
+                    danger: s.info.danger,
+                    look,
+                    let_go: s.info.missed.is_some(),
+                });
+            }
+        }
+        first += last.min(TWO_MINUTES);
+        whole += last;
     }
-    let n = pieces.len() as f64;
-    (pieces, n / seconds)
+    let pace = |n: u32, frames: u32| n as f64 * 60.0 / frames as f64;
+    let n = pieces.len() as u32;
+    (pieces, pace(early, first), pace(n, whole))
 }
 
 fn shipped() -> WeightSets {
     serde_json::from_str(include_str!("../../../weights.json")).unwrap()
 }
 
-/// A4's criteria over `pieces` of level `name`: the time leaves room for the keys and the key times follow A5; of
-/// the pieces slower than 1.75 × the normal piece time, at least 97 % have a reason (difficulty ≥ 0.5, danger ≥ 0.3
-/// or a deliberate miss; `slack` pieces are allowed in a small sample); no frame count holding at least `min_count`
-/// pieces holds more than twice its neighbours' mean share (fewer pieces are sampling noise). Returns (slow pieces,
-/// those without a reason).
-fn pauses_have_a_reason(
-    name: &str,
-    pieces: &[Piece_],
-    min_count: f64,
-    slack: f64,
-) -> (usize, usize) {
+/// What the slow pieces of a run (slower than 1.75 x the normal piece time) are.
+struct Slow {
+    n: usize,
+    /// Without a reason: difficulty below 0.5, danger below 0.3 and no T-spin or all clear on offer.
+    reasonless: usize,
+    /// Pieces at which something was let go on purpose.
+    let_go: usize,
+    /// (slow, all) of the T-spins and all clears on offer on a calm board, taken and given up.
+    taken: (usize, usize),
+    given: (usize, usize),
+}
+
+/// A4's and L6's criteria over `pieces` of level `name`: the time leaves room for the keys and the key times follow
+/// A5; of the slow pieces at least 97 % have a reason (`slack` pieces are allowed in a small sample); no frame count
+/// holding at least `min_count` pieces holds more than twice its neighbours' mean share (fewer pieces are sampling
+/// noise).
+fn pauses_have_a_reason(name: &str, pieces: &[Piece_], min_count: f64, slack: f64) -> Slow {
     let p = level(name);
     let fpp = frames_per_piece(p.pps);
     let floor = human_floor(fpp);
@@ -590,19 +735,30 @@ fn pauses_have_a_reason(
             x.at
         );
     }
-    let normal = 60.0 / p.pps as f64;
-    let slow: Vec<&Piece_> = pieces
-        .iter()
-        .filter(|x| x.time as f64 > 1.75 * normal)
-        .collect();
-    let reasonless = slow
-        .iter()
-        .filter(|x| x.d < 0.5 && x.danger < 0.3 && !x.deviated)
-        .count();
+    let slow = |x: &&Piece_| x.time as f64 > 1.75 * 60.0 / p.pps as f64;
+    let of = |given: bool| {
+        let v = || {
+            let calm = |x: &&Piece_| x.look && x.danger < 0.5 && x.let_go == given;
+            pieces.iter().filter(calm)
+        };
+        (v().filter(slow).count(), v().count())
+    };
+    let r = Slow {
+        n: pieces.iter().filter(slow).count(),
+        reasonless: pieces
+            .iter()
+            .filter(slow)
+            .filter(|x| x.d < 0.5 && x.danger < 0.3 && !x.look)
+            .count(),
+        let_go: pieces.iter().filter(slow).filter(|x| x.let_go).count(),
+        taken: of(false),
+        given: of(true),
+    };
     assert!(
-        reasonless as f64 <= (0.03 * slow.len() as f64).max(slack),
-        "{name}: {reasonless} of {} slow pieces without a reason",
-        slow.len()
+        r.reasonless as f64 <= (0.03 * r.n as f64).max(slack),
+        "{name}: {} of {} slow pieces without a reason",
+        r.reasonless,
+        r.n
     );
     let count = |t: u32| pieces.iter().filter(|x| x.time == t).count() as f64;
     let top = pieces.iter().map(|x| x.time).max().unwrap();
@@ -616,37 +772,44 @@ fn pauses_have_a_reason(
             );
         }
     }
-    (slow.len(), reasonless)
+    r
 }
 
-/// A4: a training level averages its `pps` on a calm board (within 5 %), its pieces vary, slow pieces have a reason,
-/// and every time leaves room for its keys (A5). A sample at the level's own budget (6 games); the acceptance over
-/// 20 000 pieces per level is `pauses_have_a_reason_over_20_000_pieces` (ignored by default, run by the calibration
-/// script).
+/// L7: `pps` is a level's pace in the first two minutes of a round under the default custom-room rules, a calm board
+/// before gravity forces the piece (within 5 %). A4: its pieces vary, slow pieces have a reason, and every time leaves
+/// room for its keys (A5). A sample at the level's own budget (8 games of 300 pieces); the acceptance over 20 000
+/// pieces per level is `pauses_have_a_reason_over_20_000_pieces` (ignored by default).
 #[test]
-fn training_levels_average_their_pps_with_reasoned_pauses() {
+fn training_levels_keep_their_pps_for_two_minutes_with_reasoned_pauses() {
     let check = |name: &str| {
         let p = level(name);
         let fpp = frames_per_piece(p.pps);
-        let (pieces, sustained) = paced(p, 1..7);
-        let (slow, reasonless) = pauses_have_a_reason(name, &pieces, 40.0, 2.0);
-        let mut t: Vec<f64> = pieces.iter().map(|x| x.time as f64).collect();
+        let (pieces, early, whole) = paced(p, 1..9);
+        let slow = pauses_have_a_reason(name, &pieces, 50.0, 2.0);
+        let mut t: Vec<f64> = pieces
+            .iter()
+            .filter(|x| x.frame < TWO_MINUTES)
+            .map(|x| x.time as f64)
+            .collect();
         t.sort_by(f64::total_cmp);
         let n = t.len();
         let mean = t.iter().sum::<f64>() / n as f64;
         let sd = (t.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / n as f64).sqrt();
-        let d = pieces.iter().map(|x| x.d as f64).sum::<f64>() / n as f64;
+        let d = pieces.iter().map(|x| x.d as f64).sum::<f64>() / pieces.len() as f64;
         println!(
-            "{name}: {sustained:.3} PPS sustained (pps {}), {n} pieces, time mean {mean:.1} median {} p10 {} p90 {} \
-             sd {sd:.1} frames (fpp {fpp}), mean difficulty {d:.3}, {slow} slow pieces, {reasonless} without a reason",
+            "{name}: {early:.3} PPS in the first two minutes (pps {}), {whole:.3} over 300 pieces; {n} pieces, time \
+             mean {mean:.1} median {} p10 {} p90 {} sd {sd:.1} frames (fpp {fpp}), mean difficulty {d:.3}, {} slow \
+             pieces, {} without a reason",
             p.pps,
             t[n / 2],
             t[n / 10],
-            t[n * 9 / 10]
+            t[n * 9 / 10],
+            slow.n,
+            slow.reasonless
         );
         assert!(
-            (sustained / p.pps as f64 - 1.0).abs() <= 0.05,
-            "{name}: {sustained:.3} PPS"
+            (early / p.pps as f64 - 1.0).abs() <= 0.05,
+            "{name}: {early:.3} PPS"
         );
         assert!(
             (0.1..=0.8).contains(&(sd / mean)),
@@ -662,8 +825,11 @@ fn training_levels_average_their_pps_with_reasoned_pauses() {
     }
 }
 
-/// A4's acceptance: at least 20 000 pieces per level at its own budget. Slow (minutes in release): `cargo test
-/// --release -p tb-bot --test human -- --ignored --nocapture pauses_have`.
+/// The acceptance of A4, L6 and L7 over at least 20 000 pieces per level at its own budget: the pace of the first two
+/// minutes; slow pieces with a reason; a T-spin or an all clear on offer makes the bot stop as often when it takes it as
+/// when it gives it up (within 3 standard errors); from `train-b` up at most 60 % of the slow pieces are ones at which
+/// something is let go. Slow (minutes in release): `cargo test --release -p tb-bot --test human -- --ignored --nocapture
+/// pauses_have`.
 #[test]
 #[ignore]
 fn pauses_have_a_reason_over_20_000_pieces() {
@@ -672,17 +838,34 @@ fn pauses_have_a_reason_over_20_000_pieces() {
             for &name in levels {
                 s.spawn(move || {
                     let p = level(name);
-                    let (pieces, sustained) = paced(p, 1001..1073);
-                    let (slow, reasonless) = pauses_have_a_reason(name, &pieces, 100.0, 0.0);
+                    let (pieces, early, whole) = paced(p, 1001..1073);
+                    let slow = pauses_have_a_reason(name, &pieces, 100.0, 0.0);
+                    let share = |(a, b): (usize, usize)| a as f64 / b.max(1) as f64;
+                    let (taken, given) = (share(slow.taken), share(slow.given));
+                    let let_go = share((slow.let_go, slow.n));
                     println!(
-                        "{name}: {} pieces, {sustained:.3} PPS (pps {}), {slow} slower than 1.75 x {:.1} frames, \
-                         {reasonless} of them without a reason",
+                        "{name}: {} pieces, {early:.3} PPS in the first two minutes (pps {}), {whole:.3} over 300 \
+                         pieces; {} slower than 1.75 x {:.1} frames, {} of them without a reason, {:.0} % deliberate; \
+                         T-spins and all clears on offer: slow {:.1} % of {} taken, {:.1} % of {} given up",
                         pieces.len(),
                         p.pps,
-                        60.0 / p.pps
+                        slow.n,
+                        60.0 / p.pps,
+                        slow.reasonless,
+                        100.0 * let_go,
+                        100.0 * taken,
+                        slow.taken.1,
+                        100.0 * given,
+                        slow.given.1
                     );
                     assert!(pieces.len() >= 20_000, "{name}");
-                    assert!((sustained / p.pps as f64 - 1.0).abs() <= 0.05, "{name}");
+                    assert!((early / p.pps as f64 - 1.0).abs() <= 0.05, "{name}: {early:.3} PPS");
+                    let all = share((slow.taken.0 + slow.given.0, slow.taken.1 + slow.given.1));
+                    let se = |n: usize| all * (1.0 - all) / n.max(1) as f64;
+                    let error = (se(slow.taken.1) + se(slow.given.1)).sqrt();
+                    assert!((taken - given).abs() <= 3.0 * error, "{name}: {taken:.3} {given:.3}");
+                    let low = ["train-d", "train-c"].contains(&name);
+                    assert!(low || let_go <= 0.6, "{name}: {let_go:.2} of the slow pieces deliberate");
                 });
             }
         });
@@ -745,6 +928,7 @@ struct Shadow {
     /// The observed move, the garbage rows then, and its frame.
     plan: Option<(tb_bot::Suggestion, u32, u32)>,
     retry: u32,
+    well: WellMemory,
 }
 
 /// D6: the `Driver` (as `run` and the bench step it) paces a human level exactly as the rule says: observe at f0 =
@@ -777,6 +961,7 @@ fn human_seats_pace_by_the_rule_and_observe_again_on_garbage() {
                 last: None,
                 plan: None,
                 retry: 0,
+                well: WellMemory::default(),
             })
             .collect();
         let mut locks = Vec::new();
@@ -795,8 +980,10 @@ fn human_seats_pace_by_the_rule_and_observe_again_on_garbage() {
                 };
                 if fresh {
                     interrupts += sh.plan.is_some() as u32;
-                    let o = Observation::from_match(&m, s);
+                    let mut o = Observation::from_match(&m, s);
+                    o.well_left = sh.well.left(o.pieces);
                     if let Some(sug) = sh.bot.suggest(&o, &mut || false) {
+                        sh.well.note(o.pieces, &sug);
                         let at = f.max(sh.last.unwrap_or(0) + sug.time.unwrap());
                         sh.plan = Some((sug, rows, at));
                     }

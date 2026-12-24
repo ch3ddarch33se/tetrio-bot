@@ -26,13 +26,13 @@ pub mod sim;
 pub mod tbp;
 pub mod weights;
 
-pub use bot::{difficulty, is_chance, Bot, Decision, Missed, SearchInfo, Suggestion};
+pub use bot::{chance, difficulty, Bot, Chance, Decision, Missed, SearchInfo, Suggestion};
 pub use driver::{
     act_due, apply_strategy, bot_seed, frames_after_lock, frames_per_piece, garbage_rows,
     human_floor, run, Driver,
 };
 pub use eval::{Evaluator, Features};
-pub use obs::{Incoming, Observation, OpponentView, Phase, ZenithView};
+pub use obs::{Incoming, Observation, OpponentView, Phase, WellMemory, ZenithView};
 pub use profile::{Human, Profile, Profiles};
 pub use sim::{Outcome, Pending, Sim, State, Wounds};
 pub use weights::{WeightSets, Weights};

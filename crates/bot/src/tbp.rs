@@ -173,7 +173,7 @@ use tb_engine::{Board, Piece, PieceState, RuleConfig, Spin};
 
 use crate::bot::{gen_opts, Bot, Missed, Suggestion, KEY_FRAMES};
 use crate::driver::frames_per_piece;
-use crate::obs::{Incoming, Observation, OpponentView, Phase, ZenithView};
+use crate::obs::{Incoming, Observation, OpponentView, Phase, WellMemory, ZenithView};
 use crate::profile::{budget_patch, Profile, Profiles};
 use crate::sim::{lock_frame, Sim, State};
 use crate::weights::WeightSets;
@@ -392,6 +392,9 @@ pub struct Session {
     config: Config,
     setup: Option<Setup>,
     position: Option<Position>,
+    /// `Observation::well_left` from the bot's own answers since `rules` (a frontend may send every position with its
+    /// own `start`).
+    well: WellMemory,
     quit: bool,
 }
 
@@ -401,6 +404,7 @@ impl Session {
             config,
             setup: None,
             position: None,
+            well: WellMemory::default(),
             quit: false,
         }
     }
@@ -472,6 +476,7 @@ impl Session {
             strategy: Strategy::default(),
             opponents: pos.opponents.clone(),
             zenith: pos.zenith.clone(),
+            well_left: self.well.left(pos.pieces),
         })
     }
 
@@ -612,6 +617,7 @@ impl Session {
         };
         let rules = Arc::new(rules);
         let seed = m.seed.unwrap_or(self.config.seed);
+        self.well = WellMemory::default();
         self.setup = Some(Setup {
             bot: Bot::new(rules.clone(), weights, profile, seed),
             rules,
@@ -686,6 +692,7 @@ impl Session {
         let reply = match setup.bot.suggest(&obs, out_of_time) {
             None => json!({"type": "suggestion", "moves": []}),
             Some(mut s) => {
+                self.well.note(obs.pieces, &s);
                 // TBP infers a hold from the placed piece's type, which cannot express a hold into the empty slot
                 // followed by a piece of the same type; the same placement without hold leaves the same board.
                 if s.hold && obs.hold.is_none() && obs.queue.first() == Some(&obs.current.piece) {

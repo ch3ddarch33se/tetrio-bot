@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::bot::Chance;
 use crate::search::MAX_PIECES;
 
 /// How strong and how fast the bot plays. Search limits apply first; the error terms are applied to its choice.
@@ -60,19 +61,33 @@ pub struct Human {
     pub spread: f32,
     /// Extra time, in piece times, for the hardest decision (difficulty 1) over the easiest.
     pub hesitation: f32,
-    /// The level's mean decision difficulty on a calm board (`bot::difficulty`, a deliberate mistake counting as 1),
-    /// measured: a piece of this difficulty takes one piece time, so that the level averages its `pps`. Absent:
-    /// `bot::MEAN_DIFFICULTY`.
+    /// The decision difficulty (`bot::difficulty`) that takes one piece time: the level's mean over calm play, fitted
+    /// so that it averages its `pps` over the first two minutes of a round. Absent: `bot::MEAN_DIFFICULTY`.
     #[serde(default = "mean_difficulty")]
     pub mean_difficulty: f32,
     /// Danger (`SearchInfo::danger`, 0 to 1) multiplies the piece's time by 1 + pressure × danger.
     pub pressure: f32,
     /// Slow wander of the speed over a game: the time × 1 + drift × n, n smooth noise in [−1, 1] over game time.
     pub drift: f32,
-    /// Chance of giving up a scoring chance (an all clear, a quad, a spin that clears) or a finishing blow on
-    /// purpose (`SearchInfo::missed`); 0 = never.
+    /// Chance of letting a finishing blow go on purpose (`SearchInfo::missed`), and of giving up a scoring chance
+    /// (`bot::Chance`) whose own rate below is absent; 0 = never.
     #[serde(default)]
     pub miss: f32,
+    /// Chance of giving up four lines; the next four lines on offer are then taken (`Observation::well_left`).
+    /// Absent: `miss`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub miss_four_lines: Option<f32>,
+    /// Chance of giving up a T-spin or an all clear. Absent: `miss`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub miss_t_spin: Option<f32>,
+    /// Chance of giving up a spin of another piece. Absent: `miss`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub miss_spin: Option<f32>,
+    /// Scoring chances are given up and lines skimmed in danger (0.5 and above) too, when what is played instead
+    /// leaves the stack no higher; not with garbage about to come in, nor in emergency defence. Absent: only on a
+    /// calm board.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub miss_in_danger: bool,
     /// One deliberately weaker placement in every run of this many pieces; 0 = never.
     #[serde(default)]
     pub mistake_every: u32,
@@ -83,6 +98,18 @@ pub struct Human {
     /// without clearing; 0 = never.
     #[serde(default)]
     pub skim: f32,
+}
+
+impl Human {
+    /// The chance of giving up a scoring chance of this kind on purpose.
+    pub fn rate(&self, c: Chance) -> f32 {
+        let own = match c {
+            Chance::FourLines => self.miss_four_lines,
+            Chance::TSpin | Chance::AllClear => self.miss_t_spin,
+            Chance::Spin => self.miss_spin,
+        };
+        own.unwrap_or(self.miss)
+    }
 }
 
 impl Profile {
@@ -142,6 +169,13 @@ impl Profile {
                 ("human.pressure", h.pressure, 3.0),
                 ("human.drift", h.drift, 0.5),
                 ("human.miss", h.miss, 1.0),
+                (
+                    "human.miss_four_lines",
+                    h.miss_four_lines.unwrap_or(0.0),
+                    1.0,
+                ),
+                ("human.miss_t_spin", h.miss_t_spin.unwrap_or(0.0), 1.0),
+                ("human.miss_spin", h.miss_spin.unwrap_or(0.0), 1.0),
                 ("human.mistake_size", h.mistake_size, 1.0),
                 ("human.skim", h.skim, 1.0),
             ] {
@@ -188,22 +222,28 @@ fn mean_difficulty() -> f32 {
     crate::bot::MEAN_DIFFICULTY as f32
 }
 
+/// What a training level lets go on purpose (`Human`), one row per level.
+struct Lets {
+    /// Rates: finishing blows, four lines, T-spins and all clears, spins of other pieces.
+    miss: [f32; 4],
+    in_danger: bool,
+    /// Weaker placements: one in so many pieces, and how much weaker.
+    weaker: (u32, f32),
+    skim: f32,
+}
+
 /// A training level (NOTES.md §3.6): node-bound, spins and kill logic on, no accidents (no noise, no sampling, no
 /// misdrops, no wasted keys), the human layer's pace and deliberate mistakes. Its PPS and strength aim at a TETR.IO
 /// rank's average.
-#[allow(clippy::too_many_arguments)]
 fn training(
     pps: f32,
     nodes: u32,
     max_width: u32,
     max_depth: u8,
-    pressure: f32,
-    miss: f32,
-    mistake_every: u32,
-    mistake_size: f32,
-    skim: f32,
     mean_difficulty: f32,
+    lets: Lets,
 ) -> Profile {
+    let [miss, four_lines, t_spin, spin] = lets.miss;
     Profile {
         pps,
         think_ms: 0,
@@ -223,12 +263,16 @@ fn training(
             spread: 0.12,
             hesitation: 1.4,
             mean_difficulty,
-            pressure,
+            pressure: 0.4,
             drift: 0.06,
             miss,
-            mistake_every,
-            mistake_size,
-            skim,
+            miss_four_lines: Some(four_lines),
+            miss_t_spin: Some(t_spin),
+            miss_spin: Some(spin),
+            miss_in_danger: lets.in_danger,
+            mistake_every: lets.weaker.0,
+            mistake_size: lets.weaker.1,
+            skim: lets.skim,
         }),
     }
 }
@@ -292,16 +336,111 @@ impl Profiles {
             p(3.5, 0, 100_000, 400, 8, 0.05, 0.0, 0.001, 0.01),
             // max: 6 PPS, time-bound search at full width, no noise.
             p(6.0, 150, 0, 0, 12, 0.0, 0.0, 0.0, 0.0),
-            // the training levels, rank D to X: pps, nodes, width, depth, pressure, miss, mistake every and size, skim,
-            // mean difficulty (calibration: NOTES.md §3.6)
-            training(0.775, 8_000, 128, 1, 0.4, 0.77, 0, 1.0, 1.0, 0.28),
-            training(0.885, 8_000, 128, 2, 0.4, 0.8, 20, 0.6, 1.0, 0.403),
-            training(1.117, 8_000, 128, 2, 0.4, 0.53, 12, 1.0, 1.0, 0.435),
-            training(1.337, 8_000, 128, 2, 0.4, 0.27, 12, 1.0, 0.8, 0.449),
-            training(1.604, 8_000, 128, 2, 0.4, 0.27, 14, 1.0, 0.2, 0.524),
-            training(1.957, 8_000, 64, 4, 0.4, 0.61, 16, 1.0, 0.0, 0.55),
-            training(2.333, 10_000, 96, 5, 0.4, 0.58, 18, 1.0, 0.0, 0.57),
-            training(2.9, 16_000, 128, 6, 0.4, 0.52, 20, 1.0, 0.0, 0.74),
+            // the training levels, rank D to X (calibration: NOTES.md §3.6): pps, nodes, width, depth, mean difficulty
+            training(
+                0.665,
+                4_000,
+                128,
+                1,
+                0.387,
+                Lets {
+                    miss: [0.77, 0.3, 0.9, 1.0],
+                    in_danger: true,
+                    weaker: (0, 1.0),
+                    skim: 1.0,
+                },
+            ),
+            training(
+                0.85,
+                8_000,
+                128,
+                2,
+                0.471,
+                Lets {
+                    miss: [0.8, 0.15, 0.6, 1.0],
+                    in_danger: true,
+                    weaker: (20, 0.6),
+                    skim: 1.0,
+                },
+            ),
+            training(
+                1.08,
+                8_000,
+                128,
+                2,
+                0.452,
+                Lets {
+                    miss: [0.53, 0.1, 0.35, 1.0],
+                    in_danger: false,
+                    weaker: (12, 1.0),
+                    skim: 1.0,
+                },
+            ),
+            training(
+                1.3,
+                8_000,
+                128,
+                2,
+                0.464,
+                Lets {
+                    miss: [0.27, 0.05, 0.1, 0.7],
+                    in_danger: false,
+                    weaker: (12, 1.0),
+                    skim: 0.8,
+                },
+            ),
+            training(
+                1.604,
+                8_000,
+                128,
+                2,
+                0.509,
+                Lets {
+                    miss: [0.27, 0.05, 0.05, 0.5],
+                    in_danger: false,
+                    weaker: (14, 1.0),
+                    skim: 0.2,
+                },
+            ),
+            training(
+                1.957,
+                8_000,
+                64,
+                2,
+                0.508,
+                Lets {
+                    miss: [0.61, 0.05, 0.15, 0.15],
+                    in_danger: false,
+                    weaker: (16, 1.0),
+                    skim: 0.0,
+                },
+            ),
+            training(
+                2.333,
+                10_000,
+                96,
+                2,
+                0.51,
+                Lets {
+                    miss: [0.58, 0.05, 0.15, 0.15],
+                    in_danger: false,
+                    weaker: (18, 1.0),
+                    skim: 0.0,
+                },
+            ),
+            training(
+                2.9,
+                16_000,
+                128,
+                3,
+                0.528,
+                Lets {
+                    miss: [0.52, 0.05, 0.15, 0.15],
+                    in_danger: false,
+                    weaker: (20, 1.0),
+                    skim: 0.0,
+                },
+            ),
         ];
         Profiles(LEVELS.iter().map(|n| n.to_string()).zip(levels).collect())
     }

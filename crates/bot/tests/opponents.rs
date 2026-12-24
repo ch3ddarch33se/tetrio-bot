@@ -153,14 +153,20 @@ fn a_training_level_may_let_a_finishing_blow_go() {
     let rules = Arc::new(RuleConfig::default());
     let g = triple_position(&rules);
     let opp = || vec![opponent(well(19), &OS, 2, true)];
-    let s = suggest_vs(&rules, &g, sparing(0.0), opp());
-    assert!(s.info.kill && s.info.missed.is_none(), "{:?}", s.info);
-    let l = play(&mut g.clone(), &s, FRAME);
+    let taken = suggest_vs(&rules, &g, sparing(0.0), opp());
+    assert!(
+        taken.info.kill && taken.info.missed.is_none(),
+        "{:?}",
+        taken.info
+    );
+    let l = play(&mut g.clone(), &taken, FRAME);
     assert_eq!((l.piece, l.lines), (Piece::I, 3), "{l:?}");
     let s = suggest_vs(&rules, &g, sparing(1.0), opp());
     assert!(!s.info.kill, "{:?}", s.info);
     assert_eq!(s.info.missed, Some(tb_bot::Missed::Finish));
-    assert_eq!(s.info.difficulty, Some(1.0));
+    // L6: a blow is plain to see, and the bot takes as long for it either way
+    assert!(s.info.difficulty < Some(1.0), "{:?}", s.info);
+    assert_eq!(s.info.difficulty, taken.info.difficulty);
     assert_eq!(s.target, Some(0), "the target is still chosen");
     let l = play(&mut g.clone(), &s, FRAME);
     assert_eq!((l.lines, l.raw_attack.total()), (0, 0), "{l:?}");

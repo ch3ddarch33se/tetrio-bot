@@ -108,6 +108,7 @@ fn as_observation(rules: &RuleConfig, o: &OpponentView, me: &Observation) -> Obs
         strategy: me.strategy,
         opponents: Vec::new(),
         zenith: None,
+        well_left: false,
     }
 }
 

@@ -1,6 +1,8 @@
 //! What the bot sees (NOTES.md §3): exactly the information a human player has on screen or can deduce by
 //! counting — never the hidden previews, the piece RNG or the garbage-column RNG.
 
+use std::cmp::Ordering;
+
 use serde::{Deserialize, Serialize};
 use tb_engine::config::GarbageEntry;
 use tb_engine::game::Game;
@@ -9,6 +11,7 @@ use tb_engine::versus::{Match, Strategy};
 use tb_engine::zenith::ZenithState;
 use tb_engine::{Board, Piece, PieceState, Spin};
 
+use crate::bot::{Chance, Suggestion};
 use crate::sim::{self, NEVER};
 
 /// Phase of a pending segment (the meter's colour).
@@ -214,6 +217,45 @@ pub struct Observation {
     pub opponents: Vec<OpponentView>,
     /// Quick Play state (None in other modes).
     pub zenith: Option<ZenithView>,
+    /// The bot's own past, as a player remembers it: it gave up the last four-line clear on offer on purpose and has
+    /// taken none since. Only the bot's answers tell, so whoever plays the seat keeps it (`WellMemory`);
+    /// `from_match` says false.
+    pub well_left: bool,
+}
+
+/// What a seat's bot remembers of the last open well, for `Observation::well_left`: kept by `Driver` and by the TBP
+/// session, by the number of the piece. A piece asked about again (garbage came in, a refused lock) starts from what
+/// was known before it, and a new game (a lower number) from nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WellMemory {
+    /// `Observation::pieces` of the last answer.
+    piece: u32,
+    before: bool,
+    after: bool,
+}
+
+impl WellMemory {
+    /// `Observation::well_left` for the piece numbered `piece`.
+    pub fn left(&self, piece: u32) -> bool {
+        match piece.cmp(&self.piece) {
+            Ordering::Less => false,
+            Ordering::Equal => self.before,
+            Ordering::Greater => self.after,
+        }
+    }
+
+    /// Notes the bot's answer for the piece numbered `piece`.
+    pub fn note(&mut self, piece: u32, s: &Suggestion) {
+        let before = self.left(piece);
+        *self = WellMemory {
+            piece,
+            before,
+            after: match s.info.chance {
+                Some(Chance::FourLines) => s.info.missed.is_some(),
+                _ => before,
+            },
+        };
+    }
 }
 
 impl Observation {
@@ -259,6 +301,7 @@ impl Observation {
             strategy: Strategy::default(),
             opponents,
             zenith: ZenithView::from_game(me),
+            well_left: false,
         }
     }
 

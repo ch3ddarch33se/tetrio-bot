@@ -17,6 +17,7 @@ use tb_engine::movegen::{generate, GenOpts, Input};
 use tb_engine::movement::{collides, drop_to_floor};
 use tb_engine::piece::{cells, spawn_state};
 use tb_engine::presets::preset;
+use tb_engine::versus::Match;
 use tb_engine::zenith::with_mods;
 use tb_engine::{Board, Piece, PieceState, Spin};
 
@@ -2311,6 +2312,9 @@ fn tbp_reports_what_was_let_go_and_the_key_times() {
     let with = |miss: f32, every: u32| Profile {
         human: Some(tb_bot::Human {
             miss,
+            miss_four_lines: None,
+            miss_t_spin: None,
+            miss_spin: None,
             mistake_every: every,
             mistake_size: 1.0,
             ..base.human.unwrap()
@@ -2412,4 +2416,88 @@ fn tbp_reports_what_was_let_go_and_the_key_times() {
         "{spared}"
     );
     assert_ne!(spared["moves"], kill["moves"]);
+}
+
+/// L1 over TBP: a frontend that sends every position with its own `start` (the arena's worker, the room connector) gets
+/// the moves of the `Driver` (turbo, the bench), though these depend on what the bot let go before: an open well given
+/// up once is taken the next time. Asking again for the same piece changes nothing, and a new game starts afresh.
+#[test]
+fn a_session_remembers_an_open_well_over_start_messages() {
+    let rules = Arc::new(RuleConfig::default());
+    let base = *Profiles::builtin().get("train-b").unwrap();
+    let profile = Profile {
+        human: Some(tb_bot::Human {
+            miss_four_lines: Some(1.0),
+            miss_t_spin: Some(0.0),
+            miss_spin: Some(0.0),
+            mistake_every: 0,
+            skim: 0.0,
+            ..base.human.unwrap()
+        }),
+        ..base
+    };
+    let mut s = Session::new(Config {
+        profile,
+        ..config(RuleConfig::default())
+    });
+    let ready = one(
+        &mut s,
+        &json!({"type": "rules", "profile": profile, "seed": 5, "randomizer": "seven_bag"}),
+    );
+    assert_eq!(ready["type"], "ready");
+    let w = WeightSets::default().for_rules(&rules);
+    let (mut left, mut taken) = (0, 0);
+    for seed in 1..=4 {
+        let mut m = Match::new(Arc::clone(&rules), 1, seed);
+        let bot = tb_bot::Bot::new(Arc::clone(&rules), w, profile, 5);
+        let mut d = tb_bot::Driver::new(bot, 0, profile.pps);
+        // the session's answer to the observation whose move waits for its frame
+        let mut asked: Option<Value> = None;
+        let mut before = false;
+        while m.game(0).pieces() < 200 {
+            let Some(f) = d.due(&m) else { break };
+            m.advance_to(f);
+            if d.due(&m) != Some(m.frame()) || m.game(0).current().is_none() {
+                continue;
+            }
+            if asked.is_none() {
+                let start = start_msg(m.game(0), &d.observe(&m), &[], "seven_bag");
+                silent(&mut s, &start);
+                let first = one(&mut s, &json!({"type": "suggest"}));
+                assert_eq!(
+                    first,
+                    one(&mut s, &json!({"type": "suggest"})),
+                    "asked again"
+                );
+                silent(&mut s, &start);
+                assert_eq!(
+                    first,
+                    one(&mut s, &json!({"type": "suggest"})),
+                    "sent again"
+                );
+                asked = Some(first);
+            }
+            let Some(want) = d.think(&m) else { continue };
+            let got = asked.take().unwrap();
+            let at = format!("seed {seed} piece {}", m.game(0).pieces());
+            let loc: Location =
+                serde_json::from_value(got["moves"][0]["location"].clone()).unwrap();
+            assert_eq!(
+                spec_cells(&loc),
+                our_cells(rules.kickset, want.placement.state),
+                "{at}"
+            );
+            let missed = got["move_info"].get("missed").is_some();
+            assert_eq!(missed, want.info.missed.is_some(), "{at}: {got}");
+            if want.info.chance == Some(tb_bot::Chance::FourLines) {
+                assert!(!(missed && before), "{at}: left twice running");
+                before = missed;
+                left += missed as u32;
+                taken += !missed as u32;
+            }
+            d.play(&mut m, &want);
+        }
+    }
+    println!("{left} open wells left, {taken} taken");
+    assert!(left >= 5 && taken >= 3, "{left} {taken}");
 }

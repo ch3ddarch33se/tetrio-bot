@@ -158,7 +158,7 @@ impl Play {
         }
         self.clears += (r.lines > 0) as u32;
         self.singles += (r.lines == 1) as u32;
-        self.chances += s.info.chance as u32;
+        self.chances += s.info.chance.is_some() as u32;
         match s.info.missed {
             Some(Missed::Chance { .. }) => self.given_up += 1,
             Some(Missed::Placement { .. }) => self.weaker += 1,

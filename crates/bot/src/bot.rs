@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use tb_engine::config::Mode;
+use tb_engine::config::{Mode, Objective};
 use tb_engine::movegen::{find_path, generate, GenOpts, Input, Placement};
 use tb_engine::movement::{drop_to_floor, try_shift};
 use tb_engine::piece::cells;
@@ -38,13 +38,27 @@ pub struct SearchInfo {
     pub spike: u16,
     /// The chosen placement and the line the search expects to follow it.
     pub pv: Vec<Placement>,
-    /// With `Profile::human`: the search's best move was a scoring chance (`is_chance`), whether taken or not.
-    pub chance: bool,
+    /// With `Profile::human`: the scoring chance on offer (`chance` of the search's best move), taken or not.
+    pub chance: Option<Chance>,
     /// With `Profile::human`: what the bot let go on purpose at this move (NOTES.md §3.6); None when nothing.
     pub missed: Option<Missed>,
-    /// With `Profile::human`: the decision's difficulty its time was drawn with (`difficulty`; 1 for a deliberate
-    /// miss or weaker placement). None without it.
+    /// With `Profile::human`: how hard the position is to decide, which the piece's time was drawn with (`difficulty`
+    /// of the search's best move; 1 with a T-spin or an all clear on offer), whatever the bot then plays. None
+    /// without it.
     pub difficulty: Option<f32>,
+}
+
+/// The kinds of scoring chance (`chance`, NOTES.md §3.6). Each has its own rate of being given up (`Human::rate`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Chance {
+    /// Four or more lines, whatever else the lock is (an all clear of four lines too).
+    FourLines,
+    /// A T-spin, mini or full.
+    TSpin,
+    /// An all clear of fewer lines without a T-spin.
+    AllClear,
+    /// A spin of another piece.
+    Spin,
 }
 
 /// Something the bot let go on purpose (`Profile::human`, NOTES.md §3.6).
@@ -182,7 +196,7 @@ fn observation_hash(obs: &Observation) -> u64 {
 }
 
 /// The mean `difficulty` of a human layer that does not state its own (`Human::mean_difficulty`): about the mean of
-/// the training levels' moves on a calm board, deliberate mistakes counted as 1 (NOTES.md §3.6).
+/// the training levels' moves on a calm board (NOTES.md §3.6).
 pub const MEAN_DIFFICULTY: f64 = 0.36;
 
 /// Frames between two key presses at least (20 keys per second): a piece's time leaves room for its keys
@@ -192,11 +206,13 @@ pub const KEY_FRAMES: u32 = 3;
 /// Frames between the knots of the drift noise (`drift_noise`).
 const DRIFT_FRAMES: u32 = 1_800;
 
-/// What the bot knows about the move it chose, the inputs of `difficulty`.
+/// Closeness (`difficulty`) from which the two best moves are as good as equal: a hard decision.
+pub const CLOSE_CALL: f32 = 0.998;
+
+/// What the search says about a position's best move, the inputs of `difficulty`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Decision {
-    /// Key presses of the path to the chosen placement (`find_path`, the final drop included; no hold, no wasted
-    /// keys).
+    /// Key presses of the path to the best placement (`find_path`, the final drop included; no hold).
     pub keys: usize,
     /// The path tucks (a key after a soft or sonic drop) or the placement scores a spin.
     pub tuck: bool,
@@ -204,45 +220,41 @@ pub struct Decision {
     pub hold: bool,
     /// One of the placement's cells lies right over an empty cell (a new hole or overhang).
     pub covers: bool,
-    /// Search scores of the chosen root move, of the best other root move (None: no other) and the median root move
-    /// that survives.
-    pub chosen: f32,
+    /// Search scores of the best root move, of the best other root move (None: no other) and the median root move that
+    /// survives.
+    pub best: f32,
     pub alternative: Option<f32>,
     pub median: f32,
 }
 
-/// Decision difficulty in [0, 1] (NOTES.md §3.6): a weighted sum of 0.25 × the keys beyond the first two (4 or more
-/// count fully), 0.2 for a tuck or spin, 0.1 for a hold, 0.2 for a newly covered cell and 0.25 × closeness, where
-/// closeness = 1 − (chosen − alternative) / (best of the two − median), clamped to [0, 1]: 0 when the chosen move is
-/// as far above the best alternative as the best move is above the median one, 1 when the alternative scores as
-/// well (or better: the noise or the temperature picked a worse move), 1 when every root move scores the same, 0
-/// without an alternative. Score differences enter only as a ratio, so the weights' scale does not matter.
+/// Decision difficulty in [0, 1] (NOTES.md §3.6): 1 when the two best moves are as good as equal (closeness at least
+/// `CLOSE_CALL`), else a weighted sum of 0.25 × the keys beyond the first two (4 or more count fully), 0.2 for a tuck or
+/// spin, 0.1 for a hold, 0.2 for a newly covered cell and 0.25 × closeness, where closeness = 1 − (best − alternative) /
+/// (best − median), clamped to [0, 1]: 0 when the best move is as far above the next best as above the median one, 1
+/// when the next best scores as well or every root move scores the same, 0 without an alternative. Score differences
+/// enter only as a ratio, so the weights' scale does not matter.
 pub fn difficulty(d: &Decision) -> f32 {
     let extra = (d.keys.saturating_sub(2).min(4)) as f32 / 4.0;
     let close = match d.alternative {
         None => 0.0,
-        Some(alt) if !(d.chosen.is_finite() && alt.is_finite()) => {
-            if d.chosen.is_finite() {
-                0.0
-            } else {
-                1.0
-            }
-        }
+        Some(alt) if !(d.best.is_finite() && alt.is_finite()) => (!d.best.is_finite()) as u8 as f32,
         Some(alt) => {
-            let spread = d.chosen.max(alt) - d.median;
-            if spread > 0.0 {
-                1.0 - ((d.chosen - alt) / spread).clamp(0.0, 1.0)
+            let lead = d.best - d.median;
+            if lead > 0.0 {
+                1.0 - ((d.best - alt) / lead).clamp(0.0, 1.0)
             } else {
                 1.0
             }
         }
     };
-    (0.25 * extra
+    if close >= CLOSE_CALL {
+        return 1.0;
+    }
+    0.25 * extra
         + 0.2 * d.tuck as u8 as f32
         + 0.1 * d.hold as u8 as f32
         + 0.2 * d.covers as u8 as f32
-        + 0.25 * close)
-        .clamp(0.0, 1.0)
+        + 0.25 * close
 }
 
 /// Draws of the jitter a piece's time may take to reach its least time (`piece_frames`).
@@ -311,7 +323,7 @@ pub fn self_lock_cap(rules: &RuleConfig, obs: &Observation, fpp: u32, keys: usiz
 /// The press frames of a move's `keys` keys within its `time` (frames after the last lock; NOTES.md §3.6): the piece
 /// waits, then the keys follow each other a steady gap apart, about a tenth of the piece time `fpp` (3 to 6
 /// frames), a frame longer or shorter now and then (`z()` a standard normal draw per gap: beyond ±1.15), the last
-/// at `time`. After a deliberate mistake (`hover`) the piece hovers before the drop: the last gap is at least a
+/// at `time`. In a hard decision (`hover`: difficulty 1) the piece hovers before the drop: the last gap is at least a
 /// third of `time`. Keys that do not fit after `floor` shrink the gaps, the hover first, never below `KEY_FRAMES`
 /// (`piece_frames` leaves room for them).
 pub fn key_times(
@@ -353,10 +365,23 @@ pub fn key_times(
     out
 }
 
-/// A scoring chance (NOTES.md §3.6): a lock that is an all clear, clears four or more lines (as the lock scores them),
-/// or clears lines with a spin (mini or full).
-pub fn is_chance(o: &Outcome) -> bool {
-    o.pc || o.lines >= 4 || (o.lines > 0 && o.spin != Spin::None)
+/// The scoring chance a lock is, if any (NOTES.md §3.6): four or more lines (as the lock scores them), else a T-spin,
+/// else an all clear, else a spin of another piece. A spin is one when it clears lines and sends at least one line
+/// (before cancelling): a spin that sends nothing is a plain clear. In 40 Lines nothing is a chance: attack is worth
+/// nothing there.
+pub fn chance(rules: &RuleConfig, o: &Outcome) -> Option<Chance> {
+    let spin = o.spin != Spin::None && o.lines > 0 && o.raw.total() > 0;
+    if matches!(rules.objective, Objective::Lines(_)) {
+        None
+    } else if o.lines >= 4 {
+        Some(Chance::FourLines)
+    } else if spin && o.piece == Piece::T {
+        Some(Chance::TSpin)
+    } else if o.pc {
+        Some(Chance::AllClear)
+    } else {
+        spin.then_some(Chance::Spin)
+    }
 }
 
 /// A generator keyed by (`seed`, `salt`, `k`): the deliberate layer's draws that hold over several pieces.
@@ -384,9 +409,10 @@ pub fn finish_missed(seed: u64, pieces: u32, miss: f32) -> bool {
     keyed(seed, 0x5851_f42d_4c95_7f2d, (pieces / FINISH_RUN) as u64).float() < miss as f64
 }
 
-/// Scoring chances are given up at piece `pieces` (`Human::miss`): one draw per run of `CHANCE_RUN` pieces from
-/// (`seed`, `pieces / CHANCE_RUN`), so that a chance given up is not taken one or two pieces later while it is still
-/// there (a chance often stays: a T-spin slot waits for the next T, the hold keeps the piece).
+/// Scoring chances of the rate `miss` are given up at piece `pieces` (`Human::rate`): one draw per run of `CHANCE_RUN`
+/// pieces from (`seed`, `pieces / CHANCE_RUN`), so that a chance given up is not taken one or two pieces later while it
+/// is still there (a chance often stays: a T-spin slot waits for the next T, the hold keeps the piece). All kinds
+/// share the draw: a run in which a likelier chance is given up gives up the ones easier to miss too.
 pub fn chance_missed(seed: u64, pieces: u32, miss: f32) -> bool {
     keyed(seed, 0x1405_7b7e_f767_814f, (pieces / CHANCE_RUN) as u64).float() < miss as f64
 }
@@ -571,10 +597,25 @@ impl Bot {
             }
         };
         self.target = verdict.target;
-        // the human layer's deliberate moves (NOTES.md §3.6): never in danger or emergency defence
-        let deliberate = prof.human.filter(|_| !emergency && danger < 0.5);
+        // The human layer's deliberate moves (NOTES.md §3.6): on a calm board, that is out of danger with the garbage
+        // due within the next two pieces counted too, or the bot gives up the very clear that would save it from that
+        // garbage. Below the higher ranks people also let things go in trouble (`Human::miss_in_danger`), but not
+        // with garbage about to come in, nor in emergency defence.
+        let soon = 2 * fpp;
+        let calm =
+            !emergency && danger.max(self.eval.danger(&self.weights, &params.root, soon)) < 0.5;
+        let garbage_due = params
+            .root
+            .garbage
+            .active(params.root.frame.saturating_add(soon))
+            > 0;
+        let in_trouble =
+            !calm && !emergency && !garbage_due && prof.human.is_some_and(|h| h.miss_in_danger);
         let let_live = verdict.kill
-            && deliberate.is_some_and(|h| finish_missed(self.seed, obs.pieces, h.miss));
+            && calm
+            && prof
+                .human
+                .is_some_and(|h| finish_missed(self.seed, obs.pieces, h.miss));
         // (a blow let go too: the main search finds the move that goes for the kill, the one not to play then)
         let weights = self.weights.for_mode(danger, emergency, verdict.kill);
         params.weights = &weights;
@@ -629,7 +670,9 @@ impl Bot {
         alive.sort_by(f32::total_cmp);
         let median = alive.get(alive.len() / 2).copied();
 
-        let mut chance = false;
+        let mut on_offer = None;
+        // a T-spin or an all clear is on offer: the hard decision, whether the bot takes it or not
+        let mut hard = false;
         let mut missed = None;
         // a given-up chance or finishing blow: the move of the restricted search (`give_up`, `spare`), its line and its
         // nodes
@@ -645,28 +688,45 @@ impl Bot {
                 })
                 .collect();
             let best = out.best;
-            chance = is_chance(&after[best].1);
-            let roots = Roots { out, after: &after };
-            // a weaker placement and a skim cover no new cell and leave the stack out of danger: placements that cover
-            // cells pile up into a board the bot no longer clears (calm solo games topped out by the dozen; NOTES.md
-            // §3.6)
+            let o = &after[best].1;
+            on_offer = chance(rules, o);
+            hard = on_offer == Some(Chance::TSpin) || (on_offer.is_some() && o.pc);
+            let roots = Roots {
+                rules,
+                out,
+                after: &after,
+            };
+            // a weaker placement and a skim cover no new cell: placements that cover cells pile up into a board the bot
+            // no longer clears (calm solo games topped out by the dozen; NOTES.md §3.6)
             let covered = |st: &State| {
                 let f = self.eval.features(st);
                 f.holes + f.overhangs
             };
-            let before = covered(&params.root);
+            // the stack alone, as a fraction of the field
+            let height = |st: &State| {
+                let stack = State {
+                    garbage: Pending::default(),
+                    ..st.clone()
+                };
+                self.eval.stack_fraction(&stack, 0)
+            };
+            let (cells_before, height_before) = (covered(&params.root), height(&params.root));
+            // in trouble whatever is played instead leaves the stack no higher than it was
+            let no_worse = |st: &State| !in_trouble || height(st) <= height_before;
             let safe = |st: &State| {
                 let stack = State {
                     garbage: Pending::default(),
                     ..st.clone()
                 };
-                self.eval.danger(&self.weights, &stack, 0) < 0.5 && covered(st) <= before
+                (in_trouble || self.eval.danger(&self.weights, &stack, 0) < 0.5)
+                    && no_worse(st)
+                    && covered(st) <= cells_before
             };
-            match deliberate {
+            match prof.human.filter(|_| calm || in_trouble) {
                 Some(_) if let_live => {
-                    let calm = self.weights.for_mode(danger, emergency, false);
+                    let quiet = self.weights.for_mode(danger, emergency, false);
                     let p = Params {
-                        weights: &calm,
+                        weights: &quiet,
                         ..params.clone()
                     };
                     let least = kill::finishing_lines(&sim, obs);
@@ -684,17 +744,22 @@ impl Bot {
                         missed = Some(Missed::Finish);
                     }
                 }
-                Some(h) if chance => {
-                    if chance_missed(self.seed, obs.pieces, h.miss) {
+                // going for the kill: that is one decision, no other mistake is made under it
+                Some(_) if verdict.kill => {}
+                Some(h) if on_offer.is_some() => {
+                    // an open well given up once is taken the next time
+                    let again = on_offer == Some(Chance::FourLines) && obs.well_left;
+                    let rate = on_offer.map_or(0.0, |c| h.rate(c));
+                    if !again && chance_missed(self.seed, obs.pieces, rate) {
                         let other = give_up(
                             &mut self.second,
                             &params,
                             out.roots[best],
+                            no_worse,
                             budget,
                             out_of_time,
                         );
                         if let Some((r, line, n)) = other {
-                            let o = &after[best].1;
                             given_up = Some((r, line));
                             extra_nodes = n;
                             missed = Some(Missed::Chance {
@@ -708,7 +773,7 @@ impl Bot {
                 }
                 Some(h) => {
                     let weaker = median
-                        .filter(|_| mistake_due(self.seed, obs.pieces, h.mistake_every))
+                        .filter(|_| calm && mistake_due(self.seed, obs.pieces, h.mistake_every))
                         .and_then(|m| roots.weaker(m, h.mistake_size, safe));
                     if let Some((j, loss)) = weaker {
                         choice = j;
@@ -723,8 +788,6 @@ impl Bot {
                 None => {}
             }
         }
-        // a deliberate miss or weaker placement: the hardest decision, and the piece hovers before the drop
-        let deviated = missed.is_some_and(|m| m != Missed::Skim);
         let verdict = kill::Verdict {
             kill: verdict.kill && missed != Some(Missed::Finish),
             ..verdict
@@ -735,42 +798,36 @@ impl Bot {
         };
         let nodes = out.nodes + verdict.nodes + extra_nodes;
 
-        let start = if chosen.hold {
-            let piece = obs.hold.unwrap_or_else(|| obs.queue[0]);
-            Search::spawn(&params, &obs.board, piece, params.root_clutch())
-        } else {
-            obs.current
-        };
-        let mut placement = chosen.placement;
-        // the human layer (NOTES.md §3.6): the decision's difficulty, from the intended move
-        let mut path = None;
-        let human = prof.human.map(|h| {
-            let keys = find_path(&obs.board, rules, start, placement, opts)
-                .expect("every generated placement has a path");
-            let others = || {
-                out.roots
-                    .iter()
-                    .enumerate()
-                    .filter(move |&(i, _)| i != choice)
-                    .map(|(_, r)| r.score)
-            };
-            let d = if deviated {
-                1.0
+        let start_of = |r: &RootMove| {
+            if r.hold {
+                let piece = obs.hold.unwrap_or_else(|| obs.queue[0]);
+                Search::spawn(&params, &obs.board, piece, params.root_clutch())
             } else {
-                difficulty(&Decision {
-                    keys: keys.len(),
-                    tuck: tucks(&keys) || placement.spin != Spin::None,
-                    hold: chosen.hold,
-                    covers: covers(rules, &obs.board, placement.state),
-                    chosen: chosen.score,
-                    // a skim is a habit: nothing is weighed against it
-                    alternative: others()
-                        .reduce(f32::max)
-                        .filter(|_| missed != Some(Missed::Skim)),
-                    median: median.unwrap_or(chosen.score),
-                })
-            };
-            path = Some(keys);
+                obs.current
+            }
+        };
+        let start = start_of(&chosen);
+        let mut placement = chosen.placement;
+        // The human layer (NOTES.md §3.6): how hard the position is to decide, from the search's best move whatever is
+        // played, so that a pause never tells what the bot does next. Four lines and a finishing blow have no pause of
+        // their own: they are plain to see.
+        let human = prof.human.map(|h| {
+            if hard {
+                return (h, 1.0);
+            }
+            let best = out.roots[out.best];
+            let keys = find_path(&obs.board, rules, start_of(&best), best.placement, opts)
+                .expect("every generated placement has a path");
+            let others = out.roots.iter().enumerate().filter(|&(i, _)| i != out.best);
+            let d = difficulty(&Decision {
+                keys: keys.len(),
+                tuck: tucks(&keys) || best.placement.spin != Spin::None,
+                hold: best.hold,
+                covers: covers(rules, &obs.board, best.placement.state),
+                best: best.score,
+                alternative: others.map(|(_, r)| r.score).reduce(f32::max),
+                median: median.unwrap_or(best.score),
+            });
             (h, d)
         });
         if rng.float() < prof.misdrop as f64 {
@@ -783,11 +840,8 @@ impl Bot {
                 pv = vec![n];
             }
         }
-        let mut inputs = match path {
-            Some(p) if placement == chosen.placement => p,
-            _ => find_path(&obs.board, rules, start, placement, opts)
-                .expect("every generated placement has a path"),
-        };
+        let mut inputs = find_path(&obs.board, rules, start, placement, opts)
+            .expect("every generated placement has a path");
         let wasted = if rng.float() < prof.finesse_error as f64 {
             add_redundant_shift(rules, &obs.board, start, opts, &mut inputs)
         } else {
@@ -809,7 +863,7 @@ impl Bot {
                 wasted,
             )
             .min(self_lock_cap(rules, obs, fpp, keys));
-            let at = key_times(time, human_floor(fpp), fpp, keys, deviated, &mut || {
+            let at = key_times(time, human_floor(fpp), fpp, keys, d >= 1.0, &mut || {
                 r.gaussian()
             });
             (time, at)
@@ -833,7 +887,7 @@ impl Bot {
                 danger,
                 spike: verdict.spike,
                 pv,
-                chance,
+                chance: on_offer,
                 missed,
                 difficulty,
             },
@@ -855,19 +909,21 @@ fn cells_of(rules: &RuleConfig, s: PieceState) -> Vec<(i32, i32)> {
 type Other = (RootMove, Vec<Placement>, u64);
 
 /// The move that gives up the chance of the best root `best` (NOTES.md §3.6): the best of the root moves that put the
-/// same piece somewhere else and are no chance themselves, else (none playable) of those that are no chance
-/// (`restricted`). None: every root move is a chance or dies.
+/// same piece somewhere else, are no chance themselves and leave a stack that is `fine`, else (none playable) of those
+/// of any piece (`restricted`). None: every other root move is a chance, not `fine` or dies.
 fn give_up(
     search: &mut Search,
     params: &Params,
     best: RootMove,
+    fine: impl Fn(&State) -> bool,
     budget: u32,
     out_of_time: &mut dyn FnMut() -> bool,
 ) -> Option<Other> {
     let rules = params.sim.rules();
     let spot = cells_of(rules, best.placement.state);
     let plain = |pl: Placement, held: Option<Piece>| {
-        !is_chance(&params.sim.advance_search(&params.root, pl, held).1)
+        let (st, o) = params.sim.advance_search(&params.root, pl, held);
+        chance(rules, &o).is_none() && fine(&st)
     };
     let elsewhere = |pl: Placement, held: Option<Piece>| {
         pl.state.piece == best.placement.state.piece
@@ -896,8 +952,9 @@ fn spare(
             pl.state.piece != best.placement.state.piece || cells_of(rules, pl.state) != spot;
         (differs && o.attack() < least).then_some(o)
     };
-    let quiet =
-        |pl: Placement, held: Option<Piece>| spares(pl, held).is_some_and(|o| !is_chance(&o));
+    let quiet = |pl: Placement, held: Option<Piece>| {
+        spares(pl, held).is_some_and(|o| chance(rules, &o).is_none())
+    };
     let any = |pl: Placement, held: Option<Piece>| spares(pl, held).is_some();
     restricted(search, params, [&quiet, &any], budget, out_of_time)
 }
@@ -952,7 +1009,7 @@ fn pv_scores(params: &Params, out: &Output, i: usize) -> bool {
         // a placement of another piece than the one due used hold
         let due = params.seq[q];
         let (next, o) = sim.advance_search(&st, p, (p.state.piece != due).then_some(due));
-        if is_chance(&o) {
+        if chance(sim.rules(), &o).is_some() {
             return true;
         }
         st = next;
@@ -963,6 +1020,7 @@ fn pv_scores(params: &Params, out: &Output, i: usize) -> bool {
 /// The root moves of a search with the state and outcome of each one's own lock (the search's transition,
 /// `Sim::advance_search`): the deliberately weaker placement and the line to skim (NOTES.md §3.6).
 struct Roots<'a> {
+    rules: &'a RuleConfig,
     out: &'a Output,
     after: &'a [(State, Outcome)],
 }
@@ -988,7 +1046,7 @@ impl Roots<'_> {
             .filter(|&i| {
                 i != self.out.best
                     && roots[i].score.is_finite()
-                    && !is_chance(&self.after[i].1)
+                    && chance(self.rules, &self.after[i].1).is_none()
                     && self.after[i].1.piece != Piece::I
             })
             .map(|i| {
@@ -1010,7 +1068,11 @@ impl Roots<'_> {
         let mut plain: Vec<usize> = (0..roots.len())
             .filter(|&i| {
                 let o = &self.after[i].1;
-                roots[i].score.is_finite() && o.lines == 1 && !is_chance(o) && o.raw.total() == 0
+                roots[i].score.is_finite()
+                    && o.lines == 1
+                    && o.spin == Spin::None
+                    && !o.pc
+                    && o.raw.total() == 0
             })
             .collect();
         plain.sort_by(|&a, &b| roots[b].score.total_cmp(&roots[a].score).then(a.cmp(&b)));

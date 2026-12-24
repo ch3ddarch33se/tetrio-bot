@@ -13,7 +13,7 @@ use tb_engine::versus::{Match, Strategy};
 use tb_engine::{Piece, PieceState, RuleConfig, Spin};
 
 use crate::bot::{Bot, Suggestion};
-use crate::obs::Observation;
+use crate::obs::{Observation, WellMemory};
 
 /// Frames between two locks at `pps` pieces per second: the fewest whole frames that keep the pace at or below
 /// `pps` (at least 1; a pace below 0.01 counts as 0.01). The bench harness, the tuner, the arena and the search's
@@ -79,6 +79,8 @@ pub struct Driver {
     pending: Option<Pending>,
     /// With `Profile::human`: the seat observes no earlier than this frame (the one after a refused lock).
     retry: u32,
+    /// `Observation::well_left` from the bot's own answers.
+    well: WellMemory,
 }
 
 /// A human seat's move between its observation and its frame.
@@ -131,6 +133,7 @@ impl Driver {
             moves: Vec::new(),
             pending: None,
             retry: 0,
+            well: WellMemory::default(),
         }
     }
 
@@ -151,11 +154,20 @@ impl Driver {
             moves: Vec::new(),
             pending: None,
             retry: 0,
+            well: WellMemory::default(),
         }
     }
 
     pub fn seat(&self) -> usize {
         self.seat
+    }
+
+    /// What the bot sees of the match now (`Observation::from_match`, with what it remembers of its own moves): the
+    /// observation `think` asks it about. Panics if the seat has no piece in play.
+    pub fn observe(&self, m: &Match) -> Observation {
+        let mut obs = Observation::from_match(m, self.seat);
+        obs.well_left = self.well.left(obs.pieces);
+        obs
     }
 
     /// The match frame at which this seat acts next. Without `Profile::human` it observes and locks then
@@ -218,7 +230,7 @@ impl Driver {
                 return (p.at <= m.frame()).then(|| p.s.clone());
             }
         }
-        let obs = Observation::from_match(m, self.seat);
+        let obs = self.observe(m);
         let s = match self.think {
             Some(budget) => {
                 let t0 = std::time::Instant::now();
@@ -230,6 +242,7 @@ impl Driver {
             self.stuck = true;
             return None;
         };
+        self.well.note(obs.pieces, &s);
         self.thought = Some(obs.frame);
         if let Some(t) = s.time {
             let soft = !m.rules().allow_hard_drop as u32;
