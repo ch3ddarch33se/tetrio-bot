@@ -2134,9 +2134,9 @@ fails, and one test checks that it does):
   The connector is not hit. A parser looked for both shapes: none in the library; in `room/src` only `connector` in
   `launch` (`main.ts`), read by a function that runs once at most and so is never compiled that far. `startTbp` gave
   12 000 right answers over a first start of 5.6 s and two restarts. So `bun start` sets nothing. Without the optimizing
-  compiler `train-x` plays as quickly (two matches each side by side, 1 243 pieces with it and 1 287 without: answers p50
-  13 and 16 ms against 15 and 16, p99 56 and 65 against 52 and 72, late 1 against 0) for 23 % more processor time per
-  piece.
+  compiler `train-x` plays as quickly (two matches each, side by side, 1 243 pieces with it and 1 287 without: answers
+  p50 13 and 16 ms against 15 and 16, p99 56 and 65 against 52 and 72, late 1 against 0) for 23 % more processor time
+  per piece.
   Rule: in such a place let a plain function make the function (`printed` in `trouble.test.ts`), or keep the value in
   an object.
 - `settings.test.ts`: the list of played settings against our engine (above). `ROOM_SETTINGS` games per value.
