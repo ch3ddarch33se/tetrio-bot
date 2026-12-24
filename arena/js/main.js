@@ -12,9 +12,9 @@
 //
 // Bot settings changed while a game or a series is under way (level, weights, seats, PPS in turbo) apply from the next
 // game, with a notice; PPS applies at once to realtime bots, a new series length to the running series. Handling edited
-// in the Controls panel applies from the next game too (the engine, as TETR.IO, fixes it at the start). Nothing changes a
-// round of Human vs bot that only the bot still plays: PPS and rules then wait for the next round as well, and a length
-// for the next series if the round may decide this one.
+// in the Controls panel applies from the next game too (the engine, as TETR.IO, fixes it at the start). Nothing changes
+// a round of Human vs bot that only the bot still plays: PPS and rules then wait for the next round as well, and a
+// length for the next series if the round may decide this one.
 //
 // Human vs bot (js/versus.js holds its words): the Game picker names one of four rulesets and nothing else, so the
 // Rules select, the editor and the picker cannot disagree; the line under the settings shows the goal, the round's

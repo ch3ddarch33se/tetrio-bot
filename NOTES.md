@@ -1743,7 +1743,7 @@ time left at the session's measured pace (+25 %). Pitfalls:
     by the clock (`max`) would take as long as the wait: it plays the rest at turbo's 20 000 nodes. At PPS "max" the
     rest is played a piece a frame, as in turbo (a round waited for goes there as fast as the machine thinks). DECISION:
     a rest still undecided after 15 minutes of game time (`MORE_MINUTES`) goes by the heights at that point, and the
-    result says so.
+    result says so (seen in the three browsers with `train-s` at 0.5 PPS: 3.3 s of computing).
   - Whether the answers come in time at 60 Hz (Chromium, the same busy machine): `train-x` played none of 138 moves
     late; `hard`, climbing alone, 9 of 140, by one or two frames. Against a player `hard` and `expert` are often late
     (by 0.7 and 2.4 frames on average), because the match has changed by the frame of the move and they are asked again.
