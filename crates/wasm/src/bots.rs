@@ -69,15 +69,20 @@ pub struct MoveInfo {
     pub missed: Option<Value>,
 }
 
-/// What a seat let go on purpose, over its moves that carried a `missed` (snapshot `missed`).
+/// What a seat let go on purpose, over its moves that carried a `missed` (snapshot `missed`). A finishing blow is let
+/// go by one decision, move after move while it is on (`tb_bot`'s `finish_missed`): moves in a row that report it are
+/// one.
 #[derive(Clone, Debug, Serialize)]
 pub struct LetGo {
     /// The last one, as the suggestion gave it.
     pub what: Value,
-    /// Frame of that move.
+    /// Frame of that move (the first of them).
     pub frame: u32,
     /// How many in this match.
     pub count: u32,
+    /// The seat's pieces after the last move that reported it.
+    #[serde(skip)]
+    pieces: u32,
 }
 
 /// One key a frontend presses for a move (TBP `move_info.inputs`).
@@ -519,11 +524,22 @@ impl BotSeat {
             frame: f,
         });
         if let Some(what) = mv.info.as_ref().and_then(|i| i.missed.clone()) {
-            self.missed = Some(LetGo {
-                what,
-                frame: f,
-                count: self.missed.as_ref().map_or(0, |l| l.count) + 1,
-            });
+            let pieces = m.game(seat).pieces();
+            let finish = |w: &Value| w["what"] == "finish";
+            match &mut self.missed {
+                Some(l) if finish(&what) && finish(&l.what) && l.pieces + 1 == pieces => {
+                    l.pieces = pieces
+                }
+                last => {
+                    let count = last.as_ref().map_or(0, |l| l.count) + 1;
+                    *last = Some(LetGo {
+                        what,
+                        frame: f,
+                        count,
+                        pieces,
+                    });
+                }
+            }
         }
         Ok(res)
     }

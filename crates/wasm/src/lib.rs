@@ -104,8 +104,9 @@
 //! receive_multiplier, windup: [{frame, lines}], wounds: [clears left]}) or null, strategy, targets, targeted_by,
 //! clear: {text, piece, lines, scored_lines, spin, all_clear, b2b, combo, surge, sent, frame} or null, kill (bot
 //! seats: the last move's kill check {kill, spike, frame}) or null, missed (bot seats: what `match_tick`'s moves let go
-//! on purpose: {what: the last `info.missed`, frame: that move's, count}) or null`. A bot seat's `piece` is its current
-//! piece where it spawned, or where `show_keys` has moved it (lock 0), with the ghost below it.
+//! on purpose: {what: the last `info.missed`, frame: that move's, count}; moves in a row that let a finishing blow go
+//! are one, at the first's frame) or null`. A bot seat's `piece` is its current piece where it spawned, or where
+//! `show_keys` has moved it (lock 0), with the ghost below it.
 
 mod bots;
 mod codes;

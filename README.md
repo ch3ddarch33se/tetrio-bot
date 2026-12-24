@@ -17,7 +17,7 @@ contain spaces. More: `NOTES.md` (rule sources and decisions, the bot's design, 
 
 ```sh
 cargo build --release --workspace          # engine, bot, CLI (bench, tbp, arena), tuner (tune)
-sh arena/build.sh                          # arena/tb.wasm (the arena server also does this when it is stale)
+sh arena/build.sh                          # arena/tb.wasm (the arena server also does this when it is missing or stale)
 cargo test --workspace                     # every Rust test (the real-replay test checks nothing without:)
 TETRIO_REPLAY_DIR="/path/to/replays:/path/to/more" cargo test --workspace
 TETRIO_REPLAY_DIR="/path/to/replays" cargo test -p tb-engine --test replay -- --nocapture   # replays only
@@ -42,8 +42,8 @@ Options: `--root <dir>` (the project directory to serve; it must hold `arena/ind
 WebAssembly (`crates/wasm`). The test hook is `window.__arena` (header of `arena/js/main.js`).
 
 Chromium, Firefox and Safari (WebKit). The page has four tabs; every mode plays any preset chosen under **Rules**,
-with **Start**, **Pause** (or Esc), **Reset** (or R) and an optional **Seed** (used by the next Start or Reset).
-**Turbo** runs bot-only games at full speed.
+with **Start**, **Pause** (or Esc), **Reset** and an optional **Seed** (used by the next Start or Reset). R starts over;
+in a series against the bot it repeats the round or goes on to the next. **Turbo** runs bot-only games at full speed.
 
 - **Solo**: Player = You or Bot. Pick a solo preset (`40l`, `blitz`, `zen`) or any other; set the bot's level,
   weight set and **PPS** (leftmost step: the level's own PPS, rightmost: as fast as it thinks).
@@ -53,9 +53,9 @@ with **Start**, **Pause** (or Esc), **Reset** (or R) and an optional **Seed** (u
   **Play** to take seat 1 yourself and choose your **Targeting** (`manual`: click an opponent's board).
 - **Human vs bot**: pick a **Game** (Tetra League: knock the bot out; Quick Play: climb higher; 40 Lines: finish first;
   Blitz: score more; Other rules: whatever **Rules** says) and a level (the training levels `train-d` … `train-x` are
-  named by the rank they play like). **First to** 1, 3, 5 or 7 rounds, **Change game every round** if you like; R or
-  **Next round** goes on without the wait, also when you are out in Quick Play and the bot still climbs. **Show
-  deliberate mistakes** notes beside the bot's board what it let go on purpose.
+  named by the rank they play like). **First to** 1, 3, 5 or 7 rounds, **Change game every round** if you like. R or
+  **Next round** goes on without the wait; if you are out in Quick Play and the bot still climbs, whoever is higher then
+  has the round. **Show deliberate mistakes** notes beside the bot's board what it let go on purpose.
 
 Links can preset everything: `?mode=solo|duel|ffa|human&preset=<name>&bots=<2..16>&profile=<level>&pps=<0.5..30|max>`
 `&nodes=<n>&seed=<n>&human=0|1&turbo=1&autostart=1&maxframes=<n>`; `profile`, `pps` and `nodes` apply to bot seats and

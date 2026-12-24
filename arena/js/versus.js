@@ -50,7 +50,7 @@ export function goalText(rules) {
     case 'lines':
       return `Clear ${lines(rules.objective.lines)} before the bot.`;
     case 'score':
-      return `Score more than the bot in ${duration(rules.objective.timed.frames)}.`;
+      return `Score more than the bot in ${duration(rules.objective.timed.frames)}. Topping out loses.`;
     case 'none':
       return 'No winner here: play beside the bot.';
     default:
@@ -66,12 +66,15 @@ export function climbingOn(snap, rules, you) {
   return me.alive ? 'bot' : 'you';
 }
 
-/** The goal line while one of the two still climbs (`climbingOn`): where it is and the height it has to beat. */
+/** The goal line while one of the two still climbs (`climbingOn`): where it is and the height it has to beat; for you,
+ *  what going on without the wait does. */
 export function climbText(snap, you) {
   const [me, bot] = [snap.seats[you], snap.seats[1 - you]].map((s) => s.zenith.altitude);
-  return snap.seats[you].alive
-    ? `The bot is out at ${Math.ceil(bot)} m. You are at ${Math.floor(me)} m: climb past it.`
-    : `The bot is at ${Math.floor(bot)} m. It has to pass your ${Math.ceil(me)} m.`;
+  if (snap.seats[you].alive) {
+    return `The bot is out at ${Math.ceil(bot)} m. You are at ${Math.floor(me)} m: climb past it.`;
+  }
+  const on = `The bot is at ${Math.floor(bot)} m. It has to pass your ${Math.ceil(me)} m.`;
+  return `${on} Next round ends it with these heights.`;
 }
 
 /**

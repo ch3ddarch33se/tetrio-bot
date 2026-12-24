@@ -12,12 +12,13 @@
 // `time` after it (scaled by a pace changed since the match began; in a match begun at "max" it is paced as other
 // levels once the pace is set), and between the two only garbage entering its board makes it observe again. The request
 // goes out early, so the worker thinks while the seat waits; when the move's frame comes the seat is observed again,
-// and if the match changed meanwhile (an opponent's lock, the garbage meter, the falling piece) the suggestion is asked
-// for again, so the move answers the match as it stands at its frame, as turbo's does: with replies that arrive in time
-// a node-bound game is the turbo game (e2e/arena-loop.test.mjs). If garbage enters the seat's board while it waits, the
-// suggestion is asked for again; a rejected move too (more than MAX_REJECTS in a row is an error). A suggestion without
-// a move (the bot sees no legal placement) is an error. A bot worker (`BotPool`) serves one match; one that still loads
-// when its match ends is taken over by the next match's pool, or ends once loaded.
+// and if the match changed meanwhile (an opponent's lock, the garbage meter, the falling piece) the suggestion is
+// asked for again, so the move answers the match as it stands at its frame, as turbo's does: with replies that arrive
+// in time a node-bound game is the turbo game (e2e/arena-loop.test.mjs), except that a level with kill logic among
+// three or more seats may aim elsewhere (NOTES.md §5). If garbage enters the seat's board while it waits, the
+// suggestion is asked for again; a rejected move too (more than MAX_REJECTS in a row is an error). A suggestion
+// without a move (the bot sees no legal placement) is an error. A bot worker (`BotPool`) serves one match; one that
+// still loads when its match ends is taken over by the next match's pool, or ends once loaded.
 //
 // A human level's piece is seen moving: its suggestion's keys are handed to the engine with their frames (`show_keys`,
 // `key_times`), which draws the seat's piece where they have moved it so far. Display only: the move is played whole at

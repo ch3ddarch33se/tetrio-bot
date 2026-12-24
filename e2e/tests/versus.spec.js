@@ -9,7 +9,7 @@ const GAMES = [
   ['tetra-league-s2', 'Tetra League', 'Knock the bot out.'],
   ['quick-play', 'Quick Play', 'Climb higher than the bot.'],
   ['40l', '40 Lines', 'Clear 40 lines before the bot.'],
-  ['blitz', 'Blitz', 'Score more than the bot in 2 minutes.'],
+  ['blitz', 'Blitz', 'Score more than the bot in 2 minutes. Topping out loses.'],
 ];
 /** A bot that plays a piece every two seconds, and one that plays 30 a second. */
 const SLOW = 'profile=beginner&pps=0.5&nodes=100';
@@ -41,6 +41,23 @@ async function topOut(page) {
       await new Promise(requestAnimationFrame);
     }
   });
+}
+
+const countdown = (page) => page.locator('.view.big .ov.countdown .t');
+
+/**
+ * A Tetra League series to 3 whose first round you lost, on Playwright's page clock, which stands still from then on:
+ * the pause before the next round lasts until the test moves the clock (`page.clock.runFor`).
+ */
+async function lostRound(page) {
+  await page.clock.install({ time: 0 });
+  await open(page, `?mode=human&preset=tetra-league-s2&seed=5&${SLOW}`);
+  await page.locator('#rounds').selectOption('3');
+  await page.evaluate(() => window.__arena.start());
+  await topOut(page);
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100);
+  await expect(page.locator('#series')).toHaveText('You 0 – 1 Bot · first to 3');
+  expect(await state(page)).toBe('finished');
 }
 
 test('every game has its goal, and Game, Rules and the URL stay in step', async ({ page }) => {
@@ -131,7 +148,9 @@ test('Quick Play: out and higher, you see what the bot has to beat and can go on
   const [you, bot] = await heights();
   expect(you).toBeGreaterThan(bot);
   await expect(page.locator('#goal')).toHaveText(
-    new RegExp(`^The bot is at \\d+ m\\. It has to pass your ${Math.ceil(you)} m\\.$`),
+    new RegExp(
+      `^The bot is at \\d+ m\\. It has to pass your ${Math.ceil(you)} m\\. Next round ends it with these heights\\.$`,
+    ),
   );
   await expect(page.locator('#start')).toHaveText('Next round');
   await expect(page.locator('#start')).toBeEnabled();
@@ -178,7 +197,7 @@ test('Blitz: the higher score wins when time is up, whichever seat has it', asyn
     await running(page);
   };
   await play(FAST, 'r.objective.timed.frames = 240');
-  await expect(page.locator('#goal')).toHaveText('Score more than the bot in 4 seconds.');
+  await expect(page.locator('#goal')).toHaveText('Score more than the bot in 4 seconds. Topping out loses.');
   await page.waitForFunction(() => window.__arena.finished, null, { timeout: 20_000 });
   let snap = await page.evaluate(() => window.__arena.snapshot());
   const points = (i) => snap.seats[i].stats.score.toLocaleString('en-US');
@@ -333,6 +352,136 @@ test('R in the middle of a round of a series plays that round again', async ({ p
   await expect(page.locator('#series')).toHaveText('You 0 – 0 Bot · first to 3');
 });
 
+test('a series decided by ending a Quick Play round stops there and says who won it', async ({ page }) => {
+  await open(page, `?mode=human&preset=quick-play&seed=3&${SLOW}`);
+  await page.locator('#rounds').selectOption('3');
+  const series = page.locator('#series');
+  await page.evaluate(() => window.__arena.start());
+  for (const won of [1, 2, 3]) {
+    await running(page);
+    await page.evaluate(greedy, { frames: 100, w: 10 });
+    await topOut(page);
+    await page.locator('#start').click();
+    if (won < 3) await expect(series).toHaveText(`You ${won} – 0 Bot · first to 3`);
+  }
+  await expect(series).toHaveText('You win the series 3–0');
+  await expect(result(page)).toHaveText(/^You win · [\d.]+ m to [\d.]+ m$/);
+  expect(await page.evaluate(() => [window.__arena.state, window.__arena.finished])).toEqual(['finished', true]);
+  await expect(page.locator('#start')).toHaveText('Start');
+  // and the next Start begins a new series
+  await page.locator('#start').click();
+  await expect(countdown(page)).toHaveText('3');
+  await expect(series).toHaveText('You 0 – 0 Bot · first to 3');
+});
+
+test('the next round waits while a panel is open and starts with its countdown when it closes', async ({ page }) => {
+  await lostRound(page);
+  await page.locator('#open-controls').click();
+  await page.clock.runFor(8000);
+  expect(await state(page)).toBe('finished');
+  await page.locator('#controls [name="handling.das"]').fill('4');
+  await page.locator('#controls-apply').click();
+  await expect(countdown(page)).toHaveText('3');
+  await expect(page.locator('#series')).toHaveText('You 0 – 1 Bot · first to 3');
+  expect(await page.evaluate(() => window.__arena.seats[0].handling.das)).toBe(4);
+  await page.clock.runFor(3100);
+  expect(await state(page)).toBe('running');
+});
+
+test('the next round waits while the tab is hidden and starts with its countdown on return', async ({ page }) => {
+  await lostRound(page);
+  const hide = (hidden) =>
+    page.evaluate((hidden) => {
+      Object.defineProperty(document, 'hidden', { get: () => hidden, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+  await hide(true);
+  await page.clock.runFor(8000);
+  expect(await state(page)).toBe('finished');
+  await hide(false);
+  await expect(countdown(page)).toHaveText('3');
+  await expect(page.locator('#series')).toHaveText('You 0 – 1 Bot · first to 3');
+});
+
+test('bot settings changed between two rounds are the next round’s, and the series runs on', async ({ page }) => {
+  await lostRound(page);
+  const series = page.locator('#series');
+  const notice = page.locator('#status');
+  await page.locator('#profile').selectOption('train-c');
+  await expect(notice).toContainText('the new settings apply from the next game');
+  await page.locator('#pps').fill('4'); // 2 PPS
+  await page.locator('#weights').selectOption({ index: 1 });
+  expect(await state(page)).toBe('finished');
+  await expect(series).toHaveText('You 0 – 1 Bot · first to 3');
+  await page.clock.runFor(3100);
+  await expect(countdown(page)).toHaveText('3');
+  await expect(series).toHaveText('You 0 – 1 Bot · first to 3');
+  const { pps, weights } = await page.evaluate(() => window.__arena.seats[1]);
+  expect([pps, weights]).toEqual([2, await page.locator('#weights').inputValue()]);
+  await expect(page.locator('#profile')).toHaveValue('train-c');
+});
+
+test('a series runs on with a game you pick, between two rounds and in one', async ({ page }) => {
+  await lostRound(page);
+  const series = page.locator('#series');
+  // between two rounds: the next round plays it
+  await page.locator('#game').selectOption('blitz');
+  await expect(series).toHaveText('You 0 – 1 Bot · first to 3');
+  await expect(result(page)).toHaveText('The bot wins by KO');
+  await page.clock.runFor(3100);
+  await expect(countdown(page)).toHaveText('3');
+  expect((await seat(page)).objective.kind).toBe('timed');
+  await expect(series).toHaveText('You 0 – 1 Bot · first to 3');
+  await page.clock.runFor(3100);
+  expect(await state(page)).toBe('running');
+  // in a round: that round is played again in the new game, and Start does not ask for the typed seed
+  await page.locator('#seed').fill('77');
+  await page.locator('#preset').selectOption('40l');
+  expect(await state(page)).toBe('ready');
+  await expect(series).toHaveText('You 0 – 1 Bot · first to 3');
+  await page.locator('#start').click();
+  await expect(countdown(page)).toHaveText('3');
+  await expect(series).toHaveText('You 0 – 1 Bot · first to 3');
+  expect((await seat(page)).objective.kind).toBe('lines');
+  // rules applied in the editor too
+  await editRules(page, 'r.objective.lines = 7');
+  await expect(countdown(page)).toHaveText('3');
+  await expect(series).toHaveText('You 0 – 1 Bot · first to 3');
+  await expect(page.locator('#goal')).toHaveText('Clear 7 lines before the bot.');
+  // Reset is what starts a new one
+  await page.locator('#reset').click();
+  await expect(series).toHaveText('You 0 – 0 Bot · first to 3');
+});
+
+test('a new length applies to the running series, unless someone has that many wins already', async ({ page }) => {
+  await lostRound(page);
+  const series = page.locator('#series');
+  const rounds = page.locator('#rounds');
+  await rounds.selectOption('5');
+  await expect(series).toHaveText('You 0 – 1 Bot · first to 5');
+  await page.clock.runFor(6200);
+  expect(await state(page)).toBe('running');
+  await rounds.selectOption('7');
+  await expect(series).toHaveText('You 0 – 1 Bot · first to 7');
+  await rounds.selectOption('1');
+  await expect(series).toHaveText('You 0 – 1 Bot · first to 7');
+  await expect(page.locator('#status')).toContainText('the new length applies from the next series (Reset)');
+  await page.locator('#reset').click();
+  await expect(series).toBeHidden();
+});
+
+test('a change of game every round leaves the other modes their own ruleset', async ({ page }) => {
+  await open(page, `?${SLOW}`);
+  await page.getByRole('tab', { name: 'Human vs bot' }).click();
+  await page.locator('#rotate').check();
+  await page.evaluate(() => window.__arena.start());
+  await topOut(page);
+  await page.keyboard.press('KeyR');
+  await expect(page.locator('#preset')).toHaveValue('quick-play');
+  await page.getByRole('tab', { name: 'Solo' }).click();
+  await expect(page.locator('#preset')).toHaveValue('40l');
+});
+
 test('the bot moves its piece key by key and notes what it let go, on a stepped clock', async ({ page }) => {
   test.setTimeout(120_000);
   const step = await steppedClock(page, '?mode=human&preset=40l&seed=4&profile=train-d&maxframes=900');
@@ -396,16 +545,31 @@ test('the notes can be turned off, and that is remembered in every mode', async 
   await page.evaluate(() => window.__arena.start());
   const note = page.locator('.view[data-seat="1"] .note');
   while (!(await seat(page, 1)).missed) expect(await step()).toBe('running');
+  const count = page.locator('.view[data-seat="1"] .let-go');
   await expect(note).toHaveClass(/show/);
+  await expect(count).toHaveText('1 mistake');
   await page.locator('#mistakes').uncheck();
   await expect(note).not.toHaveClass(/show/);
+  await expect(count).toHaveText('');
   await page.locator('#mistakes').check();
   await expect(note).toHaveClass(/show/);
+  await expect(count).toHaveText('1 mistake');
   await page.locator('#mistakes').uncheck();
   await page.getByRole('tab', { name: 'Duel' }).click();
   await expect(page.locator('#mistakes')).toBeHidden();
   await page.getByRole('tab', { name: 'Human vs bot' }).click();
   await expect(page.locator('#mistakes')).not.toBeChecked();
+});
+
+test('Duel and FFA show neither notes nor counts, for any bot', async ({ page }) => {
+  for (const mode of ['duel', 'ffa']) {
+    const step = await steppedClock(page, `?mode=${mode}&preset=40l&seed=4&profile=train-d&maxframes=1800`);
+    await page.evaluate(() => window.__arena.start());
+    const letGo = () => page.evaluate(() => window.__arena.snapshot().seats.map((s) => s.missed !== null));
+    while (!(await letGo()).slice(1).includes(true)) expect(await step()).toBe('running');
+    expect((await page.locator('.let-go').allTextContents()).join(''), mode).toBe('');
+    await expect(page.locator('.note.show')).toHaveCount(0);
+  }
 });
 
 test('the game keys reach the game whatever setting was used last', async ({ page }) => {
@@ -465,5 +629,21 @@ test.describe('at 1280 × 720', () => {
       expect(await places()).toEqual(before);
       expect(await overflow()).toEqual([0, 0]);
     });
+  }
+});
+
+test('in a low window the bot’s board stays beside yours', async ({ page }) => {
+  for (const [width, height] of [[1280, 600], [1280, 520], [960, 600], [900, 700]]) {
+    await page.setViewportSize({ width, height });
+    for (const preset of ['tetra-league-s2', 'quick-play']) {
+      await open(page, `?mode=human&preset=${preset}&seed=5`);
+      const [you, bot, stage] = await page.evaluate(() =>
+        ['.view.big', '.view.small', '#stage'].map((q) => document.querySelector(q).getBoundingClientRect().toJSON()),
+      );
+      const what = `${preset} at ${width} × ${height}`;
+      expect(bot.left, what).toBeGreaterThanOrEqual(you.right);
+      expect(bot.top, what).toBe(you.top);
+      expect(bot.bottom, what).toBeLessThanOrEqual(stage.bottom);
+    }
   }
 });

@@ -220,6 +220,42 @@ fn the_snapshot_counts_what_was_let_go() {
     assert!(count > 0);
 }
 
+/// A finishing blow let go is one decision for as long as it is on, move after move: noted at its first move and
+/// counted once. Every other kind is a decision of its own each time.
+#[test]
+fn a_finishing_blow_let_go_counts_once_while_it_is_on() {
+    let mut s = Seat::new(&preset("tetra-league-s2").unwrap(), 5, "train-b");
+    s.tick(None);
+    let (finish, skim) = (json!({"what": "finish"}), json!({"what": "skim"}));
+    let (mut count, mut last) = (0, Value::Null);
+    for (what, new) in [
+        (None, false),
+        (Some(&finish), true),
+        (Some(&finish), false),
+        (Some(&finish), false),
+        (None, false),
+        (Some(&finish), true),
+        (Some(&skim), true),
+        (Some(&skim), true),
+        (Some(&finish), true),
+        (Some(&finish), false),
+    ] {
+        let mut mv = s.suggest();
+        let info = mv["move_info"].as_object_mut().unwrap();
+        info.remove("missed");
+        if let Some(what) = what {
+            info.insert("missed".into(), what.clone());
+        }
+        let snap = s.tick(Some(&mv));
+        if new {
+            count += 1;
+            let frame = snap["frame"].as_u64().unwrap() - 1;
+            last = json!({"what": what, "frame": frame, "count": count});
+        }
+        assert_eq!(snap["seats"][0]["missed"], last);
+    }
+}
+
 /// Blitz against a player whose piece still falls when time is up: the soft-dropped rows the score shows are in the
 /// score that is compared.
 #[test]

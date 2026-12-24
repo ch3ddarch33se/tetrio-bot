@@ -198,6 +198,23 @@ test('Duel best-of-N: the series goes on until a bot has N wins', async ({ page 
   await expect(page.locator('#result')).toHaveText(new RegExp(`^Bot ${'AB'[s.wins.indexOf(2)]} wins the series 2–[01]$`));
 });
 
+test('Duel best-of-N: the series goes on behind an open panel', async ({ page }) => {
+  await page.clock.install({ time: 0 });
+  await open(page, '?mode=duel&preset=tetra-league-s2&seed=20&turbo=1&nodes=300');
+  await page.locator('#first-to').fill('9');
+  await page.locator('#first-to').dispatchEvent('change');
+  await page.locator('#start').click();
+  await page.waitForFunction(() => window.__arena.state === 'finished', null, { timeout: 60_000 });
+  // the panel opens in the pause between two games
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 10);
+  await page.locator('#open-controls').click();
+  await page.clock.resume();
+  await page.waitForFunction(() => window.__arena.series.game >= 3, null, { timeout: 30_000 });
+  await expect(page.locator('#controls')).toBeVisible();
+  const { wins } = await page.evaluate(() => window.__arena.series);
+  expect(wins[0] + wins[1]).toBeGreaterThanOrEqual(2);
+});
+
 test('Solo bot 40L in turbo: it clears 40 lines and the game finishes', async ({ page }) => {
   await open(page, '?mode=solo&human=0&preset=40l&seed=7&turbo=1&nodes=300&autostart=1');
   const end = await settle(page);

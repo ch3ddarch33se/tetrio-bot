@@ -535,7 +535,7 @@ class View {
     if (!this.big) {
       setText(this.alt, this.#standing(seat));
       const m = seat.missed;
-      setText(this.letGo, m ? `${m.count} mistake${m.count === 1 ? '' : 's'}` : '');
+      setText(this.letGo, notes && m ? `${m.count} mistake${m.count === 1 ? '' : 's'}` : '');
       const fresh = m && snap.frame - m.frame <= NOTE_FRAMES;
       this.#showNote(notes && fresh && !out && !snap.finished ? missedText(m.what) : null);
       setText(this.apm, `${st.apm.toFixed(1)} APM`);
@@ -875,8 +875,11 @@ export class Renderer {
     if (small) this.#others.style.gridTemplateColumns = `repeat(${small.cols}, auto)`;
   }
 
+  /** The small boards do not fit: they reach past the stage's side or below its bottom (or wrapped below the large
+   *  board). The large board's side column may itself be longer than a low stage; moving them would not shorten it. */
   #overflows() {
     const s = this.#stage;
-    return s.scrollWidth > s.clientWidth + 1 || s.scrollHeight > s.clientHeight + 1;
+    const bottom = this.#others.getBoundingClientRect().bottom - s.getBoundingClientRect().top + s.scrollTop;
+    return s.scrollWidth > s.clientWidth + 1 || bottom > s.clientHeight - 12 + 1;
   }
 }

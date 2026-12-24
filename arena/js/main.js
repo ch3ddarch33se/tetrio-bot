@@ -10,14 +10,14 @@
 // /weights.json (both optional; an invalid file is reported in a banner and ignored). The default level is
 // `info.default_level`, in Duel the weakest level with kill logic (its kill-shot indicators are part of the mode).
 //
-// Bot settings changed while a game is under way (level, weights, seats, first-to, PPS in turbo) apply from the next
-// game, with a notice; PPS applies at once to realtime bots. Handling edited in the Controls panel applies from the
-// next game too (the engine, as TETR.IO, fixes it at the start).
+// Bot settings changed while a game or a series is under way (level, weights, seats, PPS in turbo) apply from the next
+// game, with a notice; PPS applies at once to realtime bots, a new series length to the running series. Handling edited
+// in the Controls panel applies from the next game too (the engine, as TETR.IO, fixes it at the start).
 //
 // Human vs bot (js/versus.js holds its words): the Game picker names one of four rulesets and nothing else, so the
 // Rules select, the editor and the picker cannot disagree; the line under the settings shows the goal, the round's
-// result and the series score. In Quick Play the climb goes on after you are out: Start ("Next round") or R then ends
-// the round for whoever is higher.
+// result and the series score, which runs on when the game changes. In Quick Play the climb goes on after you are out:
+// Start ("Next round") or R then ends the round for whoever is higher.
 
 import { load } from './wasm.js';
 import { Game } from './game.js';
@@ -226,8 +226,9 @@ async function main() {
   // ---- settings ---------------------------------------------------------------------------------------------------
   let mode = 'solo';
   let rules = presets[DEFAULT_PRESET] ?? presets[info.presets[0]];
-  /** A ruleset was chosen (URL, Game, Rules, editor); until then each mode starts with its own. */
-  let chosen = false;
+  /** The ruleset you chose (URL, Game, Rules, editor), which goes with you from mode to mode; until then each mode
+   *  starts with its own. */
+  let chosen = null;
   const presetSelect = $('preset');
   const editedOption = new Option('', '__edited');
   presetSelect.append(...info.presets.map((n) => new Option(n, n)));
@@ -262,9 +263,8 @@ async function main() {
   mode = want('mode', (v) => (v in MODES ? v : undefined), mode);
   const presetName = want('preset', (v) => (v in presets ? v : undefined), null);
   if (presetName) {
-    rules = presets[presetName];
+    rules = chosen = presets[presetName];
     presetSelect.value = presetName;
-    chosen = true;
   }
   const seedParam = want('seed', uint(0, 0xffffffff), null);
   if (seedParam !== null) $('seed').value = String(seedParam);
@@ -374,8 +374,7 @@ async function main() {
     game: () => {
       const other = ['', 'Other rules'];
       const s = select([...GAMES.map((g) => [g.preset, g.label]), other], gameNow(), (v) => {
-        useRules(presets[v || OTHER_PRESET]);
-        rebuild();
+        playRules(presets[v || OTHER_PRESET]);
         if (v === '') presetSelect.focus(); // the Rules menu decides
       });
       s.id = 'game';
@@ -384,7 +383,7 @@ async function main() {
     rounds: () => {
       const s = select(ROUNDS.map((n) => [String(n), String(n)]), String(opt.firstTo.human), (v) => {
         opt.firstTo.human = Number(v);
-        changed();
+        lengthChanged();
       });
       s.id = 'rounds';
       return field('First to', s, 'rounds to win');
@@ -449,7 +448,7 @@ async function main() {
       r.addEventListener('input', () => show(ppsOf(Number(r.value))));
       r.addEventListener('change', () => {
         opt.pps = ppsOf(Number(r.value));
-        if (!live()) return void newGame();
+        if (!live()) return changed();
         game.setPace(seatSetup().pace); // realtime bots take the new pace at once
         if (game.turbo) showNotice('the new PPS applies to turbo from the next game (R or Reset)');
       });
@@ -469,7 +468,7 @@ async function main() {
         n.classList.toggle('invalid', !ok);
         if (!ok) return;
         opt.firstTo.duel = v;
-        changed();
+        lengthChanged();
       });
       return field('First to', n);
     },
@@ -513,12 +512,11 @@ async function main() {
   /** The next game of the rotation is due at the next match (Human vs bot, "Change game every round"). */
   let rotateDue = false;
 
-  /** Plays `next` from now on: a preset, or edited rules. The Rules select follows (as the Game picker does). */
+  /** The rules are `next` from now on: a preset, or edited rules. The Rules select follows, as the Game picker does. */
   function useRules(next) {
     const text = JSON.stringify(next);
     const preset = info.presets.find((n) => JSON.stringify(presets[n]) === text);
     rules = preset ? presets[preset] : next;
-    chosen = true;
     rotateDue = false;
     if (preset) {
       editedOption.remove();
@@ -557,10 +555,31 @@ async function main() {
     newGame();
   }
 
-  /** A bot setting changed: a new match now, or from the next game while one is under way. */
+  /** You chose a ruleset: a new match with it. A series against you runs on, between two rounds with the next one. */
+  function playRules(next) {
+    useRules(next);
+    chosen = rules;
+    showFields();
+    if (mode !== 'human' || !inSeries()) newGame();
+    else if (game.state === 'finished') updateResult();
+    else newGame(game.seed, true);
+  }
+
+  /** A bot setting changed: a new match now, or from the next game while a game or a series is under way. */
   function changed() {
-    if (!live()) return void newGame();
+    if (game.state === 'ready' && inSeries()) return void newGame(game.seed, true);
+    if (!live() && !inSeries()) return void newGame();
     showNotice('the new settings apply from the next game (R or Reset)');
+  }
+
+  /** The length of the series changed: at once, unless someone has that many wins already. */
+  function lengthChanged() {
+    const n = opt.firstTo[mode];
+    if (!live() && !inSeries()) return void newGame();
+    if (n <= Math.max(...series.wins)) return showNotice('the new length applies from the next series (Reset)');
+    series.firstTo = n;
+    series.over = n <= 1;
+    updateResult();
   }
 
   // ---- tabs ---------------------------------------------------------------------------------------------------------
@@ -577,10 +596,7 @@ async function main() {
   function selectMode(id) {
     mode = id;
     document.body.dataset.mode = id;
-    if (!chosen) {
-      useRules(presets[id === 'human' ? HUMAN_PRESET : DEFAULT_PRESET] ?? presets[info.presets[0]]);
-      chosen = false;
-    }
+    useRules(chosen ?? presets[id === 'human' ? HUMAN_PRESET : DEFAULT_PRESET] ?? presets[info.presets[0]]);
     // against you the result and the series score stand beside the goal
     const versus = id === 'human';
     $('versus').hidden = !versus;
@@ -724,17 +740,29 @@ async function main() {
     if (!series.over) nextGame = setTimeout(nextInSeries, mode === 'human' ? NEXT_ROUND_MS : NEXT_GAME_MS);
   }
 
-  /** The next game of a running series; it waits for Start while a panel is open. */
-  function nextInSeries() {
-    series.game++;
-    if (newGame((game.seed + 1) >>> 0, true) && !document.querySelector('dialog[open]')) play(true);
-  }
+  /** A series goes on: a game of it is over and nobody has won it yet. */
+  const inSeries = () => !series.over && (series.game > 1 || game.state === 'finished');
 
-  /** Start and R in Human vs bot: on to the next round of the series, or a new series; in the middle of a round of a
-   *  series, that round again (Reset starts a new series). A Quick Play round in which only the bot still climbs ends first,
-   *  for whoever is higher now. */
+  /** The next game of a running series. One against you waits until no panel is open and the tab is in front. */
+  function nextInSeries() {
+    waiting = mode === 'human' && (document.hidden || document.querySelector('dialog[open]') !== null);
+    if (waiting) return;
+    series.game++;
+    if (newGame((game.seed + 1) >>> 0, true)) play(true);
+  }
+  let waiting = false;
+  const comeBack = () => waiting && nextInSeries();
+  document.addEventListener('visibilitychange', comeBack);
+  for (const d of document.querySelectorAll('dialog')) d.addEventListener('close', comeBack);
+
+  /** Start and R in Human vs bot, unless a game is ready: on to the next round of the series, or a new series; in the
+   *  middle of a round of a series, that round again (Reset starts a new series). A Quick Play round in which only the
+   *  bot still climbs ends first, for whoever is higher now; if that decides a series, its result stays. */
   function nextRound() {
-    if (canEndRound()) game.finish();
+    if (canEndRound()) {
+      game.finish();
+      if (series.firstTo > 1 && series.over) return;
+    }
     if (!series.over) {
       if (game.state === 'finished') nextInSeries();
       else if (newGame(game.seed, true)) play(true);
@@ -763,6 +791,7 @@ async function main() {
    */
   function newGame(s = seed(), keepSeries = false) {
     clearTimeout(nextGame);
+    waiting = false;
     if (s === null) return false;
     if (mode === 'human' && rotateDue) {
       const i = GAMES.findIndex((g) => g.preset === gameNow());
@@ -814,29 +843,28 @@ async function main() {
     game.start(countdown && game.human >= 0 && !game.turbo);
   }
 
-  const restart = () => (mode === 'human' ? nextRound() : newGame() && play(true));
-  $('start').addEventListener('click', () => {
+  function start() {
     if (mode === 'human' && game.state !== 'ready') return nextRound();
-    // a seed typed since the ready game was made is the seed of the game that starts
-    const typed = $('seed').value.trim() !== '' && game.state === 'ready';
+    // a seed typed since the ready game was made is the seed of the game that starts (a series goes on with its own)
+    const typed = $('seed').value.trim() !== '' && game.state === 'ready' && !inSeries();
     if (typed && seed() !== game.seed && !newGame()) return;
     play(true);
-  });
+  }
+  const restart = () => (mode === 'human' ? start() : newGame() && play(true));
+  $('start').addEventListener('click', start);
   $('pause').addEventListener('click', () => game.togglePause());
   $('reset').addEventListener('click', () => newGame());
   $('settings').addEventListener('submit', (e) => e.preventDefault());
   $('seed').addEventListener('change', () => seed());
   presetSelect.addEventListener('change', () => {
-    if (presetSelect.value === editedOption.value) return;
-    useRules(presets[presetSelect.value]);
-    rebuild(); // the targeting choices follow the rules
+    if (presetSelect.value !== editedOption.value) playRules(presets[presetSelect.value]);
   });
 
   // ---- rule editor and controls panel -----------------------------------------------------------------------------
   const editor = new RuleEditor($('editor'), engine, info, presets, (edited) => {
-    useRules(edited);
-    rebuild();
-    play(true);
+    playRules(edited);
+    if (inSeries() && game.state === 'finished') nextInSeries();
+    else play(true);
   });
   $('edit-rules').addEventListener('click', () => {
     game.pause();
