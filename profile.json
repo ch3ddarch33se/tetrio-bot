@@ -111,7 +111,7 @@
       "pressure": 0.4,
       "drift": 0.06,
       "miss": 0.8,
-      "mistake_every": 10,
+      "mistake_every": 0,
       "mistake_size": 1.0,
       "skim": 1.0
     }
@@ -195,7 +195,7 @@
     }
   },
   "train-s": {
-    "pps": 1.6,
+    "pps": 1.604,
     "nodes": 8000,
     "max_width": 128,
     "diversity": 4,
@@ -211,13 +211,13 @@
     "human": {
       "spread": 0.12,
       "hesitation": 1.4,
-      "mean_difficulty": 0.56,
+      "mean_difficulty": 0.524,
       "pressure": 0.4,
       "drift": 0.06,
-      "miss": 0.45,
+      "miss": 0.27,
       "mistake_every": 14,
       "mistake_size": 1.0,
-      "skim": 0.0
+      "skim": 0.2
     }
   },
   "train-ss": {

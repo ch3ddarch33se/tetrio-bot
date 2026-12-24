@@ -175,7 +175,9 @@ fn training_levels_make_no_accidents() {
         assert!(p.spins && p.kill_logic && p.hold && p.nodes > 0, "{name}");
         let h = p.human.unwrap_or_else(|| panic!("{name}: no human layer"));
         assert!(h.spread <= 0.15 && h.drift <= 0.08, "{name}: {h:?}");
-        assert!(h.miss > 0.0 && h.mistake_every > 0, "{name}: {h:?}");
+        assert!(h.miss > 0.0 && h.miss <= 0.8, "{name}: {h:?}");
+        // a weaker placement at most every fourth piece, none at train-d (its games then end by themselves too often)
+        assert!(h.mistake_every >= 4 || name == "train-d", "{name}: {h:?}");
     }
     for name in ["beginner", "easy", "medium", "hard", "expert"] {
         let p = level(name);

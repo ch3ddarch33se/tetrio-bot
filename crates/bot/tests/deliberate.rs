@@ -8,12 +8,12 @@ use std::sync::Arc;
 use tb_bot::bot::{chance_missed, finish_missed, mistake_due, CHANCE_RUN, FINISH_RUN};
 use tb_bot::{
     act_due, bot_seed, frames_per_piece, is_chance, run, Bot, Driver, Evaluator, Human, Missed,
-    Observation, Outcome, Profile, Profiles, Sim, State, Suggestion, WeightSets, Weights,
+    Observation, Outcome, Pending, Profile, Profiles, Sim, State, Suggestion, WeightSets, Weights,
 };
 use tb_engine::piece::cells;
 use tb_engine::presets::preset;
 use tb_engine::versus::Match;
-use tb_engine::{PieceState, RuleConfig, Spin};
+use tb_engine::{Piece, PieceState, RuleConfig, Spin};
 
 fn level(name: &str) -> Profile {
     *Profiles::builtin().get(name).unwrap()
@@ -113,6 +113,8 @@ struct Asked {
     /// Holes and overhangs before the move and after each root move.
     before: u16,
     after: Vec<u16>,
+    /// The stack a root move leaves is out of danger (below 0.5).
+    low: Vec<bool>,
     best: usize,
     /// Index of the played root.
     played: usize,
@@ -124,16 +126,17 @@ fn ask(rules: &Arc<RuleConfig>, w: Weights, p: Profile, seed: u64, o: &Observati
     let out = bot.last_search();
     let sim = Sim::new(rules, o, frames_per_piece(p.pps), 0);
     let root = State::root(o);
-    let mut after = Vec::new();
+    let (mut after, mut low) = (Vec::new(), Vec::new());
+    let eval = Evaluator::new(rules);
     let roots: Vec<_> = out
         .roots
         .iter()
         .map(|r| {
             let held = r.hold.then_some(o.current.piece);
-            after.push(covered(
-                rules,
-                &sim.advance_search(&root, r.placement, held).0,
-            ));
+            let mut st = sim.advance_search(&root, r.placement, held).0;
+            after.push(covered(rules, &st));
+            st.garbage = Pending::default();
+            low.push(eval.danger(&w, &st, 0) < 0.5);
             (
                 r.hold,
                 r.placement,
@@ -151,6 +154,7 @@ fn ask(rules: &Arc<RuleConfig>, w: Weights, p: Profile, seed: u64, o: &Observati
         roots,
         before: covered(rules, &root),
         after,
+        low,
         best: out.best,
         played,
     }
@@ -302,7 +306,7 @@ fn miss_0_plays_the_best_root_and_miss_1_never_takes_a_chance() {
 
 /// A8: the observed rates match the profile: chances given up at `miss` (within 3 standard deviations; one decision
 /// per run of `CHANCE_RUN` pieces, here a bot seed per position), one weaker placement in every run of `mistake_every`
-/// pieces (exactly one piece per run is due, and most due pieces with a fitting root get it), finishing blows let go
+/// pieces (exactly one piece per run is due, and a due piece gets it exactly when a root fits), finishing blows let go
 /// at `miss` per run. Skims: `skimmed_lines_match_the_profile`.
 #[test]
 fn deliberate_rates_match_the_profile() {
@@ -343,7 +347,7 @@ fn deliberate_rates_match_the_profile() {
     let p = with(base, miss, every, 1.0);
     let (rules, obs) = duel_positions(p, 1..4, 5_400);
     let w = shipped(&rules);
-    let (mut eligible, mut given, mut due, mut weaker) = (0, 0, 0, 0);
+    let (mut eligible, mut given, mut quiet, mut due, mut weaker) = (0, 0, 0, 0, 0);
     for (k, o) in obs.iter().enumerate() {
         let a = ask(&rules, w, p, k as u64, o);
         let info = &a.s.info;
@@ -359,23 +363,43 @@ fn deliberate_rates_match_the_profile() {
             }
         } else if mistake_due(k as u64, o.pieces, every) {
             due += 1;
-            weaker += matches!(info.missed, Some(Missed::Placement { .. })) as u32;
+            // the due piece goes to a weaker spot exactly when one fits: about the asked loss, no chance, no I, no new
+            // covered cell, no stack in danger
+            let (top, mid) = (a.roots[a.best].2, median(&a));
+            let fits = (0..a.roots.len()).any(|i| {
+                let r = &a.roots[i];
+                let loss = (top - r.2) / (top - mid);
+                i != a.best
+                    && (loss - 1.0).abs() <= 0.15
+                    && !is_chance(&r.3)
+                    && r.3.piece != Piece::I
+                    && a.after[i] <= a.before
+                    && a.low[i]
+            });
+            let placed = matches!(info.missed, Some(Missed::Placement { .. }));
+            assert_eq!(placed, top > mid && fits, "{k}");
+            weaker += placed as u32;
+            quiet += 1;
         } else {
+            quiet += 1;
             assert_eq!(info.missed, None, "{k}");
         }
     }
     let rate = given as f64 / eligible as f64;
     let sd = (miss as f64 * (1.0 - miss as f64) / eligible as f64).sqrt();
-    println!("given up {given} of {eligible} chances ({rate:.3}, miss {miss}); weaker {weaker} of {due} due pieces");
+    println!(
+        "given up {given} of {eligible} chances ({rate:.3}, miss {miss}); {due} of {quiet} pieces due a weaker \
+         placement (one in {every}), {weaker} got one"
+    );
     assert!(eligible >= 50, "{eligible}");
     assert!(
         (rate - miss as f64).abs() <= 3.0 * sd,
         "{rate:.3} for miss {miss} over {eligible}"
     );
-    assert!(
-        weaker as f64 >= 0.6 * due as f64 && due >= 50,
-        "{weaker} of {due}"
-    );
+    let share = due as f64 / quiet as f64;
+    let sd = (0.25 * 0.75 / quiet as f64).sqrt();
+    assert!((share - 0.25).abs() <= 3.0 * sd, "{due} of {quiet}");
+    assert!(weaker >= 40, "{weaker} of {due}");
 }
 
 /// A3b and A8: at a calm move whose best clears nothing, where a line to skim exists, it is skimmed at the rate `skim`
