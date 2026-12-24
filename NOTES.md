@@ -1775,15 +1775,18 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
   not used: no player sees it.
 - **Pace.** The connector plays the times the bot gives: 0.02 % off over the 5 307 timed pieces of the matches below,
   no key more than a frame late. Whether those times come to the `pps` of `profile.json` is the level's matter. Calm
-  matches in the stand-in (no garbage, 500 pieces a level, rounds of about a minute, standard errors 1.3 to 1.8 %)
-  against `pps`: `train-x` +1.7 %, `train-s` +2.3 %, `train-b` +1.4 %, but `train-d` −12.6 % (0.71 against 0.814). The
-  test allows 5 % and twice the standard error, so `train-d` fails it when it is asked for (`ROOM_CALM_LEVELS`; the
-  default is `train-x`). `train-d` is as slow in the arena: `pps` is measured by `paced`
-  (`crates/bot/tests/human.rs`), solo, 300 pieces, 6 minutes at `train-d`, and within such a game its pace grows with
-  gravity: by minute 0.73, 0.72, 0.76, 0.84, 0.89, 0.96 (`train-b` 1.10 to 1.29, `train-s` 1.68, 1.63, 1.62, 1.62,
-  1.69, 1.73; six games each, 2026-12-23). In long rounds a room is quicker than the arena (300 pieces at `train-d`:
-  0.93 against 0.82): in a room the piece falls from the moment it appears, the arena holds it at the spawn until the
-  bot looks, so with fast gravity it lands sooner and leaves less time (`self_lock_cap`).
+  matches in the stand-in (the levels of tag `bot-api`, no garbage, 500 pieces a level, rounds of about a minute,
+  standard errors 1.3 to 1.8 %) against `pps`: `train-x` +1.7 %, `train-s` +2.3 %, `train-b` +1.4 %, but `train-d`
+  −12.6 % (0.71 against 0.814). The test allows 5 % and twice the standard error, so `train-d` fails it when it is
+  asked for (`ROOM_CALM_LEVELS`; the default is `train-x`). `train-d` is as slow in the arena: `pps` is measured by
+  `paced` (`crates/bot/tests/human.rs`), solo, 300 pieces, 6 minutes at `train-d`, and within such a game its pace
+  grows with gravity: by minute 0.73, 0.72, 0.76, 0.84, 0.89, 0.96 (`train-b` 1.10 to 1.29, `train-s` 1.68, 1.63,
+  1.62, 1.62, 1.69, 1.73; six games each, 2026-12-23). The same on a trial merge with the bot's branch at 1ce02f8,
+  where `train-d` has `pps` 0.775: 0.69 in the room (−10.6 %, 400 pieces), by minute 0.68, 0.67, 0.71, 0.80, 0.85,
+  0.89 in the arena, and `train-c` (0.885) 0.85, 0.79, 0.89, 0.96, 1.02, 1.07 (twelve games each). In long rounds a
+  room is quicker than the arena (300 pieces at `train-d`: 0.93 against 0.82): in a room the piece falls from the
+  moment it appears, the arena holds it at the spawn until the bot looks, so with fast gravity it lands sooner and
+  leaves less time (`self_lock_cap`).
 - **Sitting out.** The library's engine does not play these as the game does, so keys planned on it would land
   elsewhere: `are`, `lineclear_are`, `garbageentry` other than instant, kicksets other than SRS / SRS+ / SRS-X /
   TETRA-X, room handling, `levels`, `zenith`, `b2bextras`, `garbagefavor`, `garbagephase`, `garbageattackcap`, receive
