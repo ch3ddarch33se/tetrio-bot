@@ -2609,9 +2609,9 @@ fn a_session_remembers_an_open_well_over_start_messages() {
     assert!(left >= 5 && taken >= 3, "{left} {taken}");
 }
 
-/// The same memory handed over in a `play` message (`"well_left"`): it is what the session then knows before that piece,
-/// in place of its own memory, whether that came from a `start` or from its own last answer. The bot here lets every
-/// four lines go that it may let go; told that the last ones were let go, it takes them.
+/// The same memory handed over in a `play` message (`"well_left"`): it is what the session then knows before that
+/// piece, in place of its own memory, whether that came from a `start` or from its own last answer. The bot here lets
+/// every four lines go that it may let go; told that the last ones were let go, it takes them.
 #[test]
 fn a_play_message_hands_over_the_open_well() {
     let base = *Profiles::builtin().get("train-b").unwrap();

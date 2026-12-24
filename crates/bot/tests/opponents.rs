@@ -145,8 +145,8 @@ fn sparing(miss: f32) -> Profile {
     }
 }
 
-/// A3.2: a training level lets the same lethal spike go with probability `miss`: it plays another move than the triple,
-/// one that sends nothing here, and `SearchInfo::missed` says so; at `miss` 0 it takes the blow like any level with kill
+/// A training level lets the same lethal spike go with probability `miss`: it plays another move than the triple, one
+/// that sends nothing here, and `SearchInfo::missed` says so; at `miss` 0 it takes the blow like any level with kill
 /// logic.
 #[test]
 fn a_training_level_may_let_a_finishing_blow_go() {

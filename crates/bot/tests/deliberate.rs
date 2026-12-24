@@ -1051,9 +1051,10 @@ fn buried(rules: &RuleConfig, o: &Observation) -> bool {
     foe.pending >= Sim::new(rules, o, 1, 0).need(&foe.board, &foe.queue[spawns])
 }
 
-/// An opponent whom the garbage already on its way buries is not spared (NOTES.md §3.6). At every such position of whole
-/// duels a bot that would let everything go plays its best move and reports nothing; so it does at the blows it holds
-/// back once as many lines as the opponent needs are pending there. One line fewer, and the opponent is spared again.
+/// An opponent whom the garbage already on its way buries is not spared (NOTES.md §3.6). At every such position of
+/// whole duels a bot that would let everything go plays its best move and reports nothing; so it does at the blows it
+/// holds back once as many lines as the opponent needs are pending there. One line fewer, and the opponent is spared
+/// again.
 #[test]
 fn an_opponent_already_buried_is_not_spared() {
     let (mut met, mut blows, mut held) = (0, 0, 0);
@@ -1173,8 +1174,8 @@ fn a_finishing_blow_let_go_is_really_let_go() {
         }
     }
     println!(
-        "{spared} moves let the opponent live ({sent} of them sent lines), {taken} went for the kill, {quiet} without a \
-         blow"
+        "{spared} moves let the opponent live ({sent} of them sent lines), {taken} went for the kill, {quiet} without \
+         a blow"
     );
     assert!(
         spared >= 30 && taken >= 30 && quiet >= 100,
@@ -1182,11 +1183,11 @@ fn a_finishing_blow_let_go_is_really_let_go() {
     );
 }
 
-/// The same rule over whole duels: the last attack before a knockout never carries the report, no move goes for the kill
-/// while the decision holds (an opponent already buried ends it), and the bot does not play harder to make up for it:
-/// the two pieces after a blow let go score a chance no more often than any two pieces of the level, and the next
-/// answer, its time included, is that of a fresh bot which has not seen what was let go. (A blow that is on is plain to
-/// see, taken or not: such pieces take a little less time than the others.)
+/// The same rule over whole duels: the last attack before a knockout never carries the report, no move goes for the
+/// kill while the decision holds (an opponent already buried ends it), and the bot does not play harder to make up for
+/// it: the two pieces after a blow let go score a chance no more often than any two pieces of the level, and the next
+/// answer, its time included, is that of a fresh bot which has not seen what was let go. (A blow that is on is plain
+/// to see, taken or not: such pieces take a little less time than the others.)
 #[test]
 fn an_opponent_let_live_is_not_finished_at_once() {
     /// The blow was let go, lines sent, a chance scored, time in piece times, a blow was on.
@@ -1276,9 +1277,9 @@ fn an_opponent_let_live_is_not_finished_at_once() {
     let rate = |k: usize| chances[k] as f64 / n[k] as f64;
     let time = |on: usize, k: usize| times[on][k] / pieces[on] as f64;
     println!(
-        "{knockouts} knockouts, {spared} moves let the opponent live; a chance in the next two pieces {:.3} after them, \
-         {:.3} else; {pieces:?} next pieces without and with a blow on took {:.2} and {:.2} piece times, the twenty \
-         before them {:.2} and {:.2}; {later} next pieces as a fresh bot plays them",
+        "{knockouts} knockouts, {spared} moves let the opponent live; a chance in the next two pieces {:.3} after \
+         them, {:.3} else; {pieces:?} next pieces without and with a blow on took {:.2} and {:.2} piece times, the \
+         twenty before them {:.2} and {:.2}; {later} next pieces as a fresh bot plays them",
         rate(0),
         rate(1),
         time(0, 0),
