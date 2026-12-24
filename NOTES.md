@@ -1209,10 +1209,10 @@ depth 2, noise 0.6, temperature 0.1, misdrop 0.05, finesse error 0.3, no spins, 
 1 500 nodes, width 24, depth 3, noise 0.5, temperature 0.2, misdrop 0.04, finesse 0.2, spins, no kill logic, no tail;
 medium 1.6 PPS, 6 000, 64, 4, 0.4, 0.2, 0.015, 0.1, no kill logic, no tail; hard 2.4 PPS, 25 000, 160, 6, 0.15, 0.05, 0.004,
 0.04; expert 3.5 PPS, 100 000, 400, 8, 0.05, 0, 0.001, 0.01; max 6 PPS, time-bound 150 ms, unlimited width, depth 12,
-no errors. Three training levels follow them (DECISION: the levels with the human layer below, practice opponents
-between the standard ones): train-easy 0.9 PPS, 3 000 nodes, width 48, depth 4, noise 0.3, temperature 0.1, misdrop
-0.04, finesse 0.15, no spins, no kill logic, no tail; train-medium 1.4 PPS, 5 000, 64, 5, 0.25, 0.1, 0.025, 0.08, spins,
-no kill logic, no tail; train-hard 2.0 PPS, 15 000, 120, 6, 0.15, 0.05, 0.015, 0.04, spins, kill logic, tail.
+no errors. Eight training levels follow them (DECISION: the levels with the human layer
+below), one per TETR.IO League rank from D to X: `train-d`, `train-c`, `train-b`, `train-a`, `train-s`, `train-ss`,
+`train-u`, `train-x`. Each aims at its rank's average PPS and APM in duels, not at the rank's strength; table under
+*Training levels by rank* below. No noise, temperature, misdrop or finesse error; spins, hold, kill logic and tail on.
 All have hold and diversity 4. A level is node-bound or time-bound (DECISION): exactly one of `nodes` and
 `think_ms` is positive, and `Profile::validate` refuses both or neither in one message naming the level, both fields
 and the rule (a patch that gives one of them, TBP `rules.profile` or a bench SPEC, sets the other to 0:
@@ -1239,70 +1239,189 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
   0.94 / 0, expert 1.06 (4 seeds) / 0. Beginner was first 1 ply without hold, noise 2.0, temperature 1.0: 0.008 / 10
   (the hand-set weights penalise small clears, so a one-ply bot without hold or soft drop stacks until it dies; even
   noise-free it topped out 8 of 10 times); hence 2 plies with hold, noise 0.6, temperature 0.1, misdrop 0.05.
-- The human layer (`Profile::human`, DECISION; the training levels have it, the six standard levels do not). Without
-  it a level plays exactly as before the layer existed: same moves, the same random draws in the same order, the same
-  timing and TBP output (test `levels_without_human_play_as_recorded` compares duels, solo runs and TBP conversations
-  of the six levels with a record made before the change, tests/golden/levels.txt). Its fields, range-checked like the
-  others: `spread` 0..=1, `hesitation` 0..=2, `pressure` 0..=3, `drift` 0..=0.5. Why: at a constant pace and a flat
-  misdrop chance a bot reads as a machine; a person is quick on obvious pieces, slow on hard ones, slower and sloppier
-  in danger, and speeds up and slows down over a game.
-  - Decision difficulty `bot::difficulty` ∈ [0, 1] of the chosen (intended) move: 0.25 × min(keys − 2, 4) / 4 (keys of
-    its path, the drop included) + 0.2 if it tucks (a key after a soft or sonic drop) or scores a spin + 0.1 if it
-    holds + 0.2 if one of its cells lies right over an empty cell + 0.25 × closeness; closeness = 1 − clamp((chosen −
-    alternative) / (max(chosen, alternative) − median), 0, 1) over the search scores of the root moves before the
-    noise (1 when every move scores the same or the noise picked a worse move, 0 without an alternative). Scores enter
-    only as a ratio, so scaling the weights changes nothing (test). Mean difficulty of the training levels' moves in
-    solo: 0.21 without spins (no tucks), 0.32 with them; `MEAN_DIFFICULTY` = 0.28 between the two.
-  - The piece's time `Suggestion::time` (frames, from the last lock; `bot::piece_frames`): fpp × exp(σz − σ²/2) × (1 −
-    h·D̄ + h·d) × (1 + p·danger) × (1 + r·n(t)), rounded, + 3 frames per wasted key; a value below
-    `driver::human_floor` = ⌈2·fpp / 5⌉ draws z again (up to 8 draws, then the floor), and the time is at least 3
-    frames (`KEY_FRAMES`, 20 keys per second) per key of the move. Why redraw: clamping to the floor made one exact
-    time repeat (train-easy, 40 solo seeds, hand-set weights: 3.0 % of 2 340 pieces at the floor of 27 frames, 0.6–0.9
-    % at each of 28–31); redrawn, the floor is no more frequent than the times above it (120 seeds: 0.45 % at 27,
-    0.6–0.9 % at 28–31 over 6 866 pieces); fpp = `frames_per_piece(pps)`, σ = spread, z a standard normal draw, h =
-    hesitation (the hardest decision takes h piece times more than the easiest), D̄ = `MEAN_DIFFICULTY` (so the
-    average decision takes fpp), d the difficulty, p = pressure, danger = `SearchInfo::danger`, r = drift and n(t) ∈
-    [−1, 1] smooth noise of the bot seed over the observation's frame (uniform knots every 1 800 frames, smoothstep
-    between: `bot::drift_noise`). The log-normal factor makes the times right-skewed. Measured (8 seeds × 3 600 frames
-    solo, `RuleConfig::default()`, hand-set weights): train-easy 0.910 PPS sustained, time mean 65.3 / median 60 / p10
-    36 / p90 102 frames (fpp 67); train-medium 1.392, 42.7 / 40 / 27 / 61 (fpp 43); train-hard 1.992, 30.1 / 29 / 20 /
-    42 (fpp 30); over 120 seeds (101–220) 0.954, 1.378 and 1.983 PPS, with the shipped `weights.json` 0.936, 1.361 and
-    1.961; with D̄ = 0.3 train-easy ran 0.96 PPS (+7 %) and train-medium 1.34.
-  - Misdrops (`bot::misdrop_chance`): misdrop × (1 + 2d) / (1 + 2D̄) × (1 + p·danger), at most 0.5, on the same draw
-    as without the layer; the misdrop is still a neighbouring legal placement and the bot plays on from the real
-    board. Observed over calm solo positions (120 seeds, 3 600 frames each; placements that differ from the same level
-    with misdrop 0): hand-set weights train-easy 0.0347 for 0.04 (13 774 positions), train-medium 0.0260 for 0.025 (19
-    874), train-hard 0.0145 for 0.015 (28 611); shipped `weights.json` 0.0358, 0.0250 and 0.0153 (0.87 to 1.04 of the
-    configured rate; the levels' mean difficulty is 0.21 and 0.32, not D̄, and some placements have no neighbour). A
-    reported 1.30 × for train-medium with `weights.json` (8 seeds, 1 323 positions) did not hold over the larger
-    sample (0.999 ± 0.044), so one D̄ stays; the test checks both weight sets.
-  - Determinism: the time's draw comes from a second generator seeded by (seed, observation), the drift from (seed,
-    frame): stateless like the rest of `suggest` (test `human_suggestions_depend_on_seed_and_observation_only`).
+- The human layer (`Profile::human`, DECISION; the training levels have it, the six standard levels do not and play
+  exactly as before it existed: test `levels_without_human_play_as_recorded` compares duels, solo runs and TBP
+  conversations with a record made before the change, tests/golden/levels.txt). Why: a bot at a constant pace that
+  slips at random reads as a machine with a fault. A person sees the good move and lets it go, plays a habit, or stops
+  to think. So nothing here is an accident: the search runs first and knows its best root move, then the layer decides
+  whether to play it, and `SearchInfo::missed` names every deviation. All of it is a function of (seed, observation),
+  no state between calls (realtime = turbo; test `human_suggestions_depend_on_seed_and_observation_only`). Fields,
+  range checked: `spread` 0..=1, `hesitation` 0..=2, `mean_difficulty` 0..=1, `pressure` 0..=3, `drift` 0..=0.5,
+  `miss`, `mistake_size` and `skim` 0..=1, `mistake_every` a count. With `misdrop` a custom human profile slips at that
+  flat rate; the layer does not touch the draw.
+  - *A scoring chance given up* (`Missed::Chance`, `miss`). A chance is a best root move whose own lock is an all
+    clear, clears four or more lines, or clears lines with a spin (`is_chance`). Given up, a second search of the same
+    budget is restricted to root moves that put the same piece somewhere else and are no chance (none: to all that are
+    no chance), and of its moves the best whose principal variation scores no chance in its next two plies is played,
+    so the bot does not make up for the miss at once (test: at most 15 % scored within two pieces; measured 6 to 8 %).
+    DECISION: one draw per run of 10 pieces (`CHANCE_RUN`), not per move: a chance often stays (the slot waits for the
+    next T), and with a draw per move it was scored a piece or two later.
+  - *A finishing blow let go* (`Missed::Finish`, `miss`): the kill check (§3.5) found one and the bot decides to let
+    the opponent live, one draw per run of 7 pieces (`FINISH_RUN`), so that the decision holds while the blow is on.
+    DECISION (2026-12-23): let go means let go. The main search still goes for the kill: its best is the move the bot
+    plays without mistakes, and the one not played now. A second search of the same budget with the plain weights is
+    restricted to the root moves that differ from it (another piece or other cells) and finish nobody as far as the
+    observation tells: they send fewer lines than the smallest need over the pieces that may spawn next at a living
+    opponent less what is pending there (`kill::finishing_lines`; nobody is assumed to cancel a line), first those that
+    are no chance either. Its best is played and reported; no such move, or none that survives: the bot plays its best
+    and reports nothing. Nothing is made up for: no move goes for the kill while the decision holds, the next piece
+    takes its usual time, and a chance is scored within two pieces no more often than elsewhere (after 0.04 / 0.15 /
+    0.23 of the reports at train-c / -s / -ss, after 0.11 / 0.27 / 0.24 of the other moves; 60 duels each). Before,
+    only the kill overrides were left off and any move was reported: 369 of 494 reports were on the very move the
+    mistake-free bot plays, and the last attack before 48 of 187 knockouts carried one. Now, in 480 duels (60 per
+    level, seeds from 810001), all 1 144 reports (596 decisions) are on another move, 33 of these sent anything, and
+    the last attack before a knockout carried a report twice (2 lines each time; the opponent still locked 2 and 4
+    pieces before they were out). An opponent let live is still nearly dead: after 109 of the 596 decisions they were
+    out within 8 s, about half of them without another attack.
+  - *A weaker placement* (`Missed::Placement`, `mistake_every`, `mistake_size`): one piece in every run of
+    `mistake_every`, drawn from (seed, run), goes to the root whose relative loss (best − it) / (best − median root) is
+    nearest to `mistake_size`, within 0.15. Never the I, never a chance, never a new covered cell, never into danger ≥
+    0.5: without the first and third rule the low levels stacked themselves dead by the dozen in calm solo games. No
+    such root, or a chance or danger at that piece: no mistake in this run; so 2 to 4 % of the pieces, not one in
+    `mistake_every`. The median is over the roots that survive.
+  - *A skimmed line* (`Missed::Skim`, `skim`): people at the low ranks clear lines early, one at a time, and that is
+    where their low attack comes from. When the best move clears nothing and is no chance, and no weaker placement
+    falls on this piece, then with probability `skim` (a draw per move) the bot plays the best root that clears exactly
+    one line without a spin, sends nothing and covers no new cell. It is a quick move: no extra pause, and nothing
+    counts as weighed against it (closeness 0 below).
+  - *Never when it matters*: nothing deviates at danger ≥ 0.5 (the stack above about two thirds of the field) or in
+    emergency defence, and after a miss the bot plays on as always, no faster. Tried and dropped: misses only at danger
+    0 (the stack below half of the field). A two-ply search without the tail, `miss` 0.8, `skim` 1, then topped out in
+    8 of 2 000 calm solo games instead of 22, but the bot also gave up fewer chances and attacked more; the tail does
+    the same for the defence without that (below).
+  - What skimming does alone (60 duels and 60 calm solo games; `miss` and `mistake_every` 0): next to nothing at three
+    plies (attack per piece in duels at `skim` 0 / 0.5 / 1: train-d's old search 0.796 / 0.768 / 0.778, train-c's 0.823
+    / 0.784 / 0.771, train-b's 0.837 / 0.797 / 0.748; no top outs; singles 52 → 55 % of the clears), because a
+    well-planned stack has a plain line to clear in only 3 % of its moves. A search of two plies has one in 13 to 16 %:
+    calm solo attack per piece 0.688 / 0.350 / 0.161, still no top outs in 200 games. Hence the levels that skim plan
+    two plies (train-c to train-s) or one (train-d).
+  - Decision difficulty `bot::difficulty` ∈ [0, 1] of the chosen move: 0.25 × min(keys − 2, 4) / 4 (keys of its path,
+    the drop included) + 0.2 if it tucks (a key after a soft or sonic drop) or scores a spin + 0.1 if it holds + 0.2 if
+    one of its cells lies right over an empty cell + 0.25 × closeness; closeness = 1 − clamp((chosen − alternative) /
+    (max(chosen, alternative) − median), 0, 1) over the search scores (1 when every move scores the same, 0 without an
+    alternative). A given-up chance or blow or a weaker placement counts as the hardest decision, 1. Scores enter only
+    as ratios: the weights' scale changes nothing (test, × 8 exactly, × 10 up to rounding).
+  - The piece's time `Suggestion::time` (frames from the last lock, `bot::piece_frames`): fpp × exp(σz − σ²/2) × (1 −
+    h·D̄ + h·d) × (1 + p·danger) × (1 + r·n(t)), rounded, + 3 frames per wasted key; fpp = `frames_per_piece(pps)`, σ =
+    spread (0.12), z a standard normal draw, h = hesitation (1.4 piece times between the easiest and the hardest
+    decision), d the difficulty, D̄ = `mean_difficulty`, the level's own measured mean, so that its average piece on a
+    calm board takes fpp, p = pressure (0.4), r = drift (0.06) and n(t) ∈ [−1, 1] smooth noise of the seed over game
+    time (uniform knots every 1 800 frames, smoothstep between: `bot::drift_noise`). The random part is small on
+    purpose: a pause that stands out has a reason. Least time: `driver::human_floor` = ⌈2·fpp / 5⌉ + 3 frames
+    (`KEY_FRAMES`, 20 keys per second) per key after the first; a value below it, or below the piece's own edge 0 to 2
+    frames later, draws z again (8 draws, then the least time + 0 to 4 frames), so that no single time piles up (with
+    one sharp edge, train-s played 56 of about 1 850 pieces at exactly 19 frames and 46 at 18 and 20 together). Most:
+    what the piece would take to fall and lock by itself (`self_lock_cap`). Measured over at least 20 000 pieces per
+    level (72 calm solo games as long as 300 pieces, default rules, shipped weights; test
+    `pauses_have_a_reason_over_20_000_pieces`, ignored, minutes): sustained PPS within 4 % of `pps` everywhere (train-c
+    + 4.0 %, train-ss − 3.3 %, train-d − 0.1 %); of the 8 037 pieces slower than 1.75 × 60 / `pps` frames (train-x 297,
+    the others 636 to 1 925) all but one have d ≥ 0.5, danger ≥ 0.3 or a deliberate miss (97 % asked); no frame count
+    holds more than twice its neighbours' share. At the low levels the first minute, on an empty board, runs slower
+    than the average (train-d 0.70 PPS of 0.775).
+  - Key times (`Suggestion::key_times`, `bot::key_times`): the frame of every key (the hold, then `inputs`) after the
+    last lock. The piece waits, then moves with a steady gap of a tenth of fpp (3 to 6 frames, a frame more or less now
+    and then), the drop at `time`; after a deliberate mistake (all but a skim) it hovers a third of its time before the
+    drop. Keys that do not fit shrink the gaps, the hover first, never below 3 frames. The locks do not depend on them.
   - Pacing (DECISION, `Driver::due`, mirrored by the arena's realtime loop): the seat observes at f0 = max(spawn, last
     lock + `human_floor`) and plays at f1 = max(f0, last lock + time) (the first piece counts from frame 0); garbage
     entering its board between f0 and f1 (Quick Play's continuous entry) makes it observe again at that frame and play
     no earlier; so does any other change of its piece or hold (a lock by lock delay, or another player moving for the
     seat: the arena's realtime workers while turbo is switched off mid-match, then turbo's `Driver` again; a kept move
     tied only to the garbage rows replayed the old move, or its hold, on the new piece); a lock the match refuses (the
-    piece fell out of reach while waiting) observes again at the next frame. The wasted keys are inside `time`, not
-    charged again. Tests: `human_seats_pace_by_the_rule_and_observe_again_on_garbage` (a frame-by-frame reference on
-    duels and Quick Play, 6 re-observations), `a_kept_move_is_dropped_when_others_play_the_seat` and tb-wasm's
-    `match_run_after_match_tick_moves_observes_again` (realtime moves between turbo slices), arena-loop.test.mjs
-    (realtime = turbo for the three levels and a Quick Play match with 4 re-observations; a match begun at "max") and
-    settings.spec.js (the browser on a fake clock).
-  - train-easy's pressure is 0.5 (train-medium 0.8, train-hard 0.6). At 1.0 it topped out by itself in 44 of 200 solo
-    games of 300 pieces without garbage (`bench solo --tests free --seeds 200 --pieces 300 --a level=train-easy`),
-    against 31 for the same level without the layer: without spins it has no soft drop to fill the holes its misdrops
-    leave, and in danger the pressure raised both its misdrop chance and its piece time, so the damage compounded.
-    Pressure 0.5: 27 top outs (0.3: 26); train-medium and train-hard: 0 of 200.
-  - Calibration (`bench duel --preset tetra-league-s2 --games 20`, each level at its own budget and pace; 2026-12-15,
-    after the floor redraw and train-easy's pressure 0.5): train-easy beats beginner 0.90 and loses to easy 0.15;
-    train-medium beats train-easy 1.00 and easy 1.00, loses to medium 0.30; train-hard beats train-medium 0.95 and
-    medium 0.85, loses to hard 0.00. Solo free play (20 seeds × 300 pieces): train-easy 0.272 attack per piece, 1 top
-    out (1 000 nodes at depth 3 and noise 0.5: 10 top outs; its 4 % misdrops without soft drop cost the most: 0 top
-    outs with misdrop 0), train-medium 0.822, train-hard 0.954, 0 top outs. The layer itself cost train-medium 269 Elo
-    against the same level without it (40 games, score 0.175, measured before the floor redraw), mostly the pressure
-    (pressure 0: 0.350; hesitation and pressure 0: 0.450; the whole layer flat: 0.525).
+    piece fell out of reach while waiting) observes again at the next frame. Tests:
+    `human_seats_pace_by_the_rule_and_observe_again_on_garbage` (a frame-by-frame reference on duels and Quick Play),
+    `a_kept_move_is_dropped_when_others_play_the_seat`, tb-wasm's `match_run_after_match_tick_moves_observes_again`,
+    arena-loop.test.mjs (realtime = turbo) and settings.spec.js (the browser on a fake clock).
+- *Training levels by rank.* Targets: the averages of the ranked players per letter rank, as TETR.IO publishes them
+  (source: `https://ch.tetr.io/api/labs/league_ranks`, documented at `https://tetr.io/about/api/`, read
+  2026-12-16T01:00Z, 35 767 ranked players). Measured: 100 matches of the level against itself (`tetra-league-s2`,
+  shipped `weights.json`, matches played to their end, 2026-12-24, seeds no fit used: train-d from 950001, train-c from
+  960001, the others from 700001; `bench duel --games 200` plays every seed from both sides, which for a level against
+  itself is the same match twice, so 100 different ones). APM = attack before cancelling per minute, as TETR.IO's
+  `apm`; VS = 100 × (attack + garbage cleared) per second. These are averages of a rank, not a promise of equal
+  strength: a person of that rank attacks, defends and errs in other proportions.
+
+  | level | rank | PPS rank / duel | APM rank / duel | VS rank / duel | attack per piece rank / duel |
+  |---|---|---:|---:|---:|---:|
+  | train-d | D | 0.73 / 0.73 (+0.3 %) | 6.87 / 11.14 (+62.2 %) | 14.1 / 25.5 | 0.157 / 0.254 |
+  | train-c | C | 0.89 / 0.86 (-3.7 %) | 13.04 / 14.74 (+13.0 %) | 27.3 / 34.2 | 0.244 / 0.287 |
+  | train-b | B | 1.08 / 1.08 (-0.5 %) | 19.65 / 20.73 (+5.5 %) | 42.0 / 49.0 | 0.305 / 0.321 |
+  | train-a | A | 1.29 / 1.31 (+1.3 %) | 29.22 / 30.76 (+5.3 %) | 62.6 / 72.5 | 0.379 / 0.392 |
+  | train-s | S | 1.61 / 1.61 (-0.1 %) | 47.73 / 48.62 (+1.9 %) | 101.2 / 107.4 | 0.494 / 0.504 |
+  | train-ss | SS | 2.00 / 2.00 (+0.0 %) | 74.28 / 79.49 (+7.0 %) | 154.4 / 180.2 | 0.620 / 0.662 |
+  | train-u | U | 2.39 / 2.40 (+0.3 %) | 100.69 / 104.32 (+3.6 %) | 206.8 / 235.2 | 0.703 / 0.725 |
+  | train-x | X | 2.94 / 2.98 (+1.4 %) | 141.07 / 148.35 (+5.2 %) | 285.8 / 327.6 | 0.799 / 0.829 |
+
+  Style = share of the attack from spins, quads and all clears (asked: 65 % from train-a up, 45 % below). Given up:
+  share of the chances; weaker and skims: share of the pieces. Top outs: calm solo games of 300 pieces without garbage
+  (`custom`, at most 1 in 200 asked), the same games as the calm PPS. Last column: score in duels against the level
+  below (100 games, train-b and train-c 200). One figure is a point short: train-ss's style, 64 % here, 66 and 68 % on
+  two other sets of seeds.
+
+  | level | style | T-spins per T | given up | weaker | skims | singles | calm PPS / `pps` | top outs | vs one below |
+  |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+  | train-d | 45 % | 7 % | 64 % | 0.0 % | 12.0 % | 78 % | 0.774 / 0.775 | 2 of 400 | – |
+  | train-c | 50 % | 8 % | 57 % | 2.8 % | 11.1 % | 75 % | 0.917 / 0.885 | 2 of 400 | 0.725 |
+  | train-b | 63 % | 12 % | 38 % | 3.3 % | 10.8 % | 72 % | 1.141 / 1.117 | 0 of 400 | 0.70 |
+  | train-a | 68 % | 17 % | 21 % | 3.5 % | 9.3 % | 70 % | 1.372 / 1.337 | 0 of 400 | 0.81 |
+  | train-s | 68 % | 23 % | 20 % | 2.8 % | 2.4 % | 61 % | 1.638 / 1.604 | 1 of 400 | 0.82 |
+  | train-ss | 64 % | 26 % | 38 % | 2.2 % | 0.0 % | 57 % | 1.919 / 1.957 | 1 of 400 | 0.79 |
+  | train-u | 66 % | 28 % | 37 % | 1.8 % | 0.0 % | 56 % | 2.297 / 2.333 | 1 of 400 | 0.76 |
+  | train-x | 68 % | 34 % | 34 % | 1.6 % | 0.0 % | 55 % | 2.876 / 2.9 | 0 of 400 | 0.80 |
+
+  In the other modes, each with its own weight set: Quick Play, 8 matches of four seats of the level; 40L and Blitz, 8
+  games each.
+
+  | level | Quick Play, mean altitude | 40L time (quad share) | Blitz score |
+  |---|---:|---:|---:|
+  | train-d | 468 m | 138.2 s (0 %) | 18 855 |
+  | train-c | 612 m | 106.0 s (0 %) | 30 675 |
+  | train-b | 838 m | 79.1 s (0 %) | 47 232 |
+  | train-a | 1012 m | 65.5 s (0 %) | 79 844 |
+  | train-s | 1220 m | 51.2 s (0 %) | 168 686 |
+  | train-ss | 1698 m | 40.9 s (0 %) | 237 141 |
+  | train-u | 2204 m | 35.6 s (0 %) | 337 521 |
+  | train-x | 3048 m | 30.3 s (0 %) | 502 889 |
+
+  - What the levels are made of (`profile.json`): `pps`, the search (train-d one ply, 128 wide, 8 000 nodes; train-c to
+    train-s two; -ss four, -u five, -x six; the tail adds the next piece), `skim` (1 at -d, -c, -b, 0.8 at -a, 0.2 at
+    -s, 0 above), `miss`, weaker placements (none at -d, small ones, `mistake_size` 0.6, in one of 20 pieces at -c,
+    average ones in one of 12 at -b and -a, 14, 16, 18 and 20 above). Kept believable: `miss` at most 0.8,
+    `mistake_every` 0 or at least 4.
+  - **train-d attacks 62 % more than rank D** (per piece 0.254 against 0.157), and train-c 13 % more than rank C (next
+    item): the two rows that are not met. On a calm board train-d plays its rank, 0.17 attack per piece. But a sixth of
+    its pieces fall in danger (the stack above two thirds of the field), where it lets nothing go by design: there it
+    takes every quad and spin and digs in combos, 0.69 per piece. And its duels last four minutes, because it does not
+    throw games. By minute, attack per piece 0.07, 0.15, 0.25, 0.31, 0.52 (100 matches): half of its rank's in the
+    first, its rank's in the second, above it once the boards fill up; after the third minute the garbage multiplier
+    rises as well. (Assumed: people of rank D top out earlier. The published averages carry no game length.) Tried,
+    each with 60 to 300 duels and 400 to 1 000 calm solo games: *the piece in hand only* (one ply, no tail) comes
+    closest, 0.15 to 0.21 per piece for `miss` 0.8 to 0, but cannot dig itself out of a high stack: 32 of 400 calm
+    games topped out at `miss` 0.8; 42, 17 and 8 of 1 000 at 0.3, 0.15 and 0 (allowed: 5). *Two plies over a few moves*
+    (width 4, 8, 16) topped out in 31, 21 and 11 of 400: a narrow search leaves few lines to skim. *Two plies without
+    hold*: 0.16 and 0.17 per piece at `miss` 0.8 and 0.5, VS as the rank's, but 72 and 38 of 600 topped out. *Slower
+    under danger* (`pressure` 1.5 and 3 instead of 0.4): no clear effect (0.24 and 0.25). *Two plies and the tail*, the
+    level before this one: 0.28 to 0.29, 80 to 86 % too much, and train-c scored only 0.53 and 0.68 against it.
+    DECISION: one ply and the tail. It plans the piece in hand and the next one: the least attack among the searches
+    that still defend themselves, and a clear step below train-c. Its `miss` 0.77 lies between two limits: at 0.8, 0.7
+    and 0.62 it topped out in 4, 8 and 11 of 1 000 calm games, and spins, quads and all clears made 43, 48 and 50 % of
+    its attack (asked: 45). The difference to the row stays and is documented.
+  - train-c is 13 % over its APM (asked: 10), like train-d because of its pieces in danger: a quarter of them, with
+    58 % of its attack. `miss` 0.8 and `skim` 1 are at their bounds, so what is left is the pace and the weaker
+    placements. With an average one in 12 pieces it was 7 to 12 % over (four sets of seeds) and topped out in 9 of
+    1 200 calm games (allowed: 6); with a smaller one in 20, as it ships, 11 to 13 % over (three sets) and 3 of 1 800.
+    Its `pps` went from 0.952 to 0.885, which puts its PPS 3.7 % below the rank's; less would leave that row. Two
+    pieces planned, like train-d, should meet the APM (train-d's 0.25 per piece), but then only speed would set the two
+    levels apart. DECISION: as it is, it beats train-d clearly.
+  - The bag-expectation tail (`speculate`, from 8 000 nodes on) is what lets a shallow search defend itself: two plies
+    with `miss` 0.8 and `skim` 1 topped out in 2 of 600 calm games with it, in 10 without. Weaker placements cost the
+    most: the two-ply train-d topped out in 7 of 1 000 games with one in 20 pieces and in 1 of 1 000 without, so
+    train-d has none.
+  - train-s skims a little (0.2) although three plies or no skimming would do for its APM: without it a third of its
+    attack came from plain clears (style 64 %).
+  - The fit: damped steps on 100 duels and 60 calm solo games a round: `miss` moves the attack per piece, `pps` the PPS
+    in duels (danger slows a level, so `pps` is above the rank's at the low levels), `mean_difficulty` the calm pace.
+    `bench duel`, `bench solo` and `bench quickplay` print every figure above.
 - `Driver::new` needs a node budget (it refuses `nodes == 0`: the library has no clock and `|| false` never stopped
   the search); `Driver::timed` (native tools only) gives a time-bound level a real clock of `think_ms`. Every bench
   command plays a time-bound level (no `nodes=` / `--nodes`) time-bound through `Driver::timed` and prints that the
@@ -1962,6 +2081,9 @@ ShouldFallFaster (rotation resets > lock resets + 15), input during a lost life.
   comes near this height.
 
 **Bot**
+- Training levels against their ranks' averages (3.6, measured 2026-12-24): train-d attacks 62 % and train-c 13 % more
+  per minute than the rank (asked: within 10 %), and 64 % of train-ss's attack came from spins, quads and all clears
+  (asked: 65 %). What was tried, and why it stays: 3.6.
 - `Sim` approximations (3.3): "rng" rounding to nearest; hole columns of the queued lines entering after the root
   drawn with the messiness chances and `nosame` / `center` (sim.rs `determinise` / `pick_column`; wound lines
   uniform), without Quick Play's `garbagefavor` or Volatile reversed's column drawn one ahead (Double Hole's second

@@ -148,11 +148,11 @@
 //! - With `"human"`, `move_info` carries `"missed"` when the bot let something go on purpose at this move
 //!   (`SearchInfo::missed`, NOTES.md §3.6), absent otherwise: `{"what": "chance", "piece": "T", "lines": 2, "spin":
 //!   "full", "all_clear": false}` (its best move was an all clear, a quad or a spin that clears, and it played
-//!   another; piece and spin spelled as in moves, `lines` as the lock scores them), `{"what": "finish"}` (it
-//!   searched without the kill overrides although the kill check saw a finishing blow), `{"what": "placement",
-//!   "loss": 0.31}` (a deliberately weaker placement: (best − it) / (best − median root move) over the search
-//!   scores, two decimals) or `{"what": "skim"}` (a single that sends nothing, cleared early where its best move
-//!   cleared nothing).
+//!   another; piece and spin spelled as in moves, `lines` as the lock scores them), `{"what": "finish"}` (the
+//!   kill check saw a finishing blow and it let the opponent live: another move than the one that goes for the kill,
+//!   and one that finishes nobody as the boards stand), `{"what": "placement", "loss": 0.31}` (a deliberately weaker
+//!   placement: (best − it) / (best − median root move) over the search scores, two decimals) or `{"what": "skim"}` (a
+//!   single that sends nothing, cleared early where its best move cleared nothing).
 //! - `error` carries `"reason"` and a human-readable `"detail"`. Reasons: `unsupported_rules` (the rules message
 //!   was rejected; send `rules` again), `invalid_message` (not JSON, no `type`, or a malformed or out-of-range
 //!   attribute), `unexpected_message` (out of order: `start` before `ready`, `suggest`/`play`/`new_piece`/`stop`

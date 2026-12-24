@@ -89,7 +89,7 @@ pub struct Params<'a> {
     /// Run the bag-expectation tail.
     pub speculate: bool,
     /// Only the root moves this accepts (placement, and the piece put into hold for a hold move) are searched; None
-    /// = all (the deliberate layer's restricted search, `bot::Roots::give_up`).
+    /// = all (the deliberate layer's searches, `bot::restricted`).
     pub root_filter: Option<&'a dyn Fn(Placement, Option<Piece>) -> bool>,
 }
 

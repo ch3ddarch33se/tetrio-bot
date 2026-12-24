@@ -8,12 +8,14 @@ use std::sync::Arc;
 use tb_bot::bot::{chance_missed, finish_missed, mistake_due, CHANCE_RUN, FINISH_RUN};
 use tb_bot::{
     act_due, bot_seed, frames_per_piece, is_chance, run, Bot, Driver, Evaluator, Human, Missed,
-    Observation, Outcome, Pending, Profile, Profiles, Sim, State, Suggestion, WeightSets, Weights,
+    Observation, OpponentView, Outcome, Pending, Profile, Profiles, Sim, State, Suggestion,
+    WeightSets, Weights,
 };
-use tb_engine::piece::cells;
+use tb_engine::movement::collides;
+use tb_engine::piece::{cells, spawn_state};
 use tb_engine::presets::preset;
 use tb_engine::versus::Match;
-use tb_engine::{Piece, PieceState, RuleConfig, Spin};
+use tb_engine::{Board, Piece, PieceState, RuleConfig, Spin};
 
 fn level(name: &str) -> Profile {
     *Profiles::builtin().get(name).unwrap()
@@ -190,9 +192,9 @@ fn every_deviation_is_a_reported_deliberate_miss() {
                 );
             }
             match info.missed {
-                None | Some(Missed::Finish) => {
-                    assert!(!deviated, "{name} {k}: an unreported deviation")
-                }
+                None => assert!(!deviated, "{name} {k}: an unreported deviation"),
+                // (`a_finishing_blow_let_go_is_really_let_go`)
+                Some(Missed::Finish) => assert!(deviated, "{name} {k}: the move for the kill"),
                 Some(Missed::Chance {
                     piece,
                     lines,
@@ -264,7 +266,7 @@ fn every_deviation_is_a_reported_deliberate_miss() {
                     );
                 }
             }
-            if let Some(Missed::Chance { .. } | Missed::Placement { .. }) = info.missed {
+            if info.missed.is_some_and(|m| m != Missed::Skim) {
                 assert_eq!(info.difficulty, Some(1.0), "{name} {k}");
             }
         }
@@ -292,7 +294,7 @@ fn miss_0_plays_the_best_root_and_miss_1_never_takes_a_chance() {
         let a = ask(&rules, w, with(base, 1.0, 0, 0.5), k as u64, o);
         let alternative = (0..a.roots.len())
             .any(|i| i != a.best && a.roots[i].2.is_finite() && !is_chance(&a.roots[i].3));
-        if a.s.info.danger < 0.5 && alternative && a.s.info.missed != Some(Missed::Finish) {
+        if a.s.info.danger < 0.5 && alternative {
             assert!(
                 !is_chance(&a.roots[a.played].3),
                 "{k}: scored a chance at miss 1"
@@ -491,6 +493,226 @@ fn a_given_up_chance_is_not_made_up_at_once() {
     println!("{made_up} of {misses} given-up chances made up within two pieces ({rate:.3})");
     assert!(misses >= 40, "{misses}");
     assert!(rate <= 0.15, "{rate:.3}");
+}
+
+/// The observations behind the moves of whole `tetra-league-s2` duels between two bots of `profile` (shipped weights):
+/// those for which the kill check found a finishing blow, taken or let go, and of the others every 25th.
+fn blow_positions(
+    profile: Profile,
+    seeds: std::ops::Range<u32>,
+) -> (Arc<RuleConfig>, Vec<Observation>) {
+    let rules = Arc::new(preset("tetra-league-s2").unwrap());
+    let w = shipped(&rules);
+    let (mut out, mut n) = (Vec::new(), 0);
+    for seed in seeds {
+        let mut m = Match::new(Arc::clone(&rules), 2, seed);
+        let mut ds: Vec<Driver> = (0..2)
+            .map(|s| {
+                let bot = Bot::new(Arc::clone(&rules), w, profile, bot_seed(seed, s));
+                Driver::new(bot, s, profile.pps)
+            })
+            .collect();
+        // a seat observes at one frame it is due and locks at the next one
+        let mut seen: [Option<Observation>; 2] = [None, None];
+        while !m.finished() && m.frame() < 200_000 {
+            let f = m.frame();
+            let due = |s: usize| ds[s].due(&m) == Some(f) && m.game(s).current().is_some();
+            let now = [0, 1].map(|s| due(s).then(|| Observation::from_match(&m, s)));
+            let locks = act_due(&mut m, &mut ds);
+            for (s, o) in now.into_iter().enumerate().filter(|(_, o)| o.is_some()) {
+                let Some((_, sug, _)) = locks.iter().find(|l| l.0 == s) else {
+                    seen[s] = o;
+                    continue;
+                };
+                n += 1;
+                let blow = sug.info.kill || sug.info.missed == Some(Missed::Finish);
+                let o = seen[s].take().or(o);
+                if blow || n % 25 == 0 {
+                    out.extend(o);
+                }
+            }
+            m.advance_to(f + 1);
+        }
+    }
+    (rules, out)
+}
+
+/// The opponent's next piece (either of two while their hold is empty) finds no room to spawn once `lines` lines of
+/// garbage are in their board: they are out.
+fn out_after(rules: &RuleConfig, o: &OpponentView, lines: u32) -> bool {
+    let (n, rows) = (lines as usize, o.board.total_rows());
+    let mut b = Board::new(rules.board_width, rules.board_height);
+    for y in 0..rows {
+        let row = if y < n {
+            b.full_row() & !1
+        } else {
+            o.board.rows()[y - n]
+        };
+        b.set_row(y, row, y < n);
+    }
+    let spawns = if o.hold.is_none() { 1..3 } else { 1..2 };
+    o.queue[spawns]
+        .iter()
+        .any(|&p| collides(&b, rules, spawn_state(rules, p)))
+}
+
+/// The rule for a finishing blow (NOTES.md §3.6) on positions of duels in which the kill check finds one. While the
+/// decision to let the opponent live holds, the bot plays another move than the same bot without mistakes, and one
+/// that does not send the attack that puts the opponent out as far as the observation tells: with what is pending
+/// there and what the move sends in their board, the next piece still spawns. `Missed::Finish` is reported for exactly
+/// these moves: not when the decision is to go for the kill, not without a blow, not in danger.
+#[test]
+fn a_finishing_blow_let_go_is_really_let_go() {
+    let (mut spared, mut sent, mut taken, mut quiet) = (0, 0, 0, 0);
+    for (name, seeds) in [("train-c", 1..11), ("train-ss", 1..11)] {
+        let p = level(name);
+        let p = Profile {
+            human: Some(Human {
+                miss: 0.5,
+                ..p.human.unwrap()
+            }),
+            ..p
+        };
+        let (rules, obs) = blow_positions(p, seeds);
+        let w = shipped(&rules);
+        // (three bots at a blow: their seeds draw different decisions)
+        for (k, o) in obs
+            .iter()
+            .enumerate()
+            .flat_map(|(k, o)| [(3 * k, o), (3 * k + 1, o), (3 * k + 2, o)])
+        {
+            let seed = k as u64;
+            let free = ask(&rules, w, with(p, 0.0, 0, 0.5), seed, o);
+            assert_eq!(
+                (free.played, free.s.info.missed),
+                (free.best, None),
+                "{name} {k}"
+            );
+            let blow = free.s.info.kill;
+            if !blow && k % 3 != 0 {
+                continue;
+            }
+            let a = ask(&rules, w, p, seed, o);
+            let lives = blow && a.s.info.danger < 0.5 && finish_missed(seed, o.pieces, 0.5);
+            assert_eq!(
+                a.s.info.missed == Some(Missed::Finish),
+                lives,
+                "{name} {k}: {:?}",
+                a.s.info
+            );
+            assert_eq!(a.s.info.kill, blow && !lives, "{name} {k}");
+            if !lives {
+                taken += blow as u32;
+                quiet += !blow as u32;
+                continue;
+            }
+            spared += 1;
+            let spot = |a: &Asked| {
+                let s = a.s.placement.state;
+                (s.piece, cells_of(&rules, s))
+            };
+            assert_ne!(
+                spot(&a),
+                spot(&free),
+                "{name} {k}: the move of the bot without mistakes"
+            );
+            let attack = a.roots[a.played].3.attack();
+            sent += (attack > 0) as u32;
+            let foe = &o.opponents[0];
+            assert!(
+                attack == 0 || !out_after(&rules, foe, foe.pending + attack),
+                "{name} {k}: {attack} lines put the opponent out"
+            );
+        }
+    }
+    println!(
+        "{spared} moves let the opponent live ({sent} of them sent lines), {taken} went for the kill, {quiet} without a \
+         blow"
+    );
+    assert!(
+        spared >= 30 && taken >= 30 && quiet >= 100,
+        "{spared} {taken} {quiet}"
+    );
+}
+
+/// The same rule over whole duels: the last attack before a knockout never carries the report, no move goes for the kill
+/// while the decision holds, and the bot does not play harder to make up for it: the two pieces after a blow let go score
+/// a chance no more often than any two pieces of the level, and the next one takes no less time than the others.
+#[test]
+fn an_opponent_let_live_is_not_finished_at_once() {
+    let rules = Arc::new(preset("tetra-league-s2").unwrap());
+    let w = shipped(&rules);
+    let (mut knockouts, mut spared) = (0, 0);
+    // after a blow let go and after any other move: moves, with a chance in the next two pieces, next piece times
+    let (mut n, mut chances, mut times) = ([0u32; 2], [0u32; 2], [0.0f64; 2]);
+    for name in ["train-s", "train-ss"] {
+        let p = level(name);
+        let miss = p.human.unwrap().miss;
+        let fpp = frames_per_piece(p.pps) as f64;
+        for seed in 1..=10 {
+            let mut m = Match::new(Arc::clone(&rules), 2, seed);
+            let mut ds: Vec<Driver> = (0..2)
+                .map(|s| {
+                    Driver::new(
+                        Bot::new(Arc::clone(&rules), w, p, bot_seed(seed, s)),
+                        s,
+                        p.pps,
+                    )
+                })
+                .collect();
+            // per lock: the blow was let go, lines sent, a chance scored, time in piece times
+            let mut locks: [Vec<(bool, u32, bool, f64)>; 2] = Default::default();
+            run(&mut m, &mut ds, 200_000, &mut |seat, _, s, r| {
+                let l = &mut locks[seat];
+                let holds = finish_missed(bot_seed(seed, seat), l.len() as u32, miss);
+                assert!(
+                    !(s.info.kill && holds && s.info.danger < 0.5),
+                    "{name} {seed}: went for the kill at piece {}",
+                    l.len()
+                );
+                let let_go = s.info.missed == Some(Missed::Finish);
+                let time = s.time.unwrap() as f64 / fpp;
+                l.push((let_go, r.sent.total(), scored(r), time));
+            });
+            assert!(m.finished(), "{name} {seed}");
+            for (s, l) in locks.iter().enumerate() {
+                if m.alive(s) {
+                    knockouts += 1;
+                    let last = l.iter().rev().find(|x| x.1 > 0).unwrap();
+                    assert!(
+                        !last.0,
+                        "{name} {seed}: the last attack let the opponent live"
+                    );
+                }
+                spared += l.iter().filter(|x| x.0).count();
+                for t in l.windows(3) {
+                    let k = !t[0].0 as usize;
+                    n[k] += 1;
+                    chances[k] += (t[1].2 || t[2].2) as u32;
+                    times[k] += t[1].3;
+                }
+            }
+        }
+    }
+    let rate = |k: usize| chances[k] as f64 / n[k] as f64;
+    let time = |k: usize| times[k] / n[k] as f64;
+    println!(
+        "{knockouts} knockouts, {spared} moves let the opponent live; a chance in the next two pieces {:.3} after them, \
+         {:.3} else; time of the next piece {:.2} and {:.2} piece times",
+        rate(0),
+        rate(1),
+        time(0),
+        time(1)
+    );
+    assert!(knockouts == 20 && spared >= 25, "{knockouts} {spared}");
+    let sd = (rate(1) * (1.0 - rate(1)) / n[0] as f64).sqrt();
+    assert!(
+        rate(0) <= rate(1) + 3.0 * sd,
+        "{:.3} {:.3}",
+        rate(0),
+        rate(1)
+    );
+    assert!(time(0) >= 0.95 * time(1), "{:.2} {:.2}", time(0), time(1));
 }
 
 /// A8: the layer compares scores only as ratios, so the weights' scale does not matter. Multiplying every evaluation

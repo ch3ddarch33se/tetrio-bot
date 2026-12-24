@@ -58,7 +58,8 @@ pub enum Missed {
         spin: Spin,
         all_clear: bool,
     },
-    /// The kill check found a finishing blow and the bot searched without the kill overrides.
+    /// The kill check found a finishing blow and the bot let the opponent live: it played another move than the one it
+    /// goes for the kill with, one that finishes nobody (`kill::finishing_lines`).
     Finish,
     /// A deliberately weaker placement: (best − it) / (best − median root), over the search scores.
     Placement { loss: f32 },
@@ -574,9 +575,8 @@ impl Bot {
         let deliberate = prof.human.filter(|_| !emergency && danger < 0.5);
         let let_live = verdict.kill
             && deliberate.is_some_and(|h| finish_missed(self.seed, obs.pieces, h.miss));
-        let weights = self
-            .weights
-            .for_mode(danger, emergency, verdict.kill && !let_live);
+        // (a blow let go too: the main search finds the move that goes for the kill, the one not to play then)
+        let weights = self.weights.for_mode(danger, emergency, verdict.kill);
         params.weights = &weights;
         let budget = if prof.nodes > 0 {
             prof.nodes - verdict.nodes as u32
@@ -630,8 +630,9 @@ impl Bot {
         let median = alive.get(alive.len() / 2).copied();
 
         let mut chance = false;
-        let mut missed = let_live.then_some(Missed::Finish);
-        // a given-up chance: the move of the restricted search (`give_up`), its line and its nodes
+        let mut missed = None;
+        // a given-up chance or finishing blow: the move of the restricted search (`give_up`, `spare`), its line and its
+        // nodes
         let mut given_up = None;
         let mut extra_nodes = 0;
         if prof.human.is_some() {
@@ -661,7 +662,28 @@ impl Bot {
                 };
                 self.eval.danger(&self.weights, &stack, 0) < 0.5 && covered(st) <= before
             };
-            match deliberate.filter(|_| !let_live) {
+            match deliberate {
+                Some(_) if let_live => {
+                    let calm = self.weights.for_mode(danger, emergency, false);
+                    let p = Params {
+                        weights: &calm,
+                        ..params.clone()
+                    };
+                    let least = kill::finishing_lines(&sim, obs);
+                    let other = spare(
+                        &mut self.second,
+                        &p,
+                        out.roots[best],
+                        least,
+                        budget,
+                        out_of_time,
+                    );
+                    if let Some((r, line, n)) = other {
+                        given_up = Some((r, line));
+                        extra_nodes = n;
+                        missed = Some(Missed::Finish);
+                    }
+                }
                 Some(h) if chance => {
                     if chance_missed(self.seed, obs.pieces, h.miss) {
                         let other = give_up(
@@ -702,10 +724,11 @@ impl Bot {
             }
         }
         // a deliberate miss or weaker placement: the hardest decision, and the piece hovers before the drop
-        let deviated = matches!(
-            missed,
-            Some(Missed::Chance { .. } | Missed::Placement { .. })
-        );
+        let deviated = missed.is_some_and(|m| m != Missed::Skim);
+        let verdict = kill::Verdict {
+            kill: verdict.kill && missed != Some(Missed::Finish),
+            ..verdict
+        };
         let (chosen, mut pv) = match given_up {
             Some((r, line)) => (r, line),
             None => (out.roots[choice], out.pv(choice).to_vec()),
@@ -806,7 +829,7 @@ impl Bot {
                 nodes,
                 depth: pv.len() as u8,
                 score: chosen.score,
-                kill: verdict.kill && !let_live,
+                kill: verdict.kill,
                 danger,
                 spike: verdict.spike,
                 pv,
@@ -828,17 +851,19 @@ fn cells_of(rules: &RuleConfig, s: PieceState) -> Vec<(i32, i32)> {
     c
 }
 
-/// The move that gives up the chance of the best root `best` (NOTES.md §3.6): a search of `budget` nodes restricted to
-/// the root moves that put the same piece somewhere else and are no chance themselves, else (none playable) to those
-/// that are no chance; of its root moves the best-scoring one whose principal variation scores no chance in its next
-/// two plies, else its best. (move, its line, nodes searched); None: every root move is a chance or dies.
+/// A move of a restricted search with its line and the nodes searched for it.
+type Other = (RootMove, Vec<Placement>, u64);
+
+/// The move that gives up the chance of the best root `best` (NOTES.md §3.6): the best of the root moves that put the
+/// same piece somewhere else and are no chance themselves, else (none playable) of those that are no chance
+/// (`restricted`). None: every root move is a chance or dies.
 fn give_up(
     search: &mut Search,
     params: &Params,
     best: RootMove,
     budget: u32,
     out_of_time: &mut dyn FnMut() -> bool,
-) -> Option<(RootMove, Vec<Placement>, u64)> {
+) -> Option<Other> {
     let rules = params.sim.rules();
     let spot = cells_of(rules, best.placement.state);
     let plain = |pl: Placement, held: Option<Piece>| {
@@ -849,11 +874,46 @@ fn give_up(
             && cells_of(rules, pl.state) != spot
             && plain(pl, held)
     };
+    restricted(search, params, [&elsewhere, &plain], budget, out_of_time)
+}
+
+/// The move that lets an opponent live (NOTES.md §3.6): the best of the root moves that differ from `best`, the move
+/// that goes for the kill (another piece or other cells), and send fewer than `least` lines (`kill::finishing_lines`);
+/// among them those that are no chance, when one is playable (`restricted`). None: no such move, or it dies.
+fn spare(
+    search: &mut Search,
+    params: &Params,
+    best: RootMove,
+    least: u32,
+    budget: u32,
+    out_of_time: &mut dyn FnMut() -> bool,
+) -> Option<Other> {
+    let rules = params.sim.rules();
+    let spot = cells_of(rules, best.placement.state);
+    let spares = |pl: Placement, held: Option<Piece>| {
+        let o = params.sim.advance_search(&params.root, pl, held).1;
+        let differs =
+            pl.state.piece != best.placement.state.piece || cells_of(rules, pl.state) != spot;
+        (differs && o.attack() < least).then_some(o)
+    };
+    let quiet =
+        |pl: Placement, held: Option<Piece>| spares(pl, held).is_some_and(|o| !is_chance(&o));
+    let any = |pl: Placement, held: Option<Piece>| spares(pl, held).is_some();
+    restricted(search, params, [&quiet, &any], budget, out_of_time)
+}
+
+/// A search of `budget` nodes over the root moves the first filter accepts, else (none playable) those the second
+/// accepts: of its root moves that survive the best-scoring one whose principal variation scores no chance in its next
+/// two plies (the bot does not make up for a miss at once), else its best.
+fn restricted(
+    search: &mut Search,
+    params: &Params,
+    filters: [&dyn Fn(Placement, Option<Piece>) -> bool; 2],
+    budget: u32,
+    out_of_time: &mut dyn FnMut() -> bool,
+) -> Option<Other> {
     let mut nodes = 0;
-    for filter in [
-        &elsewhere as &dyn Fn(Placement, Option<Piece>) -> bool,
-        &plain,
-    ] {
+    for filter in filters {
         let p = Params {
             root_filter: Some(filter),
             ..params.clone()
@@ -861,7 +921,7 @@ fn give_up(
         let out = search.run(&p, budget, out_of_time);
         nodes += out.nodes;
         let mut order: Vec<usize> = (0..out.roots.len())
-            .filter(|&i| out.roots[i].score.is_finite())
+            .filter(|&i| out.roots[i].score > DEAD / 2.0)
             .collect();
         order.sort_by(|&a, &b| {
             out.roots[b]

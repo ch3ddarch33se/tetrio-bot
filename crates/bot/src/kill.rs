@@ -62,6 +62,22 @@ pub(crate) fn emergency(
     sim.entering(root, locks as u32) >= need
 }
 
+/// The fewest lines that put a living opponent out as the boards and meters stand: the smallest need (`Sim::need`) over
+/// the pieces that may spawn next at each of them, less the lines already pending there, at least 1. An attack of fewer
+/// lines finishes nobody as far as the observation tells, even if nobody cancels a line of it (u32::MAX: no opponent).
+pub(crate) fn finishing_lines(sim: &Sim, obs: &Observation) -> u32 {
+    let hold = sim.rules().hold;
+    let lines = obs.opponents.iter().filter(|o| o.alive).map(|o| {
+        let need = next_spawns(&o.queue, o.hold, hold)
+            .iter()
+            .map(|&p| sim.need(&o.board, &[p]))
+            .min()
+            .unwrap_or_else(|| sim.need(&o.board, &[]));
+        need.saturating_sub(o.pending).max(1)
+    });
+    lines.min().unwrap_or(u32::MAX)
+}
+
 /// An opponent's position as an observation for a search: their falling piece at its spawn, nothing pending (their
 /// attack then counts in full: it would cancel our garbage on their meter), the match counters taken from ours
 /// (both players started together).

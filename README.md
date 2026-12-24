@@ -100,22 +100,22 @@ look-ahead), `human`. Out-of-range values are refused, naming the field. Without
 | expert | 3.5 | 100 000 | 8 | 0.05 | 0.1% | yes |
 | max | 6.0 | 150 ms | 12 | 0 | 0 | yes |
 
-A training level plays like a person of one TETR.IO League rank (D to X): it aims at that rank's average speed and
-attack in duels, not at its strength. Averages of 35 767 ranked players (ch.tetr.io league ranks, 2026-12-16):
+A training level aims at the average speed (PPS) and attack (APM) of one TETR.IO League rank, D to X, not at that
+rank's strength. Measured in duels against itself (NOTES.md §3.6); the rank's average of 2026-12-16 in brackets:
 
 | level | PPS | APM | level | PPS | APM |
 |---|---:|---:|---|---:|---:|
-| train-d | 0.73 | 6.87 | train-s | 1.61 | 47.73 |
-| train-c | 0.89 | 13.04 | train-ss | 2.00 | 74.28 |
-| train-b | 1.08 | 19.65 | train-u | 2.39 | 100.69 |
-| train-a | 1.29 | 29.22 | train-x | 2.94 | 141.07 |
+| train-d | 0.73 (0.73) | 11.1 (6.9) | train-s | 1.61 (1.61) | 48.6 (47.7) |
+| train-c | 0.86 (0.89) | 14.7 (13.0) | train-ss | 2.00 (2.00) | 79.5 (74.3) |
+| train-b | 1.08 (1.08) | 20.7 (19.7) | train-u | 2.40 (2.39) | 104.3 (100.7) |
+| train-a | 1.31 (1.29) | 30.8 (29.2) | train-x | 2.98 (2.94) | 148.4 (141.1) |
 
-Its `human` object: each piece takes its own time (quick on easy pieces, slow on hard ones and in danger), and it
-plays worse on purpose now and then, never in danger. `miss` is the chance that it lets a quad, a spin, an all clear
-or a finishing blow go. Every `mistake_every` pieces, one piece goes to a worse spot; `mistake_size` says how much
-worse (1 = an average move). `spread`, `hesitation`, `pressure`, `drift` and `mean_difficulty` shape the times; `pps`
-is the average on a calm board. TBP: `time`, `key_times`, `move_info.missed`. NOTES.md §3.6. Easier: raise `miss`,
-lower `mistake_every` (0 = never) or `nodes`; harder: the opposite; `pps` sets the speed.
+train-d attacks about 60 % more than its rank: it defends itself properly, so its games last. The `human` object makes
+the bot play worse on purpose, never in danger, and pause for a reason. `miss`: chance that it lets a quad, a spin, an
+all clear or a finishing blow go. `skim`: chance that it clears a single line early instead of building on.
+`mistake_every`: one piece in so many goes to a worse spot (0 = never); `mistake_size`: how much worse (1 = an average
+move). `spread`, `hesitation`, `pressure`, `drift` and `mean_difficulty` shape the times; `pps` is the average on a calm
+board. Easier: raise `miss` or `skim`, lower `pps`; harder: the opposite. TBP: `time`, `key_times`, `move_info.missed`.
 
 Pick a level: arena menu (`profile=`), `tbp --profile`, TBP `rules.profile`, `bench --a level=`; a file: `--profiles`.
 
