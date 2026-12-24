@@ -1262,10 +1262,10 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
     0.23 of the reports at train-c / -s / -ss, after 0.11 / 0.27 / 0.24 of the other moves; 60 duels each). Before,
     only the kill overrides were left off and any move was reported: 369 of 494 reports were on the very move the
     mistake-free bot plays, and the last attack before 48 of 187 knockouts carried one. Now, in 480 duels (60 per
-    level), all 1 195 reports (634 decisions) are on another move, 33 of these sent anything, and the last attack
-    before a knockout carried a report once: the opponent had raised their own stack meanwhile. An opponent let live is
-    still nearly dead: after 113 of the 634 decisions they were out within 8 s, about half of them without another
-    attack.
+    level, seeds from 810001), all 1 144 reports (596 decisions) are on another move, 33 of these sent anything, and
+    the last attack before a knockout carried a report twice (2 lines each time; the opponent still locked 2 and 4
+    pieces before they were out). An opponent let live is still nearly dead: after 109 of the 596 decisions they were
+    out within 8 s, about half of them without another attack.
   - *A weaker placement* (`Missed::Placement`, `mistake_every`, `mistake_size`): one piece in every run of
     `mistake_every`, drawn from (seed, run), goes to the root whose relative loss (best − it) / (best − median root) is
     nearest to `mistake_size`, within 0.15. Never the I, never a chance, never a new covered cell, never into danger ≥
