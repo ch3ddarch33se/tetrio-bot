@@ -16,11 +16,11 @@ test("stop and rules while a suggestion is open: every reply reaches its own req
   reveals.update(e);
   const start = buildStart(e, { options, reveals, opponents: [], senders: [2], targetedBy: 0 });
   const bot = await startBot();
-  expect((await bot.rules({ tetrio_options: options, profile: "train-medium" })).type).toBe("ready");
+  expect((await bot.rules({ tetrio_options: options, profile: "train-b" })).type).toBe("ready");
   for (let i = 0; i < 20; i++) {
     const s1 = bot.suggest(start); // the round ends while this is open
     bot.stop();
-    const r = bot.rules({ tetrio_options: options, profile: "train-hard" });
+    const r = bot.rules({ tetrio_options: options, profile: "train-s" });
     const s2 = bot.suggest(start);
     expect((await s1).type).toBe("suggestion");
     expect((await r).type).toBe("ready");
@@ -31,6 +31,6 @@ test("stop and rules while a suggestion is open: every reply reaches its own req
   const bad = await bot.suggest({ ...start, queue: [] });
   expect(bad.type).toBe("error");
   expect((await bot.suggest(start)).type).toBe("suggestion");
-  expect((await bot.rules({ tetrio_options: { usebombs: true }, profile: "train-medium" })).type).toBe("error");
-  expect((await bot.rules({ tetrio_options: options, profile: "train-medium" })).type).toBe("ready");
+  expect((await bot.rules({ tetrio_options: { usebombs: true }, profile: "train-b" })).type).toBe("error");
+  expect((await bot.rules({ tetrio_options: options, profile: "train-b" })).type).toBe("ready");
 });

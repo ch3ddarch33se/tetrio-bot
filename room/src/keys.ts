@@ -88,6 +88,14 @@ export function pieceState(e: any): string {
   return `${e.stats.pieces}:${f.symbol}:${f.location[0]}:${Math.floor(f.location[1])}:${f.rotation}:${e.held}`;
 }
 
+/** The frame in which the piece in play locks with no key pressed, if that is before frame `limit`. */
+export function locksAlone(engine: any, limit: number): number | null {
+  const sim = copyEngine(engine);
+  const locks = watchLocks(sim);
+  while (sim.frame < limit && locks.length === 0) sim.tick([]);
+  return locks[0]?.frame ?? null;
+}
+
 /** The falling piece cannot move by (dx, dy). */
 const blocked = (e: any, dx: number, dy: number) => {
   const f = e.falling;
@@ -231,9 +239,9 @@ export function checkPlan(engine: any, plan: Plan, intended: Cell[]): string | n
   return null;
 }
 
-/** Absolute frames for the inputs of a suggestion. `keyTimes` (ms after the last lock, one per input) when the bot
- *  gives them, else evenly spaced keys ending at the piece's time: a gap of a tenth of it, 3..6 frames. Moved later
- *  as a whole when the first is already past. */
+/** Absolute frames for the inputs of a suggestion. `keyTimes`: ms after the last lock, one per input, as the training
+ *  levels give them. The standard levels give none: evenly spaced keys that end at the piece's time, a tenth of it
+ *  (3..6 frames) apart. Moved later as a whole when the first is already past. */
 export function inputFrames(
   lastLock: number,
   now: number,

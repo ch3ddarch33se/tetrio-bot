@@ -42,7 +42,7 @@ function tokenFile(token: string, mode = 0o600, name = "token") {
   return f;
 }
 
-const args = (tokenFile: string): Args => ({ room: "ABCD", host: false, level: "train-medium", tokenFile });
+const args = (tokenFile: string): Args => ({ room: "ABCD", host: false, level: "train-b", tokenFile });
 
 async function attempt(role: string | null, ch?: Partial<import("./server").ChBehaviour>) {
   const a = role ? server.addAccount("standin-bot", role) : makeAccount("ghost", "user");

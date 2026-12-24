@@ -14,7 +14,7 @@
 import { Engine, GarbageQueue } from "@haelp/teto/engine";
 import { Game } from "@haelp/teto/classes";
 import { pack } from "@haelp/teto/utils";
-import { planKeys, plainDrops, checkPlan, HANDLING } from "../src/keys";
+import { copyEngine, planKeys, HANDLING, type Input } from "../src/keys";
 import { boardText, type Cell } from "../src/pieces";
 import { readyOptions, roomOptions, type Options } from "./options";
 import { offlineFetch, OfflineWebSocket } from "./preload";
@@ -171,6 +171,8 @@ export class StandIn {
   conns = new Set<Conn>();
   socketsOpened = 0;
   refuseSockets = false;
+  /** Options the lobby's messages leave out (`game.ready` has them all), as the library says TETR.IO does. */
+  hiddenOptions: string[] = [];
   rooms = new Map<string, RoomState>();
   rounds: RoundRecord[] = [];
   chats: { at: number; user: string; content: string }[] = [];
@@ -182,11 +184,14 @@ export class StandIn {
   pausesMs = 0;
   rival = makeAccount("rival", "user");
   friend = makeAccount("friend", "user");
+  /** More players of the game: they are there and do nothing (no frames, no garbage). */
+  idle: Account[] = [];
   #game: {
     room: RoomState;
     round: number;
     bot: SeatState;
     rival: SeatState;
+    idle: SeatState[];
     conn: Conn;
     start: number;
     rng: Rng;
@@ -478,7 +483,7 @@ export class StandIn {
       useBestRankAsLimit: false,
       userLimit: 10,
       allowChat: true,
-      options: { ...room.options },
+      options: Object.fromEntries(Object.entries(room.options).filter(([k]) => !this.hiddenOptions.includes(k))),
       match: room.match,
       players: room.players.map((p) => ({ ...p })),
       lobbybg: null,
@@ -545,6 +550,8 @@ export class StandIn {
     if (botEntry.bracket === "player") players.push(bot);
     const rival = seat(this.rival, round * 2 + 2, { ...HANDLING });
     if (rivalEntry) players.push(rival);
+    const idle = this.idle.map((a, i) => seat(a, 9000 + round * 10 + i, { ...HANDLING }));
+    players.push(...idle);
     if (!players.includes(bot)) return;
     room.state = "ingame";
     const raw = players.map((p, i) => ({
@@ -565,6 +572,7 @@ export class StandIn {
       round,
       bot,
       rival,
+      idle,
       conn,
       // the clock starts when the client's does: after the countdown (classes/game/self.ts init)
       start:
@@ -638,27 +646,42 @@ export class StandIn {
   }
 
   /** The rival's next piece: the plain drop that keeps its stack lowest (then with fewest covered holes), keyed a
-   *  few frames from now. */
+   *  few frames from now. It is worked out on the board, not by planning every drop: the rival thinks in the same
+   *  process as the connector, whose frames must not wait for it. */
   rivalMove(e: any): { keys: any[] } | null {
-    const drops = plainDrops(e, e.falling.absoluteBlocks, true);
-    if (!drops.length) return null;
-    const score = (cells: Cell[]) => {
-      const top = Math.max(...cells.map(([, y]) => y));
-      let holes = 0;
-      for (const [x, y] of cells) {
-        for (let yy = y - 1; yy >= 0 && !cells.some(([cx, cy]) => cx === x && cy === yy); yy--) {
-          if (e.board.state[yy][x] === null) holes++;
-          else break;
+    const board = e.board.state;
+    const free = (cells: Cell[]) =>
+      cells.every(([x, y]) => y >= 0 && x >= 0 && x < e.board.width && board[y] !== undefined && board[y][x] === null);
+    const drops: { inputs: Input[]; score: number }[] = [];
+    for (const rot of [[], ["cw"], ["flip"], ["ccw"]] as Input[][]) {
+      const c = copyEngine(e);
+      const key = { cw: "rotateCW", flip: "rotate180", ccw: "rotateCCW" }[rot[0] as "cw"];
+      const press = (type: string, subframe: number) => ({ type, frame: c.frame, data: { key, subframe } });
+      if (key) c.tick([press("keydown", 0), press("keyup", 0.1)]);
+      for (const dir of [-1, 1]) {
+        let cells: Cell[] = c.falling.absoluteBlocks.map(([x, y]: Cell) => [x, y]);
+        for (let n = 0; free(cells); n++, cells = cells.map(([x, y]) => [x + dir, y])) {
+          let at = cells;
+          for (let down = at; free(down); down = at.map(([x, y]) => [x, y - 1])) at = down;
+          let holes = 0;
+          for (const [x, y] of at) {
+            for (let yy = y - 1; yy >= 0 && !at.some(([cx, cy]) => cx === x && cy === yy); yy--) {
+              if (board[yy][x] === null) holes++;
+              else break;
+            }
+          }
+          const shifts: Input[] = Array(n).fill(dir < 0 ? "left" : "right");
+          const score = Math.max(...at.map(([, y]) => y)) * 4 + holes * 3;
+          drops.push({ inputs: [...rot, ...shifts, "hard_drop"], score });
         }
       }
-      return top * 4 + holes * 3;
-    };
-    drops.sort((a, b) => score(a.cells) - score(b.cells));
-    const best = drops[0];
-    const at = best.inputs.map(() => e.frame + 6);
-    const plan = planKeys(e, best.inputs, at);
-    if (typeof plan !== "string" && checkPlan(e, plan, best.cells) === null) return { keys: plan.keys };
-    return { keys: best.keys };
+    }
+    drops.sort((a, b) => a.score - b.score);
+    for (const { inputs } of drops) {
+      const plan = planKeys(e, inputs, inputs.map(() => e.frame + 6));
+      if (typeof plan !== "string") return { keys: plan.keys };
+    }
+    return null;
   }
 
   sendGarbage(from: SeatState, to: SeatState, amount: number, senderFrame: number) {
@@ -706,12 +729,19 @@ export class StandIn {
   scope(c: Conn, gameid: number) {
     const g = this.#game;
     if (!g) return;
-    const seat = [g.bot, g.rival].find((s) => s.gameid === gameid);
+    const seat = [g.bot, g.rival, ...g.idle].find((s) => s.gameid === gameid);
     if (!seat?.engine) return;
     c.scoped.add(gameid);
     c.push("game.replay.state", { gameid, data: "early" });
     const frames = seat.history.filter((f) => f.frame < seat.engine.frame);
     c.push("game.replay", { gameid, provisioned: seat.engine.frame, frames });
+  }
+
+  /** An idle player leaves the running game. */
+  dropIdle(i: number) {
+    const g = this.#game!;
+    const data = { gameoverreason: "disconnect", killer: { gameid: null, type: "sizzle" } };
+    g.conn.push("game.replay.end", { gameid: g.idle[i].gameid, data });
   }
 
   /** The bot's frames: checked key by key, replayed on the server's engine for the bot, relayed to spectators. */

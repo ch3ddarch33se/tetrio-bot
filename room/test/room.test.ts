@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BotLink } from "../src/bot";
 import { launch } from "../src/main";
-import { Connector } from "../src/room";
+import { Connector, letGo, libraryLimit, targetFor } from "../src/room";
 import { ROOT, TBP, bots, cellSet, cleanup, setup, sleep, startBot, until } from "./helpers";
-import { EXPECTED, StandIn } from "./server";
+import { EXPECTED, StandIn, makeAccount } from "./server";
 
 let current: { server: StandIn; connector?: Connector } | null = null;
 afterEach(async () => {
@@ -65,8 +65,104 @@ test("unsupported settings: sits out, says why once, comes back when they change
   allExpected(server);
 });
 
+test("an option the lobby does not show: refused at the round's start, one chat line, out from then on", async () => {
+  const { server, connector, out } = use(setup({ preset: "tetra league" }));
+  // options the lobby leaves out are no reason to sit out, whatever `game.ready` will say
+  server.hiddenOptions = ["allclear_b2b_dupes", "allclear_b2b_sends", "are"];
+  const options = server.rooms.get("ABCD")!.options;
+  expect(options.allclear_b2b).toBeGreaterThan(0);
+  options.are = 7;
+  await connector.connect();
+  await sleep(100);
+  expect(connector.room!.options.are).toBeUndefined();
+  expect(connector.room!.self!.bracket).toBe("player");
+  server.startGame(server.rooms.get("ABCD")!);
+  const why = "entry delay (are 7) is not supported by the client library";
+  await until(() => out.some((l) => l.startsWith("Round 1:")), 5_000, "the round's line");
+  expect(out).toContain(`Round 1: cannot play (${why}); sitting out from the next round.`);
+  server.endGame();
+  server.setOptions("ABCD", {});
+  await until(() => connector.room!.self!.bracket === "spectator", 5_000, "sitting out");
+  expect(out).toContain(`Sitting out: ${why}.`);
+  server.setOptions("ABCD", {});
+  await sleep(300);
+  expect(server.chats.map((c) => c.content)).toEqual([`I sit out: ${why}.`]);
+  // other settings: back in
+  server.setOptions("ABCD", { are: 0, nextcount: 4 });
+  await until(() => connector.room!.self!.bracket === "player", 5_000, "back in");
+  allExpected(server);
+});
+
+test("targeting: the arena's rule, with three or more players only", () => {
+  expect(targetFor(true, 5, 1, true)).toBeNull();
+  expect(targetFor(false, 5, 2, true)).toEqual({ strategy: "manual", target: 5 });
+  expect(targetFor(false, 5, 2, false)).toEqual({ strategy: "even" });
+  expect(targetFor(true, 5, 2, false)).toEqual({ strategy: "elims" });
+  expect(targetFor(true, undefined, 3, true)).toEqual({ strategy: "elims" });
+});
+
+test("three players: the targeting is sent when a finishing blow is on, a player who left is out", async () => {
+  // every third suggestion says a finishing blow is on
+  let n = 0;
+  const startKilling = async (): Promise<BotLink> => {
+    const b = await startBot();
+    const suggest = async (s: any) => {
+      const r = await b.suggest(s);
+      return r.move_info ? { ...r, move_info: { ...r.move_info, kill: n++ % 3 === 2 } } : r;
+    };
+    return { ...b, suggest };
+  };
+  const starts: any[] = [];
+  const hooks = { onStart: (s: any) => void starts.push(s) };
+  const { server, connector } = use(setup({ preset: "tetra league", startBot: startKilling, level: "x", hooks }));
+  server.idle = [makeAccount("idle", "user")];
+  server.rivalHp = Infinity;
+  await connector.connect();
+  server.startGame(server.rooms.get("ABCD")!);
+  const pieces = () => connector.player?.records.length ?? 0;
+  await until(() => pieces() >= 12, 60_000, "twelve pieces");
+  const last = () => starts.at(-1).opponents.map((o: any) => o.alive);
+  expect(starts[0].targeted_by).toBe(1);
+  expect(last()).toEqual([true, true]);
+  const strategies = () =>
+    server.fromClient
+      .filter((m) => m.command === "game.replay")
+      .flatMap((m) => m.data.frames.filter((f: any) => f.type === "strategy" || f.type === "manual_target"));
+  const sent = strategies();
+  // the library's codes (classes/game/self.ts): 0 even (its own first message), 1 eliminations
+  expect(sent.map((f: any) => f.data).slice(0, 4)).toEqual([0, 1, 0, 1]);
+  for (let i = 1; i < sent.length; i++) expect(sent[i].frame - sent[i - 1].frame).toBeGreaterThanOrEqual(30);
+  // the third player leaves: one opponent is left, nothing to choose
+  server.dropIdle(0);
+  const before = pieces();
+  await until(() => pieces() >= before + 2, 30_000, "two more pieces");
+  expect(last()).toEqual([true, false]);
+  const n2 = strategies().length;
+  const now = pieces();
+  await until(() => pieces() >= now + 8, 30_000, "eight more pieces");
+  expect(strategies().length).toBe(n2);
+  server.endGame();
+  allExpected(server);
+}, 120_000);
+
+test("what the bot let go: chances by kind, a finishing blow over several pieces once", () => {
+  const spin = { what: "chance", piece: "T", lines: 2, spin: "full", all_clear: false };
+  const finish = { what: "finish" };
+  const missed: Record<number, any> = {
+    1: spin, 3: spin, 4: { ...spin, spin: "mini" }, 5: { ...spin, piece: "I", lines: 4, spin: "none" },
+    7: { what: "placement", loss: 0.3 }, 8: { what: "placement", loss: 0.1 },
+    10: finish, 11: finish, 12: finish, 14: finish,
+    20: { what: "skim" }, 21: { what: "skim" }, 23: { ...spin, all_clear: true }
+  };
+  const records = Array.from({ length: 30 }, (_, piece) => ({ piece, missed: missed[piece] }));
+  expect(letGo({ records })).toBe(
+    "Let go: 3 T-spins, 1 quad, 2 finishes, 1 all clear; 2 weak placements; 2 early line clears."
+  );
+  expect(letGo({ records: records.slice(20, 21) })).toBe("Let go: 1 early line clear.");
+  expect(letGo({ records: records.slice(24) })).toBe("Let go: nothing.");
+});
+
 test("each library limit is named", async () => {
-  const { libraryLimit } = await import("../src/room");
   const cases: [Record<string, any>, string][] = [
     [{ are: 7 }, "entry delay"],
     [{ lineclear_are: 30 }, "line clear delay"],
@@ -77,7 +173,15 @@ test("each library limit is named", async () => {
     [{ levels: true }, "level gravity"],
     [{ room_handling: true }, "room handling"]
   ];
-  for (const [o, why] of cases) expect(libraryLimit(o)).toContain(why);
+  for (const [o, why] of cases) {
+    expect(libraryLimit(o)).toContain(why);
+    expect(libraryLimit(o, true)).toContain(why);
+  }
+  // left out of the lobby's options: no reason yet; the server's own value or none in `game.ready`: one
+  expect(libraryLimit({ allclear_b2b: 1 }, true)).toBeNull();
+  expect(libraryLimit({ allclear_b2b: 1 })).toBe("allclear_b2b_dupes");
+  expect(libraryLimit({ allclear_b2b: 1, allclear_b2b_dupes: true }, true)).toBe("allclear_b2b_dupes");
+  expect(libraryLimit({ allclear_b2b: 1, allclear_b2b_dupes: false, allclear_b2b_sends: true })).toBeNull();
   expect(libraryLimit({ are: 0, kickset: "SRS+", garbageentry: "instant", room_handling: false })).toBeNull();
 });
 
@@ -105,10 +209,10 @@ test("commands from the owner's chat; the same text from anyone else does nothin
   };
   // another player: nothing happens
   const before = server.fromClient.length;
-  for (const t of ["!level train-hard", "!game classic", "!start", "!sit", "!leave", "!quit", "!help"]) {
+  for (const t of ["!level train-s", "!game classic", "!start", "!sit", "!leave", "!quit", "!help"]) {
     server.say(id, server.rival, t);
   }
-  server.say(id, server.friend, "level train-hard"); // no "!": just chat
+  server.say(id, server.friend, "level train-s"); // no "!": just chat
   await sleep(300);
   expect(server.fromClient.slice(before).map((m) => m.command).filter((c) => c.startsWith("room."))).toEqual([]);
   expect(server.chats).toEqual([]);
@@ -116,8 +220,8 @@ test("commands from the owner's chat; the same text from anyone else does nothin
   server.say(id, server.friend, "!help");
   expect((await replies(1))[0]).toStartWith("Commands: level");
   expect((await replies(1))[0]).not.toContain("quit");
-  server.say(id, server.friend, "!level train-hard");
-  expect((await replies(2))[1]).toBe("Level train-hard from the next round.");
+  server.say(id, server.friend, "!level train-s");
+  expect((await replies(2))[1]).toBe("Level train-s from the next round.");
   server.say(id, server.friend, "!level zz");
   expect((await replies(3))[2]).toBe('Unknown level "zz".');
   server.say(id, server.friend, "!game classic");
@@ -135,7 +239,7 @@ test("commands from the owner's chat; the same text from anyone else does nothin
   server.say(id, server.friend, "!start");
   await until(() => server.game !== null, 5_000, "the game");
   await until(() => connector.player !== null, 5_000, "playing");
-  expect(connector.level.name).toBe("train-hard");
+  expect(connector.level.name).toBe("train-s");
   server.endGame();
   server.say(id, server.friend, "!leave");
   expect(await connector.finished).toBe(0);
@@ -153,8 +257,12 @@ test("terminal commands as a guest: host-only ones are refused", async () => {
   expect(await connector.command("game league", "terminal")).toBe("Only the room's host can change the game.");
   expect(await connector.command("start", "terminal")).toBe("Only the room's host can start.");
   expect(await connector.command("game nope", "terminal")).toContain('Unknown game "nope"');
-  expect(await connector.command("level s", "terminal")).toContain('Unknown level "s"');
-  expect(await connector.command("level train-easy", "terminal")).toBe("Level train-easy from the next round.");
+  for (const l of ["d", "c", "b", "a", "s", "ss", "u", "x"]) {
+    expect(await connector.command(`level ${l}`, "terminal")).toBe(`Level train-${l} from the next round.`);
+  }
+  expect(await connector.command("level Train-X", "terminal")).toBe("Level train-x from the next round.");
+  expect(await connector.command("level hard", "terminal")).toBe("Level hard from the next round.");
+  expect(await connector.command("level zz", "terminal")).toContain('Unknown level "zz"');
   expect(await connector.command("sit", "terminal")).toBe("Sitting out.");
   expect(await connector.command("play", "terminal")).toBe("Playing.");
   expect(await connector.command("quit", "chat")).toBe("");
@@ -210,7 +318,7 @@ test("the bot program dies: restarted once, then the bot sits out", async () => 
 test("a slow bot: its keys come late, every placement is still the intended one", async () => {
   const slow = async (): Promise<BotLink> => {
     const b = await startBot();
-    const suggest = async (s: any) => (await sleep(250), b.suggest(s));
+    const suggest = async (s: any) => (await sleep(400), b.suggest(s));
     return { ...b, pid: b.pid, exited: b.exited, suggest } as BotLink;
   };
   const { server, connector } = use(setup({ preset: "tetra league", startBot: slow }));
@@ -239,7 +347,7 @@ test("a lost connection: three tries with growing pauses, then stop", async () =
   chmodSync(f, 0o600);
   const out: string[] = [];
   const c = await launch(
-    { room: "ABCD", host: false, level: "train-medium", tokenFile: f },
+    { room: "ABCD", host: false, level: "train-b", tokenFile: f },
     { root: ROOT, out: (l) => out.push(l), botCommand: [TBP], reconnectPause: 100 }
   );
   rmSync(dir, { recursive: true });

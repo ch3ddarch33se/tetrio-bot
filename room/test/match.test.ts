@@ -1,21 +1,29 @@
-// Whole matches against the stand-in's scripted rival (it plays and sends garbage), at three levels and in every
+// Whole matches against the stand-in's scripted rival (it plays and sends garbage), at four levels and in every
 // preset the connector plays. Per piece: the placement is the one the bot chose; the server's own replay of the
 // bot's frames locks the same cells into the same board; no key is refused. Per round a TETR.IO replay file is
 // written, and `crates/engine/tests/replay.rs` replays it again with our engine (`full` snapshot after every lock).
-// ROOM_PIECES (default 150) is the target per level and preset; ROOM_SPEED (default 1) runs the clock that many times
-// faster (the bot's answers then arrive more frames late, so the pace check only runs at speed 1).
+// Then calm matches (no garbage): the pieces per second of the level (`profile.json`).
+// ROOM_PIECES (default 30) is the target per level and preset, ROOM_CALM (default 300) the pieces of a calm match and
+// ROOM_CALM_LEVELS (default train-x, the quickest) its levels: real time, so the long run (5 000 pieces and every
+// level's pace, NOTES.md §5b) is several processes, each with its own ROOM_OUT. ROOM_SPEED (default 1) runs the clock
+// that many times faster (the bot's answers then arrive more frames late: no pace check).
 import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { BotLink } from "../src/bot";
 import type { RoundPlayer } from "../src/play";
-import { ROOT, cellSet, cleanup, setup, until } from "./helpers";
+import { levelTable } from "../src/room";
+import { ROOT, cellSet, cleanup, setup, startBot, until } from "./helpers";
 import { EXPECTED, type RoundRecord } from "./server";
 
-const PIECES = Number(process.env.ROOM_PIECES ?? 150);
+const PIECES = Number(process.env.ROOM_PIECES ?? 30);
+const CALM = Number(process.env.ROOM_CALM ?? 300);
 const SPEED = Number(process.env.ROOM_SPEED ?? 1);
-const LEVELS = (process.env.ROOM_LEVELS ?? "train-easy,train-medium,train-hard").split(",");
-const PRESETS = (process.env.ROOM_PRESETS ?? "tetra league,tetra league (season 1),default,quickplay,4wide").split(",");
+const names = (v: string) => v.split(",").filter(Boolean);
+const LEVELS = names(process.env.ROOM_LEVELS ?? "train-d,train-b,train-s,train-x");
+const CALM_LEVELS = names(process.env.ROOM_CALM_LEVELS ?? "train-x");
+const PRESETS = names(process.env.ROOM_PRESETS ?? "tetra league,tetra league (season 1),default,quickplay,4wide");
 const OUT = process.env.ROOM_OUT ?? mkdtempSync(join(process.env.ROOM_TMP ?? tmpdir(), "room-replays-"));
 mkdirSync(OUT, { recursive: true });
 
@@ -32,7 +40,8 @@ interface Totals {
   pieces: number;
   asked: number;
   firstPlanFailures: number;
-  forward: number;
+  hurried: number;
+  atOnce: number;
   again: number;
   plain: number;
   unplanned: number;
@@ -49,7 +58,11 @@ interface Totals {
   askedFrames: number;
   playedFrames: number;
   lateAnswers: number;
+  /** Frames the late answers were late, summed. */
+  lateFrames: number;
   unsent: number;
+  /** The bot's answer times (ms). */
+  answers: number[];
   mismatches: string[];
 }
 const totals: Record<string, Totals> = {};
@@ -58,10 +71,29 @@ const failures: string[] = [];
 
 function zero(): Totals {
   return {
-    pieces: 0, asked: 0, firstPlanFailures: 0, forward: 0, again: 0, plain: 0, unplanned: 0, voided: 0, wrong: 0,
-    serverMismatch: 0, refused: 0, rounds: 0, wins: 0, softDrops: 0, inputs: 0, lateInputs: 0, timedPieces: 0,
-    askedFrames: 0, playedFrames: 0, lateAnswers: 0, unsent: 0, mismatches: []
+    pieces: 0, asked: 0, firstPlanFailures: 0, hurried: 0, atOnce: 0, again: 0, plain: 0, unplanned: 0, voided: 0,
+    wrong: 0, serverMismatch: 0, refused: 0, rounds: 0, wins: 0, softDrops: 0, inputs: 0, lateInputs: 0,
+    timedPieces: 0, askedFrames: 0, playedFrames: 0, lateAnswers: 0, lateFrames: 0, unsent: 0, answers: [],
+    mismatches: []
   };
+}
+
+/** The bot program, its answer times noted in `ms`. */
+const timed = (ms: number[]) => async (): Promise<BotLink> => {
+  const bot = await startBot();
+  const suggest = async (start: any) => {
+    const t0 = performance.now();
+    const reply = await bot.suggest(start);
+    ms.push(performance.now() - t0);
+    return reply;
+  };
+  return { ...bot, suggest };
+};
+
+function answerTimes(ms: number[]) {
+  const sorted = [...ms].sort((x, y) => x - y);
+  const q = (p: number) => sorted[Math.min(ms.length - 1, Math.floor(p * ms.length))].toFixed(0);
+  return ms.length ? `answers ms p50 ${q(0.5)} p99 ${q(0.99)}` : "";
 }
 
 /** A TETR.IO replay (`.ttr`, version 1) of the bot's stream as the stand-in received it (see replay.rs docs). */
@@ -106,7 +138,8 @@ function account(t: Totals, p: RoundPlayer, r: RoundRecord | undefined) {
   let prevLock: number | null = null;
   for (const rec of p.records) {
     if (rec.how !== "plain" || rec.time !== undefined) t.asked++;
-    if (rec.how === "forward") t.forward++;
+    if (rec.how === "hurried") t.hurried++;
+    if (rec.how === "at once") t.atOnce++;
     if (rec.how === "again") t.again++;
     if (rec.how === "plain") t.plain++;
     if (cellSet(rec.cells) !== cellSet(rec.intended)) t.wrong++;
@@ -114,9 +147,10 @@ function account(t: Totals, p: RoundPlayer, r: RoundRecord | undefined) {
       t.inputs++;
       if (i === "soft_drop") t.softDrops++;
     }
-    if (rec.how === "asked") {
-      t.lateInputs += (rec.inputLate ?? []).filter((l) => l > 1).length;
-      if (rec.late > 0) t.lateAnswers++;
+    if (rec.how === "asked") t.lateInputs += (rec.inputLate ?? []).filter((l) => l > 1).length;
+    if (rec.how !== "plain" && rec.how !== "again" && rec.late > 0) {
+      t.lateAnswers++;
+      t.lateFrames += rec.late;
     }
     // pace: frames from the previous lock to this one, against the time the bot asked for
     if (rec.how === "asked" && rec.time !== undefined && prevLock !== null && rec.lockFrame !== undefined) {
@@ -162,6 +196,7 @@ for (const preset of PRESETS) {
         preset,
         ft: 99,
         level,
+        startBot: timed(t.answers),
         hooks: {
           onRules: (_o, reply) => (ignored = reply?.ignored ?? []),
           onRound: (p) => players.push(p)
@@ -171,8 +206,8 @@ for (const preset of PRESETS) {
       server.seed = 1 + PRESETS.indexOf(preset) * 10 + LEVELS.indexOf(level);
       server.rivalHp = 60;
       // the lowest level gets more garbage, so that some rounds end with the bot topped out
-      server.garbageEvery = level === "train-easy" ? [60, 200] : [90, 360];
-      server.garbageSize = level === "train-easy" ? [2, 6] : [1, 5];
+      server.garbageEvery = level === "train-d" ? [60, 200] : [90, 360];
+      server.garbageSize = level === "train-d" ? [2, 6] : [1, 5];
       const slow = speedUp(SPEED);
       try {
         await connector.connect();
@@ -230,11 +265,12 @@ test("our engine replays every round the stand-in recorded (crates/engine/tests/
   expect(exact).toBe(replays.length);
 }, 900_000);
 
-test("pace: within 5 % of the bot's times, every input within a frame of its time (speed 1 only)", () => {
+test("every piece takes the time the bot gave it (within 5 % over all), every input within a frame", () => {
   if (SPEED !== 1) return;
   let asked = 0;
   let played = 0;
   let late = 0;
+  if (Object.keys(totals).length === 0) return;
   for (const t of Object.values(totals)) {
     asked += t.askedFrames;
     played += t.playedFrames;
@@ -245,30 +281,71 @@ test("pace: within 5 % of the bot's times, every input within a frame of its tim
   expect(late).toBe(0);
 });
 
+for (const level of CALM_LEVELS) {
+  test(`${level} in a calm match: the level's pieces per second (${CALM} pieces)`, async () => {
+    if (SPEED !== 1) return;
+    const answers: number[] = [];
+    const { server, connector } = setup({ preset: "tetra league", ft: 99, level, startBot: timed(answers) });
+    server.seed = 77;
+    server.rivalHp = Infinity;
+    server.garbageEvery = [1e9, 1e9];
+    try {
+      await connector.connect();
+      server.startGame(server.rooms.get("ABCD")!);
+      const players = () => [...connector.rounds.map((r) => r.player), ...(connector.player ? [connector.player] : [])];
+      const pieces = () => players().reduce((n, p) => n + p.locks.length, 0);
+      await until(() => pieces() >= CALM, CALM * 3_000 + 60_000, `${CALM} pieces`);
+      const times = players().flatMap((p) => p.locks.map((l, i) => l.frame - (p.locks[i - 1]?.frame ?? 0)));
+      server.endGame();
+      const mean = times.reduce((n, t) => n + t, 0) / times.length;
+      const sd = Math.sqrt(times.reduce((n, t) => n + (t - mean) ** 2, 0) / times.length);
+      const error = sd / mean / Math.sqrt(times.length);
+      const want = levelTable(ROOT)[level].pps;
+      const off = 60 / mean / want - 1;
+      calm.push(
+        `calm ${level}: ${(60 / mean).toFixed(3)} PPS over ${times.length} pieces, ${(100 * off).toFixed(1)} % from ` +
+          `${want} (standard error ${(100 * error).toFixed(1)} %); ${answerTimes(answers)}`
+      );
+      expect(Math.abs(off)).toBeLessThan(0.05 + 2 * error); // the sample's own scatter comes on top of the 5 %
+    } finally {
+      await cleanup(server, connector);
+    }
+  }, CALM * 3_000 + 120_000);
+}
+const calm: string[] = [];
+
 afterAll(() => {
   const all = zero();
   console.log(`\nspeed ${SPEED}, replays in ${OUT}`);
   for (const [k, t] of Object.entries(totals)) {
-    for (const f of Object.keys(all) as (keyof Totals)[]) if (f !== "mismatches") (all as any)[f] += t[f];
+    for (const f of Object.keys(all) as (keyof Totals)[]) if (typeof t[f] === "number") (all as any)[f] += t[f];
     all.mismatches.push(...t.mismatches.map((m) => `${k}: ${m}`));
+    all.answers.push(...t.answers);
     const pace = t.askedFrames ? ((t.playedFrames / t.askedFrames - 1) * 100).toFixed(1) : "-";
     console.log(
       `${k.padEnd(40)} rounds ${t.rounds} (won ${t.wins}) pieces ${t.pieces}` +
         ` first-plan failures ${t.firstPlanFailures}` +
-        ` (forward ${t.forward}, again ${t.again}, plain ${t.plain}) unplanned ${t.unplanned} voided ${t.voided}` +
-        ` pace ${pace}% late inputs ${t.lateInputs} late answers ${t.lateAnswers}`
+        ` (hurried ${t.hurried}, at once ${t.atOnce}, again ${t.again}, plain ${t.plain}) unplanned ${t.unplanned}` +
+        ` voided ${t.voided} pace ${pace}% late inputs ${t.lateInputs}` +
+        ` late answers ${t.lateAnswers} (${t.lateFrames} frames); ${answerTimes(t.answers)}`
     );
   }
   const rate = all.asked ? ((100 * all.firstPlanFailures) / all.asked).toFixed(2) : "-";
   const pace = all.askedFrames ? ((all.playedFrames / all.askedFrames - 1) * 100).toFixed(2) : "-";
   console.log(
     `TOTAL pieces ${all.pieces} asked ${all.asked} first-plan failures ${all.firstPlanFailures} (${rate}%)` +
-      ` forward ${all.forward} again ${all.again} plain ${all.plain} unplanned ${all.unplanned} voided ${all.voided}` +
+      ` hurried ${all.hurried} at once ${all.atOnce} again ${all.again} plain ${all.plain}` +
+      ` unplanned ${all.unplanned} voided ${all.voided}` +
       ` wrong ${all.wrong} server mismatches ${all.serverMismatch} refused ${all.refused}` +
       ` soft drops ${all.softDrops}/${all.inputs} inputs; pace ${pace}% over ${all.timedPieces} pieces;` +
-      ` inputs more than a frame late ${all.lateInputs}; late answers ${all.lateAnswers}`
+      ` inputs more than a frame late ${all.lateInputs}; late answers ${all.lateAnswers} (${all.lateFrames} frames);` +
+      ` ${answerTimes(all.answers)}`
   );
+  if (calm.length) console.log(calm.join("\n"));
   if (all.mismatches.length) console.log(all.mismatches.slice(0, 20).join("\n"));
   if (process.env.ROOM_SHOW_FAILURES) console.log(failures.slice(0, 40).join("\n"));
-  writeFileSync(join(OUT, "totals.json"), JSON.stringify({ speed: SPEED, totals, all }, null, 1));
+  const brief = (t: Totals) => ({ ...t, answers: answerTimes(t.answers) });
+  const byKey = Object.fromEntries(Object.entries(totals).map(([k, t]) => [k, brief(t)]));
+  const report = { speed: SPEED, totals: byKey, all: brief(all), calm };
+  writeFileSync(join(OUT, "totals.json"), JSON.stringify(report, null, 1));
 });

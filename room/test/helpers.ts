@@ -30,7 +30,7 @@ export function setup(opts: SetupOptions = {}) {
     token: bot.token,
     userId: bot.id,
     room: opts.host ? undefined : "ABCD",
-    level: "train-medium",
+    level: "train-b",
     root: ROOT,
     startBot,
     out: (l) => out.push(l),

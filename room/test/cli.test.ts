@@ -45,12 +45,12 @@ function child(extra: string[], role = "bot") {
 }
 
 test("terminal commands, then Ctrl-C leaves the room and closes the connection", async () => {
-  const c = child(["--level", "train-medium"]);
+  const c = child(["--level", "train-b"]);
   await c.waitFor("Joined room ABCD.");
   c.type("help");
   await c.waitFor("Commands: level");
-  c.type("level train-hard");
-  await c.waitFor("Level train-hard from the next round.");
+  c.type("level train-s");
+  await c.waitFor("Level train-s from the next round.");
   c.type("level zz");
   await c.waitFor('Unknown level "zz".');
   c.type("game league");
@@ -78,7 +78,7 @@ test("terminal commands, then Ctrl-C leaves the room and closes the connection",
 }, 60_000);
 
 test("quit from the terminal", async () => {
-  const c = child(["--level", "train-medium"]);
+  const c = child(["--level", "train-b"]);
   await c.waitFor("Joined room ABCD.");
   c.type("quit");
   expect(await c.p.exited).toBe(0);
@@ -88,7 +88,7 @@ test("quit from the terminal", async () => {
 }, 60_000);
 
 test("a user account: stops before connecting, exit code 1", async () => {
-  const c = child(["--level", "train-medium"], "user");
+  const c = child(["--level", "train-b"], "user");
   expect(await c.p.exited).toBe(1);
   await c.reader;
   expect(c.text()).toContain("not marked as a bot");

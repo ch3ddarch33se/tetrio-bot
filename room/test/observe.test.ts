@@ -12,7 +12,7 @@ import { buildStart, Reveals } from "../src/observe";
 import { locationCells } from "../src/pieces";
 import { framesPerPiece, humanFloor } from "../src/play";
 import { ROOT, bots, startBot } from "./helpers";
-import { readyOptions, roomOptions } from "./options";
+import { readyOptions, roomOptions, type Options } from "./options";
 
 afterAll(() => bots.splice(0).forEach((b) => b.close()));
 
@@ -26,8 +26,10 @@ async function wasm() {
 
 /** Plays `pieces` pieces of a two-player game with the real bot (the second seat idle) on the library's engine and,
  *  in step, on a wasm match; `check(libStart, wasmStart)` per piece. */
-async function playBoth(preset: string, level: string, seed: number, pieces: number, check: (a: any, b: any) => void) {
-  const options = readyOptions(roomOptions(preset), { seed, gameid: 1, username: "b", handling: { ...HANDLING } });
+async function playBoth(g: (typeof GAMES)[number], pieces: number, check: (a: any, b: any) => void) {
+  const { preset, level, seed, change } = g;
+  const player = { seed, gameid: 1, username: "b", handling: { ...HANDLING } };
+  const options = readyOptions({ ...roomOptions(preset), ...change }, player);
   const players = [{ gameid: 1 }, { gameid: 2 }] as any;
   const e: any = Game.createEngine(options as any, 1, players);
   const w = await wasm();
@@ -96,10 +98,23 @@ const canon = (v: any): string =>
 const differences: Record<string, number> = {};
 /** A two-player round: no enemy counted (play.ts, the arena's 1v1 observation). */
 const TARGETED = 0;
-test("every start equals our engine's observation (tetra league, 150 pieces, two levels)", async () => {
+/** Gravity, the garbage multiplier and the garbage cap start to grow after 5 seconds, not after minutes. */
+const GROWING = {
+  gmargin: 300, gincrease: 0.0035, garbagemargin: 300, garbageincrease: 0.008, garbagecapmargin: 300,
+  garbagecapincrease: 0.01, garbagecapmax: 20
+};
+const GAMES: { preset: string; level: string; seed: number; change?: Options }[] = [
+  { preset: "tetra league", level: "train-s", seed: 11 },
+  { preset: "tetra league", level: "train-b", seed: 12, change: GROWING },
+  { preset: "tetra league (season 1)", level: "train-d", seed: 13 },
+  { preset: "default", level: "train-x", seed: 14 },
+  { preset: "quickplay", level: "train-b", seed: 15 },
+  { preset: "4wide", level: "train-s", seed: 16 }
+];
+test("every start equals our engine's observation (five presets, four levels, 40 pieces each)", async () => {
   let n = 0;
-  for (const [level, seed] of [["train-medium", 11], ["train-hard", 12]] as const) {
-    n += await playBoth("tetra league", level, seed, 75, (a, b) => {
+  for (const game of GAMES) {
+    n += await playBoth(game, 40, (a, b) => {
       // `current`: the arena's bot seat is placed, not played, so its piece does not fall before the move; in a
       // room it falls under gravity, and the connector says where it is: the same piece, column and rotation, at
       // most the rows gravity can have moved it lower
@@ -122,8 +137,8 @@ test("every start equals our engine's observation (tetra league, 150 pieces, two
       }
     });
   }
-  expect(n).toBe(150);
   expect(differences).toEqual({});
+  expect(n).toBe(40 * GAMES.length);
 }, 120_000);
 
 test("the hidden queue: pieces beyond the previews and the randomizer change nothing the bot receives", async () => {
@@ -131,7 +146,7 @@ test("the hidden queue: pieces beyond the previews and the randomizer change not
   const options = readyOptions(roomOptions("tetra league"), player);
   const e: any = Game.createEngine(options as any, 1, [{ gameid: 1 }, { gameid: 2 }] as any);
   const bot = await startBot();
-  await bot.rules({ tetrio_options: options, profile: "train-medium" });
+  await bot.rules({ tetrio_options: options, profile: "train-b" });
   const reveals = new Reveals(options.nextcount);
   let checked = 0;
   for (let n = 0; n < 120 && !e.toppedOut; n++) {
