@@ -1776,8 +1776,9 @@ time left at the session's measured pace (+25 %). Pitfalls:
   time-bound level unless the URL gives `nodes`), so turbo games are exact and reproducible.
   A bot has one request at a time: of those made while it still thinks (garbage that enters line by line asks it again
   and again) only the last is sent, once it has answered. Until 2026-12-24 they queued at its worker, which worked
-  through all of them. Quick Play against itself with workers that take 8 frames a request (three seeds, in Node): the
-  latest move came 25 frames after its time before and 11 now for train-x, 16 and 8 for hard, 9 and 4 for train-b; with
+  through all of them. Quick Play against itself with workers that take 8 frames a request (three seeds, in Node,
+  frames simulated): the latest move came 25 frames after its time before and 11 now for train-x, 16 and 8 for hard (at
+  2 000 nodes), 9 and 4 for train-b; the mean hardly changes (0.36 and 0.32 frames, 4.13 and 4.09, 0.04 and 0.02). With
   answers in time the games are the same (arena-loop.test.mjs "a bot asked again while it thinks …").
   One exception to "realtime = turbo": with three or more seats a level with kill logic remembers its last target
   (`target_hysteresis`, 3.5), and the realtime loop asks it more often than turbo does, so it may aim elsewhere. Royale,

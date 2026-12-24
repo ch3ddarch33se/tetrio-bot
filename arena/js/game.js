@@ -16,9 +16,9 @@
 // asked for again, so the move answers the match as it stands at its frame, as turbo's does: with replies that arrive
 // in time a node-bound game is the turbo game (e2e/arena-loop.test.mjs), except that a level with kill logic among
 // three or more seats may aim elsewhere (NOTES.md §5). If garbage enters the seat's board while it waits, the
-// suggestion is asked for again; a rejected move too (more than MAX_REJECTS in a row is an error). A bot has one request
-// at a time: of those made while it still thinks only the last is sent, once it has answered. A suggestion without a
-// move (the bot sees no legal placement) is an error. A bot worker (`BotPool`) serves one match; one that
+// suggestion is asked for again; a rejected move too (more than MAX_REJECTS in a row is an error). A bot has one
+// request at a time: of those made while it still thinks only the last is sent, once it has answered. A suggestion
+// without a move (the bot sees no legal placement) is an error. A bot worker (`BotPool`) serves one match; one that
 // still loads when its match ends is taken over by the next match's pool, or ends once loaded.
 //
 // A human level's piece is seen moving: its suggestion's keys are handed to the engine with their frames (`show_keys`,
