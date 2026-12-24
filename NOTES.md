@@ -2227,12 +2227,14 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
   below, 0.00 % over the 2 154 of the second; no key more than a frame late). Whether those times come to the `pps` of
   `profile.json` is the level's matter. `test/pace.test.ts` checks it for all eight training levels as a room plays
   them: through the round player on the library's engine, offline (the bot's answers take no frames, so the load of the
-  machine does not count), rounds of two minutes without garbage, 1 000 pieces a level, within 5 %. With the final bot
-  (2026-12-24; standard error about 1 %): `train-d` +0.2 %, `-c` +2.6 %, `-b` +2.8 %, `-a` +3.1 %, `-s` −0.7 %, `-ss`
-  −0.1 %, `-u` −3.4 %, `-x` −2.9 %. `pps` is the pace of the first two minutes (§3.6); later gravity forces the pieces
-  and the pace grows. From the fourth minute on a room is quicker than the arena: in a room the piece falls from the
-  moment it appears, so with fast gravity it soon lies on the stack and leaves less time (`self_lock_cap`). The arena
-  holds a bot seat's piece at its spawn until the bot's first key: gravity does not act on it there at all. Pieces per
+  machine does not count), rounds of two minutes without garbage, 1 000 pieces a level, within 5 %, under Tetra League's
+  settings and under the library's `default` preset, where only T-spins count (§3.6, *One mean difficulty per class of
+  spin rule*). With the final bot (2026-12-24; standard error about 1 %), League / `default`: `train-d` +0.2 / +2.4 %,
+  `-c` +2.6 / +0.2 %, `-b` +2.8 / +2.2 %, `-a` +3.1 / +2.3 %, `-s` −0.7 / +0.3 %, `-ss` −0.1 / −0.3 %, `-u` −3.4 /
+  −0.9 %, `-x` −2.9 / +1.1 %. `pps` is the pace of the first two minutes; later gravity forces the pieces and the pace
+  grows. From the fourth minute on a room is quicker than the arena: in a room the piece falls from the moment it
+  appears, so with fast gravity it soon lies on the stack and leaves less time (`self_lock_cap`). The arena holds a bot
+  seat's piece at its spawn until the bot's first key: gravity does not act on it there at all. Pieces per
   second in the minutes 4, 5, 6 and 7 of calm rounds (review of 2026-12-24; 24 rounds a level, played as in that test;
   in the arena 40): `train-d` 0.92, 1.14, 1.17 and 1.20 in a room, 0.69, 0.76, 0.82 and 0.86 in the arena; `train-c`
   1.08, 1.28, 1.42 and 1.43 against 0.92, 0.98, 1.03 and 1.08.
@@ -2368,7 +2370,8 @@ Tests (`cd room && bun run test`; plain `bun test` says so and stops, see `troub
   function (`printed` in `trouble.test.ts`). That helps nothing for a variable assigned after the wait: it belongs in an
   object (`run` in `main.ts`).
 - `settings.test.ts`: the list of played settings against our engine (above). `ROOM_SETTINGS` games per value.
-- `pace.test.ts`: the pace of all eight training levels, offline. `ROOM_PACE` pieces per level.
+- `pace.test.ts`: the pace of all eight training levels on two presets, offline. `ROOM_PACE` pieces per level and
+  preset.
 - `play.test.ts`: the round player on the library's engine without a server: 20G with a lock delay of 12 frames at
   `train-d` (every piece played before it locks by itself), a first plan that comes too late (hurried, gaps of 3
   frames), a held shift that fast gravity would spoil (tapped), hard drop off, the bag without previews, the target of

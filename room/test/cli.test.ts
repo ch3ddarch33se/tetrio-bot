@@ -255,6 +255,10 @@ test("no client library, or another version: one sentence says how to fetch it, 
   expect(other.asked).toEqual([]);
   expect(other.text).toMatch(new RegExp(`^The client library @haelp/teto is here in version 4\\.2\\.9, .*${command}`));
   expect(other.code).toBe(2);
+  // what loads the library without that check gets an error, and no copy fetched by bun (room/bunfig.toml)
+  const unchecked = await withLibrary(null, ["bun", "src/room.ts"]);
+  expect(unchecked.asked).toEqual([]);
+  expect(unchecked.text).toContain("Cannot find module '@haelp/teto/");
   // from another folder bun does not read room/bunfig.toml, which forbids it to fetch: nothing asks for the library
   const plain = await withLibrary(null, ["bun", "room/src/main.ts", "--host"], ".");
   expect(plain.asked).toEqual([]);
