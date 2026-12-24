@@ -1265,7 +1265,8 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
   whether to play it, and `SearchInfo::missed` names every deviation. All of it is a function of (seed, observation), no
   state between calls (realtime = turbo; test `human_suggestions_depend_on_seed_and_observation_only`); one thing the
   bot remembers is part of the observation (`well_left`, below). Fields, range checked: `spread` 0..=1, `hesitation`
-  0..=2, `mean_difficulty` 0..=1, `pressure` 0..=3, `drift` 0..=0.5, `miss`, `miss_four_lines`, `miss_t_spin`,
+  0..=2, `mean_difficulty` and its values by class of spin rule (`mean_difficulty_t_spins`, `_all_spins`, `_handheld`,
+  `_stupid`, `_no_spins`) 0..=1, `pressure` 0..=3, `drift` 0..=0.5, `miss`, `miss_four_lines`, `miss_t_spin`,
   `miss_spin`, `mistake_size` and `skim` 0..=1, `mistake_every` a count, `miss_in_danger` true or false (absent: false).
   With `misdrop` a custom human profile slips at that flat rate; the layer does not touch the draw.
   - *A scoring chance given up* (`Missed::Chance`). DECISION (2026-12-24): every kind of chance has its own rate
@@ -1283,15 +1284,15 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
     19, 23, 27 and 28 %). DECISION: one draw per run of 10 pieces (`CHANCE_RUN`), not per move, and shared by the kinds:
     a chance often stays (the slot waits for the next T), and with a draw per move it was scored a piece or two later.
   - *No well is left twice running.* After four lines let go the next four lines on offer are taken. That needs a
-    memory, the only one of the layer: `Observation::well_left`, which the seat's `Driver` and the TBP session fill
-    from the bot's own answers (`obs::WellMemory`; asking again for the same piece changes nothing), so `Bot::suggest`
-    stays a function of (seed, observation), and a frontend that sends every position with its own `start` gets the same
-    game (test `a_session_remembers_an_open_well_over_start_messages`; a match switched between turbo and realtime
-    midway forgets the last well). A session started anew in mid-game knows of no well: a frontend that replaces one
-    hands the memory on (`well_left`, §3.8), as the room connector does when the bot program hangs (§5b, *Bot
-    program*). An open well that is also a finishing blow goes by the next item: while an opponent
-    is let live it may be passed over more than once, reported as `finish` (in the duels below 599 times in 3 000 at
-    train-d, 15 in 600 at -c, 0 to 5 elsewhere).
+    memory, the only one of the layer: `Observation::well_left`, which the seat's `Driver` and the TBP session fill from
+    the bot's own answers (`obs::WellMemory`; asking again for the same piece changes nothing), so `Bot::suggest` stays
+    a function of (seed, observation), and a frontend that sends every position with its own `start` gets the same game
+    (test `a_session_remembers_an_open_well_over_start_messages`; a match switched between turbo and realtime midway
+    forgets the last well). A session started anew in mid-game knows of no well: a frontend that replaces one hands the
+    memory on (`well_left`, §3.8), as the room connector does when the bot program hangs (§5b, *Bot program*). An open
+    well that is also a finishing blow goes by the next item: while an opponent is let live it may be passed over more
+    than once, reported as `finish` (before the item on buried opponents 599 times in 3 000 duels at train-d, 15 in 600
+    at -c, 0 to 5 elsewhere).
   - *A finishing blow let go* (`Missed::Finish`, `miss`): the kill check (§3.5) found one and the bot decides to let the
     opponent live, one draw per run of 7 pieces (`FINISH_RUN`), so that the decision holds while the blow is on.
     DECISION (2026-12-23): let go means let go. The main search still goes for the kill: its best is the move the bot
@@ -1305,13 +1306,24 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
     though: a chance is scored within two pieces after 13, 4, 15, 20, 6, 10, 19 and 22 % of the reports from train-d to
     -x (after 2, 6, 10, 14, 19, 23, 27 and 28 % of the other moves). At train-d, where that is most above the rest, it
     was 27 of 263 in 400 more duels: 9 blows after the decision had ended, and 18 clears that finished nobody any more,
-    10 of them the open well. Measured on 1 080 duels (60 per level from train-d to -s, seeds from 93000001; 260 at -ss,
-    -u and -x, seeds from 98000001; no fit used them): all 1 066 reports (605 decisions) are on another move than the
-    mistake-free bot's, 14 of these sent anything, none of them enough to put the opponent out; the 7 634 blows taken
-    are the mistake-free bot's moves; before none of the 1 080 knockouts did the last attack carry a report. An opponent
-    let live is still nearly dead: after 203 of the 605 decisions they were out within 8 s. Of the runs of 7 pieces with
-    a blow on, one was let go in 18.7 % at train-ss (`miss` 0.2, 635 runs), 16.0 % at -u (0.15, 912) and 8.8 % at -x
-    (0.1, 1 126).
+    10 of them the open well. Measured, before the next item was added, on 1 080 duels (60 per level from train-d to
+    -s, seeds from 93000001; 260 at -ss, -u and -x, seeds from 98000001; no fit used them): all 1 066 reports (605
+    decisions) are on another move than the mistake-free bot's, 14 of these sent anything, none of them enough to put
+    the opponent out; the 7 634 blows taken are the mistake-free bot's moves; before none of the 1 080 knockouts did the
+    last attack carry a report. An opponent let live is still nearly dead: after 203 of the 605 decisions they were out
+    within 8 s. Of the runs of 7 pieces with a blow on, one was let go in 18.7 % at train-ss (`miss` 0.2, 635 runs),
+    16.0 % at -u (0.15, 912) and 8.8 % at -x (0.1, 1 126).
+  - *Nobody is spared whom the garbage on its way already buries* (DECISION, 2026-12-24). While the lines pending at the
+    opponent the kill check goes for reach their need (`Sim::need` over the pieces that may spawn next, §3.5;
+    `Verdict::buried`), nothing at all is drawn or held: the bot plays its best move and reports nothing, also in the
+    middle of a run of 7 pieces in which it holds blows back. A player who cannot cancel is out by then whatever the bot
+    does, so a "held back" note there was untrue. With several opponents it is the one the check would pick without the
+    bonus for the present target, so that the rule stays a function of the observation. It changes 0.2 (train-d) to 3 %
+    (train-s, -ss) of the moves. Knockouts with such a note in the winner's last 2 s (`tetra-league-s2`, the level
+    against itself, 400 at train-d, 160 at -b and -s, seeds from 85300001), before / after: train-d 65 / 13 of 397, -b
+    26 / 0 of 160, -s 30 / 5 of 160; before, 48, 24 and 26 of them had enough lines pending already, now none has. On
+    seeds from 61000001: train-d 87 / 35 of 590, -c 57 / 13 of 400, -a 35 / 3 of 300, -ss 20 / 2 of 200, of which 55,
+    42, 31 and 17 / none had enough pending. What is left are blows held back that an opponent does not outlive anyway.
   - *A weaker placement* (`Missed::Placement`, `mistake_every`, `mistake_size`): one piece in every run of
     `mistake_every`, drawn from (seed, run), goes to the root whose relative loss (best − it) / (best − median root) is
     nearest to `mistake_size`, within 0.15. Never the I, never a chance, never a new covered cell, never in or into
@@ -1323,15 +1335,18 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
     where their low attack comes from. When the best move clears nothing and is no chance, and no weaker placement
     falls on this piece, then with probability `skim` (a draw per move) the bot plays the best root that clears exactly
     one line without a spin, sends nothing and covers no new cell.
-  - *When it matters* (DECISION, 2026-12-24): the bot plays its best in danger, that is at danger ≥ 0.5 (the stack
-    above about two thirds of the field) or when the garbage due within the next two pieces would bring it there, and
-    in emergency defence. Before, the garbage on its way did not count: after a chance given up under 15 rows of stack
-    and garbage the bot was out within four pieces in 61 of 597 cases, after one taken in 7 of 396. A level with
+  - *When it matters* (DECISION, 2026-12-24): the bot plays its best in danger, that is at danger ≥ 0.5 (the stack above
+    about two thirds of the field) or when the garbage due within the next two pieces would bring it there, and in
+    emergency defence. Before, the garbage on its way did not count: after a chance given up under 15 rows of stack and
+    garbage the bot was out within four pieces in 61 of 597 cases, after one taken in 7 of 396. A level with
     `miss_in_danger` (train-d and train-c) goes on giving up chances and skimming in danger (no weaker placement), when
     what it plays instead leaves the stack no higher than it was and no garbage is due within two pieces; never in
     emergency defence. Otherwise these two changed character there, from many mistakes to none, with about four times
-    the attack per piece. Going for the kill is one decision: under it nothing else is let go, a blow is given up
-    only as `finish`. In 40 Lines nothing is a chance: attack is worth nothing there.
+    the attack per piece. Going for the kill is one decision: under it nothing else is let go, a blow is given up only
+    as `finish`. In 40 Lines nothing is a chance, for attack is worth nothing there, and no line is skimmed, for every
+    line counts (DECISION, 2026-12-24): 300 races per level on the same seeds (`bench solo --tests 40l --a level=<level>
+    --seeds 300 --seed 62000001`) with skims / without: train-d 156.6 / 156.4 s, -c 110.4 / 110.3, -b 86.2 / 85.0, -a
+    70.5 / 69.7, -s 52.3 / 52.1; the levels above skim nothing anywhere.
   - What skimming does alone (60 duels and 60 calm solo games; `miss` and `mistake_every` 0): next to nothing at three
     plies (attack per piece in duels at `skim` 0 / 0.5 / 1: train-d's old search 0.796 / 0.768 / 0.778, train-c's 0.823
     / 0.784 / 0.771, train-b's 0.837 / 0.797 / 0.748; no top outs; singles 52 → 55 % of the clears), because a
@@ -1352,16 +1367,17 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
   - The piece's time `Suggestion::time` (frames from the last lock, `bot::piece_frames`): fpp × exp(σz − σ²/2) × (1 −
     h·D̄ + h·d) × (1 + p·danger) × (1 + r·n(t)), rounded, + 3 frames per wasted key; fpp = `frames_per_piece(pps)`, σ =
     spread (0.12), z a standard normal draw, h = hesitation (1.4 piece times between the easiest and the hardest
-    decision), d the difficulty, D̄ = `mean_difficulty`, about the level's own mean, fitted so that it plays `pps` in
-    the first two minutes of a round, p = pressure (0.4), r = drift (0.06) and n(t) ∈ [−1, 1] smooth noise of the seed
-    over game time (uniform knots every 1 800 frames, smoothstep between: `bot::drift_noise`). The random part is small
-    on purpose: a pause that stands out has a reason. Least time: `driver::human_floor` = ⌈2·fpp / 5⌉ + 3 frames
-    (`KEY_FRAMES`, 20 keys per second) per key after the first; a value below it, or below the piece's own edge 0 to 2
-    frames later, draws z again (8 draws, then the least time + 0 to 4 frames), so that no single time piles up (with
-    one sharp edge, train-s played 56 of about 1 850 pieces at exactly 19 frames and 46 at 18 and 20 together). Most:
-    what the piece would take to fall and lock by itself (`self_lock_cap`).
-  - *`pps` is the pace of the first two minutes of a round under the default custom-room rules* (DECISION, 2026-12-24;
-    before, the average of 300 calm pieces): what a friend in a room sees, and what the connector's pace test measures.
+    decision), d the difficulty, D̄ = the mean difficulty in force under the spin rule (`mean_difficulty_under`, next
+    items), about the level's own mean, fitted so that it plays `pps` in the first two minutes of a round, p = pressure
+    (0.4), r = drift (0.06) and n(t) ∈ [−1, 1] smooth noise of the seed over game time (uniform knots every 1 800
+    frames, smoothstep between: `bot::drift_noise`). The random part is small on purpose: a pause that stands out has a
+    reason. Least time: `driver::human_floor` = ⌈2·fpp / 5⌉ + 3 frames (`KEY_FRAMES`, 20 keys per second) per key after
+    the first; a value below it, or below the piece's own edge 0 to 2 frames later, draws z again (8 draws, then the
+    least time + 0 to 4 frames), so that no single time piles up (with one sharp edge, train-s played 56 of about 1 850
+    pieces at exactly 19 frames and 46 at 18 and 20 together). Most: what the piece would take to fall and lock by
+    itself (`self_lock_cap`).
+  - *`pps` is the pace of the first two minutes of calm play, whatever counts as a spin* (DECISION, 2026-12-24; before,
+    the average of 300 calm pieces): what a friend in a room sees, and what the connector's pace test measures.
     Later gravity forces the pieces. It rises from the second minute on, and a piece that waits falls and locks by
     itself, so the longest pauses are cut to that and the pace rises, at train-d and -c from about the fourth minute.
     PPS in the first, second, … minute of the calm games below: train-d 0.65, 0.65, 0.67, 0.71, 0.76, 0.80, 0.83;
@@ -1370,6 +1386,34 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
     train-d and from the fourth at -c and -b. That, not the empty board, is why these levels are slower in their first
     minutes than on average, and why more `pressure` had no clear effect on them in danger. Nothing keeps a piece alive
     on the ground with small moves, as a person would (left out on purpose).
+  - *One mean difficulty per class of spin rule* (DECISION, 2026-12-24). The more placements are spins, the harder the
+    average decision, so with the one D̄ fitted under all-mini+ the levels played 3 to 17 % faster than `pps` under
+    T-spins (Blitz, and the TETR.IO library's default room), up to 30 % faster where nothing is a spin and 6 to 15 %
+    slower under stupid. `mean_difficulty` holds for all-mini+, all-mini and mini-only, which measure alike; T-spins and
+    T-spins+, all and all+, handheld, stupid and none have their own (`mean_difficulty_t_spins`, `_all_spins`,
+    `_handheld`, `_stupid`, `_no_spins`), each fitted by measuring until `pps` came out. One that is absent goes by
+    `mean_difficulty`, so a file with the one value plays as before (test
+    `each_class_of_spin_rules_has_its_own_mean_difficulty`). Under Tetra League's rules nothing changed: every
+    suggestion, its times and reports included, and the frame of every lock are the same before and after at all eight
+    levels on `tetra-league-s2`, `custom` and `40l` (6 games each from seed 67000001). The pace of the first two minutes
+    against `pps` in calm solo games (`custom` with the spin rule named), before → after, in %; before: 60 games a rule
+    at train-d to -a, 30 at -s to -u, 15 at -x, seeds from 63000001; after: 40, 24 and 20, seeds from 68000001, which no
+    fit used; one standard error at most 1.2 %:
+
+    | level | all-mini / all-mini+ / mini-only | T-spins(+) | all(+) | handheld | stupid | none |
+    |---|---:|---:|---:|---:|---:|---:|
+    | train-d | +1.1 / +1.0 / +1.5 | +3.1 → +0.9 | -0.8 → +0.6 | +2.0 → +0.6 | -14.6 → +0.5 | +6.0 → +0.6 |
+    | train-c | +1.4 / +0.7 / +1.5 | +7.8 → -0.7 | -2.5 → +2.0 | +2.4 → +0.5 | -12.3 → +1.5 | +12.3 → -0.6 |
+    | train-b | +0.1 / -0.8 / +0.8 | +8.8 → -0.2 | -3.5 → +0.2 | +2.0 → +1.0 | -14.1 → +2.4 | +14.3 → -0.1 |
+    | train-a | +1.6 / +0.7 / +1.5 | +9.5 → +0.6 | -3.7 → +2.1 | +3.1 → +0.8 | -13.7 → +1.3 | +16.0 → +0.0 |
+    | train-s | -0.8 / -1.2 / +1.8 | +16.4 → +0.7 | -5.5 → +1.6 | +5.8 → +1.0 | -10.5 → +2.1 | +25.6 → +1.0 |
+    | train-ss | -0.7 / +1.0 / +2.1 | +17.1 → +1.0 | -1.1 → -0.8 | +6.4 → +0.3 | -6.0 → +0.6 | +30.3 → +0.7 |
+    | train-u | +0.1 / -1.1 / +0.2 | +13.1 → +0.2 | -3.0 → +1.3 | +5.9 → -1.0 | -8.4 → +0.3 | +23.4 → -0.2 |
+    | train-x | -1.8 / -1.9 / -0.9 | +8.4 → +0.2 | -3.3 → +0.7 | +3.4 → +2.1 | -6.7 → +0.1 | +15.0 → +0.1 |
+
+    On the room options the TETR.IO library starts from (T-spins, gravity rising from the second minute; 24 games a
+    level from seed 69000001) the eight levels are within 1.4 % of `pps`. Within 5 % at every level under every class:
+    test `pps_is_the_pace_of_the_first_two_minutes_under_every_spin_rule`.
   - Measured over at least 20 000 pieces per level (72 calm solo games as long as 300 pieces, default rules, shipped
     weights; test `pauses_have_a_reason_over_20_000_pieces`, ignored, minutes in release): the first two minutes at
     0.644, 0.872, 1.095, 1.322, 1.561, 1.990, 2.297 and 2.787 PPS from train-d to -x, within 2.6 % of `pps`. 0.8 to 5.4
@@ -1395,32 +1439,40 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
     arena-loop.test.mjs (realtime = turbo) and settings.spec.js (the browser on a fake clock).
 - *Training levels by rank.* Targets: the averages of the ranked players per letter rank, as TETR.IO publishes them
   (source: `https://ch.tetr.io/api/labs/league_ranks`, documented at `https://tetr.io/about/api/`, read
-  2026-12-16T01:00Z, 35 767 ranked players). Asked (DECISION, 2026-12-24): PPS within 5 %, APM within 10 %. Measured on
-  2026-12-24 on seeds no fit used (from 90010001, train-d from 91000001, train-ss, -u and -x from 96000001, after their
-  new rate of finishing blows let go): the level against itself on `tetra-league-s2` with the shipped `weights.json`,
-  matches played to their end, 3 000 at train-d, 600 at -c, 300 at -b, -a and -s, 200 at -ss, 150 at -u and -x; one
-  standard error of the APM is 1 to 2 %. `bench duel --preset tetra-league-s2 --a level=<level> --b level=<level>
-  --games 200 --max-pieces 20000` plays 100 such matches (every seed from both sides, which for a level against itself
-  is the same match twice). APM = attack before cancelling per minute, as TETR.IO's `apm`; VS = 100 × (attack + garbage
-  cleared) per second. These are averages of a rank, not a promise of equal strength: a person of that rank attacks,
-  defends and errs in other proportions. Up to train-a the levels clear more garbage than their ranks (VS 8 to 20 %
-  higher); from train-s up VS is within 4 % of the rank.
+  2026-12-16T01:00Z, 35 767 ranked players). Asked (DECISION, 2026-12-24): PPS within 5 %, APM within 10 %, of the mean
+  per match: TETR.IO averages a player's games, so every match counts once. Pooled over all minutes, two-bot marathons,
+  which the arena allows and no two people play, weigh too much (31 of 1 500 matches at train-d took 10 to 50 minutes
+  and lifted its pooled APM from 7.34 to 8.05). Measured on 2026-12-24 with the final rules on seeds nothing else used:
+  the level against itself on `tetra-league-s2` with the shipped `weights.json`, matches played to their end, `bench
+  duel --preset tetra-league-s2 --a level=<level> --b level=<level> --games <N> --max-pieces 20000 --seed 64000001` with
+  N = 3 000 at train-d, 2 000 at -c, 1 200 at -b, 900 at -a and 800 from -s up. It plays every seed from both sides,
+  which for a level against itself is the same match twice, so the standard error (±) is over N / 2 matches. APM =
+  attack before cancelling per minute, as TETR.IO's `apm`; VS = 100 × (attack + garbage cleared) per second. In each
+  cell: the mean per match / over all minutes. Per match one figure is outside its bound: train-d's PPS, 5.2 % below its
+  rank; train-x's APM is inside by one standard error. Over all minutes train-d's APM is outside, 12.4 % above its rank.
+  These are averages of a rank, not a promise of equal strength: a person of that rank attacks, defends and errs in
+  other proportions. Up to train-b the levels clear more garbage than their ranks (VS per match 9 to 14 % higher); from
+  train-s up VS is 3 to 9 % below the rank.
 
-  | level | rank | PPS rank / duel | APM rank / duel | VS rank / duel | attack per piece rank / duel | in danger / else |
-  |---|---|---:|---:|---:|---:|---:|
-  | train-d | D | 0.73 / 0.70 (-3.7 %) | 6.87 / 7.54 (+9.7 %) | 14.1 / 16.4 (+16 %) | 0.157 / 0.179 | 0.34 / 0.16 |
-  | train-c | C | 0.89 / 0.88 (-1.3 %) | 13.04 / 12.81 (-1.8 %) | 27.3 / 30.7 (+12 %) | 0.244 / 0.243 | 0.37 / 0.22 |
-  | train-b | B | 1.08 / 1.08 (+0.5 %) | 19.65 / 21.32 (+8.5 %) | 42.0 / 50.5 (+20 %) | 0.305 / 0.328 | 0.71 / 0.23 |
-  | train-a | A | 1.29 / 1.28 (-0.4 %) | 29.22 / 29.05 (-0.6 %) | 62.6 / 67.6 (+8 %) | 0.379 / 0.377 | 0.73 / 0.29 |
-  | train-s | S | 1.61 / 1.58 (-1.6 %) | 47.73 / 46.77 (-2.0 %) | 101.2 / 101.1 (-0 %) | 0.494 / 0.492 | 0.83 / 0.39 |
-  | train-ss | SS | 2.00 / 2.06 (+2.9 %) | 74.28 / 71.89 (-3.2 %) | 154.4 / 152.2 (-1 %) | 0.620 / 0.582 | 0.93 / 0.48 |
-  | train-u | U | 2.39 / 2.38 (-0.6 %) | 100.69 / 101.09 (+0.4 %) | 206.8 / 213.9 (+3 %) | 0.703 / 0.709 | 1.14 / 0.61 |
-  | train-x | X | 2.94 / 2.89 (-1.9 %) | 141.07 / 133.14 (-5.6 %) | 285.8 / 278.2 (-3 %) | 0.799 / 0.769 | 1.26 / 0.67 |
+  | level | rank | PPS | per match / over all | APM | per match / over all | VS | per match / over all |
+  |---|---|---:|---:|---:|---:|---:|---:|
+  | train-d | D | 0.73 | 0.692 (-5.2 %) / 0.704 (-3.6 %) | 6.87 | 7.20 ± 0.07 (+4.8 %) / 7.72 (+12.4 %) | 14.1 | 16.1 (+13.8 %) / 16.8 (+19.0 %) |
+  | train-c | C | 0.89 | 0.868 (-2.5 %) / 0.878 (-1.3 %) | 13.04 | 12.50 ± 0.12 (-4.1 %) / 12.77 (-2.1 %) | 27.3 | 29.7 (+8.9 %) / 30.6 (+12.3 %) |
+  | train-b | B | 1.08 | 1.076 (-0.4 %) / 1.083 (+0.3 %) | 19.65 | 20.21 ± 0.24 (+2.8 %) / 20.92 (+6.5 %) | 42.0 | 47.0 (+11.9 %) / 49.3 (+17.4 %) |
+  | train-a | A | 1.29 | 1.285 (-0.4 %) / 1.288 (-0.2 %) | 29.22 | 28.16 ± 0.33 (-3.6 %) / 29.02 (-0.7 %) | 62.6 | 64.3 (+2.8 %) / 67.5 (+7.8 %) |
+  | train-s | S | 1.61 | 1.593 (-1.1 %) / 1.591 (-1.2 %) | 47.73 | 46.26 ± 0.60 (-3.1 %) / 47.88 (+0.3 %) | 101.2 | 97.7 (-3.5 %) / 103.2 (+2.0 %) |
+  | train-ss | SS | 2.00 | 2.053 (+2.6 %) / 2.056 (+2.8 %) | 74.28 | 68.79 ± 0.85 (-7.4 %) / 71.21 (-4.1 %) | 154.4 | 140.7 (-8.9 %) / 149.6 (-3.1 %) |
+  | train-u | U | 2.39 | 2.365 (-1.0 %) / 2.375 (-0.6 %) | 100.69 | 97.59 ± 1.08 (-3.1 %) / 102.17 (+1.5 %) | 206.8 | 200.9 (-2.8 %) / 215.6 (+4.3 %) |
+  | train-x | X | 2.94 | 2.868 (-2.4 %) / 2.880 (-2.0 %) | 141.07 | 128.19 ± 1.24 (-9.1 %) / 134.35 (-4.8 %) | 285.8 | 262.9 (-8.0 %) / 282.5 (-1.1 %) |
 
-  In the same duels: what was on offer per 100 pieces and the share of it given up (all clears are too rare for a
-  column); T-spins per T piece; spins that clear lines per 100 pieces, by the T / by all other pieces, and those that
-  send nothing; style = share of the attack from spins, quads and all clears (asked: 65 % from train-a up, 45 % at -b
-  and -c, no bar at -d); weaker placements and skims in the share of all pieces.
+  In danger the levels attack more per piece than out of it, 0.34 against 0.16 at train-d, 0.37 / 0.22, 0.71 / 0.23,
+  0.73 / 0.29, 0.83 / 0.39, 0.93 / 0.48, 1.14 / 0.61 and 1.26 / 0.67 at the others up to -x. That and the next table are
+  from the duels of the same day before buried opponents were no longer spared; in the new ones the columns that `bench
+  duel` prints came out the same, shares within 2 points and counts within 0.4 per 100 pieces. What was on offer per 100
+  pieces and the share of it given up (all clears are too rare for a column); T-spins per T piece; spins that clear
+  lines per 100 pieces, by the T / by all other pieces, and those that send nothing; style = share of the attack from
+  spins, quads and all clears (asked: 65 % from train-a up, 45 % at -b and -c, no bar at -d); weaker placements and
+  skims in the share of all pieces.
 
   | level | four lines: on offer, given up | T-spins | other spins | T-spins per T | clearing spins: T / other + worth nothing | style | weaker | skims |
   |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -1437,35 +1489,39 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
   within 5 %) and over all 300 pieces; top outs (asked: at most 5 % at -d, 2 % at -c, 1 % at -b, 0.5 % from -a up); slow
   pieces (longer than 1.75 × fpp); how many of them are deliberate deviations (asked: at most 60 % from -b up); how
   often a T-spin or all clear on offer made a slow piece, taken / given up (asked: the same). Last column: score in
-  duels against the level below (200 games, seeds from 92000001; from train-ss up 100 games, from 97000001; asked: 0.6).
-  A solo game has no opponent, so the rate of finishing blows changes nothing in it (24 games per level with the old
-  and with the new rate gave the same figures to the last digit); on 150 other games each the first two minutes were at
-  2.001, 2.296 and 2.803 PPS at train-ss, -u and -x (+0.1, -1.6 and -2.0 % of `pps`).
+  duels against the level below with the final rules (200 games each, `--a level=<level> --b level=<the one below>
+  --seed 65000001`; asked: 0.6). A solo game has no opponent, so the rates and rules of finishing blows change nothing
+  in it (24 games per level with the old and with the new rate gave the same figures to the last digit); on 150 other
+  games each the first two minutes were at 2.001, 2.296 and 2.803 PPS at train-ss, -u and -x (+0.1, -1.6 and -2.0 % of
+  `pps`).
 
   | level | `pps` | first two minutes | over 300 pieces | top outs | slow pieces | deliberate | slow, taken / given up | vs one below |
   |---|---:|---:|---:|---:|---:|---:|---:|---:|
   | train-d | 0.64 | 0.64 (+0.2 %) | 0.72 (+12.7 %) | 172 of 4 000 | 0.9 % | 27 % | 12 / 13 % | – |
-  | train-c | 0.87 | 0.88 (+0.5 %) | 0.92 (+5.9 %) | 14 of 2 000 | 1.5 % | 37 % | 21 / 22 % | 0.835 |
-  | train-b | 1.1 | 1.10 (+0.1 %) | 1.13 (+2.7 %) | 2 of 1 000 | 2.4 % | 36 % | 28 / 28 % | 0.895 |
-  | train-a | 1.32 | 1.33 (+0.6 %) | 1.34 (+1.4 %) | 3 of 1 000 | 3.5 % | 24 % | 41 / 39 % | 0.730 |
-  | train-s | 1.6 | 1.57 (-1.6 %) | 1.58 (-1.1 %) | 3 of 1 000 | 5.1 % | 26 % | 44 / 46 % | 0.800 |
-  | train-ss | 2 | 2.01 (+0.7 %) | 2.01 (+0.6 %) | 4 of 2 000 | 5.2 % | 21 % | 36 / 34 % | 0.790 |
-  | train-u | 2.333 | 2.30 (-1.5 %) | 2.30 (-1.6 %) | 0 of 300 | 4.7 % | 20 % | 34 / 37 % | 0.880 |
-  | train-x | 2.86 | 2.81 (-1.9 %) | 2.81 (-1.9 %) | 0 of 300 | 3.9 % | 15 % | 28 / 28 % | 0.860 |
+  | train-c | 0.87 | 0.88 (+0.5 %) | 0.92 (+5.9 %) | 14 of 2 000 | 1.5 % | 37 % | 21 / 22 % | 0.815 |
+  | train-b | 1.1 | 1.10 (+0.1 %) | 1.13 (+2.7 %) | 2 of 1 000 | 2.4 % | 36 % | 28 / 28 % | 0.845 |
+  | train-a | 1.32 | 1.33 (+0.6 %) | 1.34 (+1.4 %) | 3 of 1 000 | 3.5 % | 24 % | 41 / 39 % | 0.700 |
+  | train-s | 1.6 | 1.57 (-1.6 %) | 1.58 (-1.1 %) | 3 of 1 000 | 5.1 % | 26 % | 44 / 46 % | 0.805 |
+  | train-ss | 2 | 2.01 (+0.7 %) | 2.01 (+0.6 %) | 4 of 2 000 | 5.2 % | 21 % | 36 / 34 % | 0.825 |
+  | train-u | 2.333 | 2.30 (-1.5 %) | 2.30 (-1.6 %) | 0 of 300 | 4.7 % | 20 % | 34 / 37 % | 0.815 |
+  | train-x | 2.86 | 2.81 (-1.9 %) | 2.81 (-1.9 %) | 0 of 300 | 3.9 % | 15 % | 28 / 28 % | 0.840 |
 
-  In the other modes, each with its own weight set: Quick Play, 8 matches of four seats of the level; 40L and Blitz, 8
-  games each.
+  In the other modes, each with its own weight set: Quick Play, 8 matches of four seats of the level, from before the
+  last rules (two matches each before / after them, `bench quickplay --players 4 --games 2 --a level=<level> --seed
+  62200001`: 297 / 292 m at train-d, 656 / 712 at -b, 1 054 / 1 091 at -s, 2 773 / 2 717 at -x); 40 Lines, 300 races
+  (`bench solo --tests 40l --a level=<level> --seeds 300 --seed 62000001`; train-d did not finish 5 of them, the others
+  finished all); Blitz, 40 games (`--tests blitz`, seed 62100001), before and after `pps` held under T-spins too:
 
-  | level | Quick Play, mean altitude | 40L time (quad share) | Blitz score |
+  | level | Quick Play, mean altitude | 40 Lines, mean time (quad share) | Blitz score, before / after |
   |---|---:|---:|---:|
-  | train-d | 277 m | 154.0 s (2 %) | 17 904 |
-  | train-c | 446 m | 110.6 s (1 %) | 33 071 |
-  | train-b | 790 m | 88.2 s (0 %) | 54 083 |
-  | train-a | 978 m | 69.7 s (0 %) | 83 471 |
-  | train-s | 1 244 m | 52.5 s (0 %) | 196 818 |
-  | train-ss | 1 575 m | 40.2 s (0 %) | 368 804 |
-  | train-u | 2 101 m | 34.4 s (0 %) | 471 852 |
-  | train-x | 2 760 m | 30.8 s (0 %) | 697 024 |
+  | train-d | 277 m | 156.4 s (2 %) | 17 711 / 16 667 |
+  | train-c | 446 m | 110.3 s (1 %) | 33 075 / 30 155 |
+  | train-b | 790 m | 85.0 s (0 %) | 53 662 / 47 417 |
+  | train-a | 978 m | 69.7 s (0 %) | 84 234 / 76 402 |
+  | train-s | 1 244 m | 52.1 s (0 %) | 194 898 / 165 053 |
+  | train-ss | 1 575 m | 39.1 s (0 %) | 363 427 / 280 937 |
+  | train-u | 2 101 m | 34.8 s (0 %) | 496 986 / 417 321 |
+  | train-x | 2 760 m | 30.5 s (0 %) | 699 335 / 626 728 |
 
   - What the levels are made of (`profile.json`): `pps`; the search (train-d one ply and train-c two, both with 4 000
     nodes and no tail; -b and -a two and -s and -ss three with 8 000 and the tail; -u four with 10 000, -x five with
@@ -1494,30 +1550,34 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
     average, before 66, 69 and 72) and they attack 2 to 5 % less per minute, still inside their rows, so nothing else
     was fitted again. For a softer opponent of the same speed raise `miss`.
   - T-spins before other spins: what a level from train-a up has to give up are the spins of the other pieces, minis
-    worth little. So T-spins outnumber all other spins that send lines there, no single piece spins half as often as
-    the T, and more T pieces score one than before (17, 23, 24, 29 and 34 % at -a, -s, -ss, -u and -x). Counted with
-    the spins that send nothing, the other six pieces together still clear more often with a spin than the T does.
-    Below train-a T-spins stay rare, as at those ranks. For more of them lower `miss_t_spin`, at the cost of a stronger
-    level: at 0 train-d scores one with 11.6 instead of 7.2 % of its T pieces and attacks 37 % more (3 000 duels each),
-    train-c with 18.2 instead of 12.3 % and 13 % more (600 each).
-  - train-d is one ply without the tail. With it (8 000 nodes) the level defended itself too well: its duels lasted,
-    its boards filled up, and it attacked 62 % more than its rank; with a weaker placement in one of 6 or 4 pieces
-    still 25 and 11 %, while 2.2 and 4.5 % of its calm games topped out. Without the tail it stays within 10 % at the
-    price of more top outs, which is as it should be: a rank D player who never tops out is the less believable one.
-    The two pull against each other whatever is changed (500 to 3 000 duels and 1 500 to 8 000 calm games each): four
-    lines at 0.3 and T-spins at 0.85: + 7.4 % and 4.8 %; at 0.15 and 0.8: + 9.3 % and 4.2 %; a weaker placement in one
-    of 16 to 40 pieces: less attack, but 5.3 to 7.3 % top outs, so it has none; `skim` 0.8 and 0.6 instead of 1: 9 to
-    12 and 13 to 16 %; nothing let go in danger: 4.4 instead of 5.9 %. Two plies over four moves (300 nodes): 0.20 per
-    piece and 21 %. Two plies without hold: the rank's attack, but 6 to 12 %. Slower under danger (`pressure` 1.5 and 3
-    instead of 0.4): no clear effect; those were pieces that gravity already forced (above), with no room to slow down.
+    worth little. So T-spins outnumber all other spins that send lines there, no single piece spins half as often as the
+    T, and more T pieces score one than before (17, 23, 24, 29 and 34 % at -a, -s, -ss, -u and -x). Counted with the
+    spins that send nothing, the other six pieces together still clear more often with a spin than the T does. Below
+    train-a T-spins stay rare, as at those ranks. For more of them lower `miss_t_spin`, at the cost of a stronger level:
+    at 0 train-d scores one with 11 instead of 7 % of its T pieces and attacks 26 % more per match (3 000 matches on the
+    seeds of the table above: 9.04 ± 0.20 against 7.20 ± 0.07 APM; 22 % in another sample), and over all minutes twice
+    as much (17.2 against 7.7), for its longest matches then go on for much longer; train-c scores one with 18.2 instead
+    of 12.3 % and attacks 13 % more over all minutes (600 matches each, before the last rules).
+  - train-d is one ply without the tail. With it (8 000 nodes) the level defended itself too well: its duels lasted, its
+    boards filled up, and it attacked 62 % more than its rank; with a weaker placement in one of 6 or 4 pieces still 25
+    and 11 %, while 2.2 and 4.5 % of its calm games topped out. Without the tail it stays within 10 % at the price of
+    more top outs, which is as it should be: a rank D player who never tops out is the less believable one. The two pull
+    against each other whatever is changed (500 to 3 000 duels and 1 500 to 8 000 calm games each; attack over its rank
+    pooled over all minutes, which for train-d is about 7 points more than per match): four lines at 0.3 and T-spins at
+    0.85: + 7.4 % and 4.8 %; at 0.15 and 0.8: + 9.3 % and 4.2 %; a weaker placement in one of 16 to 40 pieces: less
+    attack, but 5.3 to 7.3 % top outs, so it has none; `skim` 0.8 and 0.6 instead of 1: 9 to 12 and 13 to 16 %; nothing
+    let go in danger: 4.4 instead of 5.9 %. Two plies over four moves (300 nodes): 0.20 per piece and 21 %. Two plies
+    without hold: the rank's attack, but 6 to 12 %. Slower under danger (`pressure` 1.5 and 3 instead of 0.4): no clear
+    effect; those were pieces that gravity already forced (above), with no room to slow down.
   - train-c plans two plies without the tail. With it (8 000 nodes) it meets its row as well, in about three times
     the computing time. From train-b up the tail stays: it is what lets a shallow search defend itself. Without it a
     two-ply level with `skim` 1 topped out in 10 instead of 2 of 600 calm games, and train-a, three plies deep, in 2 of
     160.
   - The fit: 100 duels (`tetra-league-s2`) and 60 to 400 calm solo games per variant, 300 to 3 000 duels at train-d and
     -c: first the depth, then the rate of the other spins (-a and up) or of the T-spins (below), `pps` for the PPS in
-    duels and `mean_difficulty` for the pace of the first two minutes. `bench duel`, `bench solo` and `bench quickplay`
-    print what the tables show, the pauses and paces come from the ignored test named above.
+    duels and `mean_difficulty` for the pace of the first two minutes. It read the duels pooled over all minutes; the
+    rows are judged by the mean per match since, and no level was fitted again for that. `bench duel`, `bench solo` and
+    `bench quickplay` print what the tables show, the pauses and paces come from the ignored test named above.
 - `Driver::new` needs a node budget (it refuses `nodes == 0`: the library has no clock and `|| false` never stopped
   the search); `Driver::timed` (native tools only) gives a time-bound level a real clock of `think_ms`. Every bench
   command plays a time-bound level (no `nodes=` / `--nodes`) time-bound through `Driver::timed` and prints that the
@@ -1563,6 +1623,10 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
   (a double KO is a draw); adjudicated seats with equal (attack, stack) tie; ties share the mean of their places and
   FFA wins count 1/k. Every seat due in a frame still locks in it after the match is decided there. Score =
   (W + D/2) / N with a 95 % Wilson interval; Elo = 400·log10(score / (1 − score)) on the score and the interval ends.
+  `bench duel` gives a side's PPS, APM and VS twice: pooled over all minutes of its matches, and per match, every match
+  counted once, ± the standard error over the seeds (`Play::rates`; DECISION, 2026-12-24). The second is what a rank's
+  average means: TETR.IO averages a player's games. Two bots may go on for 10 to 50 minutes, which no two people do,
+  and such a marathon weighs as much as a dozen usual matches in the pooled figure.
   `bench levels` measures every level on its own budget: compute per move (mean and p99, and whether p99 fits into
   one piece interval on this machine), sustained PPS = pieces locked ÷ game seconds over its own paced solo runs of
   3 600 frames (finesse penalties included; also with finesse_error 0), and the 40-line sprint time at that pace; it
@@ -2411,12 +2475,25 @@ ShouldFallFaster (rotation resets > lock resets + 15), input during a lost life.
   comes near this height.
 
 **Bot**
-- Training levels (3.6, measured 2026-12-24): every level is inside its bounds, train-d only just: it attacks 9.7 % more
-  than its rank (asked: within 10 %, standard error 1.5; 8.7 and 8.3 % on two other sets of seeds) and 4.3 % of its calm
-  games top out (asked: at most 5 %; 4.5 % on 2 000 others); what lowers the one raises the other. The levels clear more
-  garbage than their ranks (VS 12 to 20 % higher from train-d to -b). train-d and -c get faster from about the fourth
-  minute, because gravity then forces their pieces: nothing keeps a piece alive on the ground with small moves, as a
-  person would. From train-b up a level still attacks two to three times as much per piece in danger as out of it.
+- Training levels (3.6, measured 2026-12-24, the mean per match against the rank, as TETR.IO averages): one figure is
+  outside its bound, train-d's PPS, 5.2 % below its rank (asked: within 5 %; 3.6 % below over all minutes). No level was
+  fitted again after the last rules, so it stays. Nearest to its bound after that is train-x's APM, 9.1 % below (asked:
+  within 10 %; standard error 0.9). train-d attacks 4.8 % more than its rank per match, 12.4 % more over all minutes,
+  and 4.3 % of its calm games top out (asked: at most 5 %; 4.5 % on 2 000 others); what lowers the one raises the other.
+  The levels clear more garbage than their ranks (VS per match 14, 9 and 12 % higher at train-d, -c and -b). train-d and
+  -c get faster from about the fourth minute, because gravity then forces their pieces: nothing keeps a piece alive on
+  the ground with small moves, as a person would. From train-b up a level still attacks two to three times as much per
+  piece in danger as out of it.
+- The arena's bot seat has no gravity on its waiting piece (a model left as it is, 2026-12-24): the match places the
+  piece whole, and its longest wait (`self_lock_cap`, 3.6) is counted from the bot's look, 38 frames after the last lock
+  at train-d and 28 at train-c, not from the spawn. So from about the fourth minute of a round it hangs at its spawn
+  where the game would have locked it, and these two levels get more time than the game gives; in a room (§5b) the
+  game's gravity acts on it. Measured on Tetra League's rules without garbage (40 rounds in the arena's
+  model, 24 through the room connector), PPS in minutes 1 to 7: train-d 0.64, 0.64, 0.66, 0.69, 0.76, 0.82, 0.86 in the
+  arena, 0.66, 0.64, 0.69, 0.92, 1.14, 1.17, 1.20 in a room; train-c 0.89, 0.87, 0.87, 0.92, 0.98, 1.03, 1.08 and 0.89,
+  0.91, 0.92, 1.08, 1.28, 1.42, 1.43. The game would have locked 31, 68, 84 and 89 % of train-d's pieces before their
+  first key in minutes 4 to 7. In minute six a person's own piece lies on the stack after 20 frames; the bot's hangs at
+  the top for 48. At train-b it is at most 5 % of the pieces.
 - `Sim` approximations (3.3): "rng" rounding to nearest; hole columns of the queued lines entering after the root
   drawn with the messiness chances and `nosame` / `center` (sim.rs `determinise` / `pick_column`; wound lines
   uniform), without Quick Play's `garbagefavor` or Volatile reversed's column drawn one ahead (Double Hole's second
@@ -2473,8 +2550,9 @@ ShouldFallFaster (rotation resets > lock resets + 15), input during a lost life.
   +250 Elo (TUNING.md *Results*).
 - `quick-play` met the stop rule, but its score is a pairwise altitude order in a same-piece race to the piece cap
   (about 15% altitude); the general `default` set scores the same against the seed there (0.9375 over 60 games).
-- The `tetra-league-s2` curve was still rising at the cap (periodic-check block means 0.584 → 0.704), so a longer run
-  would likely gain more (TUNING.md has the command that continues it); `classic` rose slowly, then levelled off.
+- The `tetra-league-s2` curve was still rising at the cap (periodic-check block means 0.584 → 0.704), but the run
+  continued to iteration 2 250 on 2026-12-15 showed no gain (TUNING.md *Curves at the cap, and continuing a run*, its
+  last paragraph); `classic` rose slowly, then levelled off.
 - `royale`: 99 iterations; its edge over the seed is about +46 Elo (pairwise 0.566 [0.517, 0.613] over 400 games) in a
   pairwise score where 94% of the 8-seat games reach the piece cap; the set is not shipped.
 - `40l` gains about 0.7 pieces per 40 lines (101.73 against 102.47 mean pieces over 400 seeds), `blitz` about 3.8% score
@@ -2555,8 +2633,10 @@ ShouldFallFaster (rotation resets > lock resets + 15), input during a lost life.
   `movegen.rs::differential_random_boards_sweep` (1 000 000 cases), `versus.rs::throughput` and
   `zenith.rs::quick_play_throughput`, and bot `files.rs::weights_json_is_the_2026_12_08_result` (the shipped
   `weights.json` is exactly the 2026-12-08 result; expected to fail once the project is re-tuned).
-- `bench` rewrites the BENCH.md sections between its `<!-- movegen:start -->` / `<!-- bot:start -->` /
-  `<!-- levels:start -->` markers (text outside the markers is kept); `bench --help` lists its commands.
+- `bench movegen`, `bench bot` and `bench levels` rewrite the BENCH.md sections between their `<!-- movegen:start -->` /
+  `<!-- bot:start -->` / `<!-- levels:start -->` markers (text outside the markers is kept) and name the file before
+  they start; `bench` alone prints its help, like `bench --help`, and writes nothing (DECISION, 2026-12-24; before, it
+  ran the first two and rewrote BENCH.md unasked).
 - The tuner rewrites its own TUNING.md sections and `weights.json` members; its end-to-end tests call `tune::run` with
   argument lists split by a quote-aware splitter, because the project path may contain spaces.
 - Browser tests: `npm test` in `e2e/` runs `pretest` first (builds `tb.wasm`, the release arena server and the I5

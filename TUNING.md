@@ -282,7 +282,8 @@ quickplay` report means only, so these checks give no per-seed win rate for the 
 Mean win rate of the periodic checks (100 games each, `tune.log`), in blocks of ten consecutive checks:
 
 - `tetra-league-s2` was **still rising** when the cap ended it: 0.584 (iterations 25–250), 0.602, 0.630, 0.634, 0.671,
-  0.684, and 0.704 over its last five checks (iterations 1625–1825). A longer run would likely gain more.
+  0.684, and 0.704 over its last five checks (iterations 1625–1825). The run continued to iteration 2 250 showed no
+  gain all the same (*2026-12-15*, below).
 - `classic` rose slowly over its first 2 500 iterations (0.579 for iterations 25–250, 0.630 for 2275–2500), then
   levelled off (0.617, 0.616; its last two checks 0.710 and 0.670).
 - `blitz`: 0.610 over its first ten checks, 0.700 over its last three — too few checks (13) to call a trend.
