@@ -1,4 +1,6 @@
-// `bun start` as a child process against the stand-in (test/child.ts): terminal commands, Ctrl-C mid-game.
+// `bun start` as a child process against the stand-in (test/child.ts): terminal commands, Ctrl-C mid-game, and the
+// safeguard against a fault of bun's optimizing compiler (src/compiler.ts).
+import "./compiler";
 import { afterAll, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,29 +10,28 @@ import { makeAccount } from "./server";
 const TMP = mkdtempSync(join(process.env.ROOM_TMP ?? tmpdir(), "room-cli-"));
 afterAll(() => rmSync(TMP, { recursive: true, force: true }));
 const ROOM = resolve(import.meta.dir, "..");
+/** What a child gets of the environment: not the switch these tests run with. */
+const ENV = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" };
 
-function child(extra: string[], role = "bot") {
+function child(extra: string[], role = "bot", start = ["bun", "start", "--"]) {
   const a = makeAccount("standin-bot", role);
   const tokenFile = join(TMP, `token-${role}`);
   writeFileSync(tokenFile, a.token);
   chmodSync(tokenFile, 0o600);
   const log = join(TMP, `log-${role}-${Date.now()}.json`);
-  const p = Bun.spawn(
-    ["bun", "--preload", "./test/child.ts", "src/main.ts", "--room", "ABCD", "--token-file", tokenFile, ...extra],
-    {
-      cwd: ROOM,
-      stdin: "pipe",
-      stdout: "pipe",
-      stderr: "pipe",
-      env: {
-        PATH: process.env.PATH ?? "",
-        HOME: process.env.HOME ?? "",
-        CARGO_NET_OFFLINE: "true",
-        STANDIN_ROLE: role,
-        STANDIN_LOG: log
-      }
+  const p = Bun.spawn([...start, "--room", "ABCD", "--token-file", tokenFile, ...extra], {
+    cwd: ROOM,
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "pipe",
+    env: {
+      ...ENV,
+      CARGO_NET_OFFLINE: "true",
+      BUN_OPTIONS: "--preload=./test/child.ts", // reaches the program through `bun start` too
+      STANDIN_ROLE: role,
+      STANDIN_LOG: log
     }
-  );
+  });
   let text = "";
   const reader = (async () => {
     const dec = new TextDecoder();
@@ -101,4 +102,28 @@ test("a user account: stops before connecting, exit code 1", async () => {
   const log = JSON.parse(readFileSync(c.log, "utf8"));
   expect(log.commands).toEqual([]);
   expect(log.http).toEqual([`GET ch.tetr.io/api/users/${c.a.id}`]);
+}, 60_000);
+
+test("started the way `bun start` starts the program, the engine's fault does not show (stale-scope.js)", async () => {
+  const { start } = JSON.parse(readFileSync(join(ROOM, "package.json"), "utf8")).scripts;
+  const p = Bun.spawn(["sh", "-c", start.replace("src/main.ts", "test/stale-scope.js")], {
+    cwd: ROOM,
+    stdout: "pipe",
+    env: ENV
+  });
+  expect(await new Response(p.stdout).text()).toContain("wrong in 0 of 6000 calls (made in a loop), in 0 of 6000");
+  expect(await p.exited).toBe(0);
+}, 60_000);
+
+test("started without the switch: one sentence that names `bun start`, nothing read or opened", async () => {
+  // with its token, and with a token file that is missing, which it would say if it looked
+  for (const extra of [[], ["--token-file", join(TMP, "missing")]]) {
+    const c = child(extra, "bot", ["bun", "src/main.ts"]);
+    expect(await c.p.exited).toBe(2);
+    await c.reader;
+    expect(c.text()).toMatch(/^Start the bot .*"bun start -- --room ABCD --level b".*\.\n$/);
+    const log = JSON.parse(readFileSync(c.log, "utf8"));
+    expect(log.http).toEqual([]);
+    expect(log.commands).toEqual([]);
+  }
 }, 60_000);

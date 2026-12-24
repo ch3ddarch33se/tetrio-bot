@@ -1,4 +1,5 @@
 // Shared test setup: the project root, the bot program, a connector wired to the stand-in.
+import "./compiler";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { startTbp, type BotLink } from "../src/bot";

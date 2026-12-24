@@ -1,5 +1,6 @@
 // Garbage enters in the order it arrived, also when the confirms came in another order, and every part of an attack
 // counts as sent (src/garbage.ts).
+import "./compiler";
 import { expect, test } from "bun:test";
 import { GarbageQueue } from "@haelp/teto/src/engine/garbage/index.ts";
 import { Engine } from "@haelp/teto/engine";

@@ -30,10 +30,11 @@ for (const name of Object.keys(TABLE).filter((n) => n.startsWith("train-"))) {
       const player = { seed: 7919 * round, gameid: 1, username: "b", handling: { ...HANDLING } };
       const options = readyOptions(roomOptions("tetra league"), player);
       const e: any = Game.createEngine(options as any, 1, [{ gameid: 1 }, { gameid: 2 }] as any);
-      expect((await bot.rules({ tetrio_options: options, profile: name, seed: round })).type).toBe("ready");
+      // made before the wait: functions made after it may read the variables of an earlier round (NOTES.md §5b)
       let open: Promise<any> | null = null;
       const link = { ...bot, suggest: (start: any) => (open = bot.suggest(start)) } as BotLink;
       const p = new RoundPlayer(e, options, level, () => link, () => [], [2], () => {});
+      expect((await bot.rules({ tetrio_options: options, profile: name, seed: round })).type).toBe("ready");
       while (e.frame < ROUND && !e.toppedOut) {
         e.tick(p.tick(e.frame).keys);
         await open;
@@ -41,11 +42,11 @@ for (const name of Object.keys(TABLE).filter((n) => n.startsWith("train-"))) {
       }
       pieces += e.stats.pieces;
       frames += e.frame;
-      p.records.forEach((r, i) => {
+      p.records.forEach((r, i, all) => {
         if (r.time === undefined || r.lockFrame === undefined || i === 0) return;
         timed++;
         asked += r.time;
-        played += r.lockFrame - p.records[i - 1].lockFrame!;
+        played += r.lockFrame - all[i - 1].lockFrame!;
       });
       bot.stop();
     }

@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkBotAccount, DEFAULT_TOKEN_FILE, hideTokens, readToken, StopError } from "./account";
 import { startTbp, tbpBinary } from "./bot";
+import { optimizerOff } from "./compiler";
 import { guardFetch, guardSocket } from "./net";
 import { Connector, levelTable, resolveLevel } from "./room";
 
@@ -13,6 +14,11 @@ const USAGE = `Usage: bun start -- (--room <code> | --host) [--level <level>] [-
   --level <level>    d, c, b, a, s, ss, u, x or any level of profile.json (default b)
   --owner <name>     accept commands from this player's room chat ("!level c")
   --token-file <f>   the bot account's token (default ${DEFAULT_TOKEN_FILE})`;
+
+/** Printed instead of starting when bun runs with its optimizing compiler (compiler.ts). */
+const NEEDS_START =
+  'Start the bot in the folder room with "bun start -- --room ABCD --level b": ' +
+  "that turns off a part of bun that can make rare mistakes.";
 
 export interface Args {
   room?: string;
@@ -85,12 +91,13 @@ export interface RunDeps {
 export async function launch(args: Args, deps: RunDeps): Promise<Connector | null> {
   const { root } = deps;
   const out = (line: string) => deps.out(hideTokens(line));
-  let connector: Connector | null = null;
+  // in an object, not a variable: a function made before a wait may miss what is assigned after it (NOTES.md §5b)
+  const run: { connector?: Connector } = {};
   let closed = false;
   globalThis.fetch = guardFetch(globalThis.fetch, () => closed);
   const Guarded = guardSocket(
     globalThis.WebSocket,
-    (why) => void connector?.stop(1, `Stopping: ${why}.`),
+    (why) => void run.connector?.stop(1, `Stopping: ${why}.`),
     deps.reconnectPause
   );
   globalThis.WebSocket = Guarded;
@@ -102,7 +109,7 @@ export async function launch(args: Args, deps: RunDeps): Promise<Connector | nul
     const { username } = await checkBotAccount(id);
     out(`TETR.IO confirms ${username} as a bot account.`);
     const cmd = deps.botCommand ?? [await tbpBinary(root, out)];
-    connector = new Connector({
+    run.connector = new Connector({
       token,
       userId: id,
       room: args.room,
@@ -118,17 +125,21 @@ export async function launch(args: Args, deps: RunDeps): Promise<Connector | nul
         Guarded.closeAll();
       }
     });
-    await connector.connect();
-    return connector;
+    await run.connector.connect();
+    return run.connector;
   } catch (e: any) {
     // a library error may quote a request: only its first line is shown
     out(e instanceof StopError ? e.message : `Stopped: ${String(e?.message ?? e).split("\n")[0]}`);
-    await connector?.stop(1);
+    await run.connector?.stop(1);
     return null;
   }
 }
 
 async function main(): Promise<number> {
+  if (!optimizerOff()) {
+    console.log(NEEDS_START);
+    return 2;
+  }
   const args = parseArgs(process.argv.slice(2));
   const out = (line: string) => console.log(hideTokens(line));
   if (typeof args === "string") {

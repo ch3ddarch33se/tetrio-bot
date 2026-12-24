@@ -1,9 +1,10 @@
-// A fault of JavaScriptCore, the engine of bun 1.3.11, without anything of ours: `bun test/stale-scope.js` (7 s, not
-// part of `bun test`; exit code 1 while the fault is there). After an `await` of more than 5 s an async function may
-// leave its inner functions with old values of its variables: a full garbage collection drops the code of a function
-// that is not running once it is 5 s old, the code is built again with new records of its scopes, and the optimizing
-// compiler goes on trusting the old ones (NOTES.md §5b). Right with WAIT=1000, with BUN_JSC_useDFGJIT=0 (no optimizing
-// compiler) and with BUN_JSC_forceCodeBlockLiveness=1 (code is not dropped).
+// A fault of JavaScriptCore, the engine of bun 1.3.11, without anything of ours: `bun test/stale-scope.js` (7 s; exit
+// code 1 while the fault is there). cli.test.ts runs it the way `bun start` starts the program, where the fault must
+// not show. After an `await` of more than 5 s an async function may leave its inner functions with old values of its
+// variables: a full garbage collection drops the code of a function that is not running once it is 5 s old, the code
+// is built again with new records of its scopes, and the optimizing compiler goes on trusting the old ones (NOTES.md
+// §5b). Right with WAIT=1000, with BUN_JSC_useDFGJIT=0 (no optimizing compiler) and with
+// BUN_JSC_forceCodeBlockLiveness=1 (code is not dropped).
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const WAIT = Number(process.env.WAIT ?? 5500);
 
