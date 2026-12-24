@@ -159,9 +159,9 @@ const TRAINING: [&str; 8] = [
     "train-d", "train-c", "train-b", "train-a", "train-s", "train-ss", "train-u", "train-x",
 ];
 
-/// L1 and L3: how often a training level gives up each kind of chance stays within its bounds: four lines seldom at any
-/// level (nobody leaves an open well again and again), T-spins seldom from `train-a` up (below, people mostly do not see
-/// them), spins of other pieces freely; only the two lowest levels let things go in danger too.
+/// L1 and L3: how often a training level gives up each kind of chance stays within its bounds: four lines seldom at
+/// any level (nobody leaves an open well again and again), T-spins seldom from `train-a` up (below, people mostly do
+/// not see them), spins of other pieces freely; only the two lowest levels let things go in danger too.
 #[test]
 fn training_levels_give_up_chances_within_their_bounds() {
     let bounds = [
@@ -826,10 +826,10 @@ fn training_levels_keep_their_pps_for_two_minutes_with_reasoned_pauses() {
 }
 
 /// The acceptance of A4, L6 and L7 over at least 20 000 pieces per level at its own budget: the pace of the first two
-/// minutes; slow pieces with a reason; a T-spin or an all clear on offer makes the bot stop as often when it takes it as
-/// when it gives it up (within 3 standard errors); from `train-b` up at most 60 % of the slow pieces are ones at which
-/// something is let go. Slow (minutes in release): `cargo test --release -p tb-bot --test human -- --ignored --nocapture
-/// pauses_have`.
+/// minutes; slow pieces with a reason; a T-spin or an all clear on offer makes the bot stop as often when it takes it
+/// as when it gives it up (within 3 standard errors); from `train-b` up at most 60 % of the slow pieces are ones at
+/// which something is let go. Slow (minutes in release): `cargo test --release -p tb-bot --test human -- --ignored
+/// --nocapture pauses_have`.
 #[test]
 #[ignore]
 fn pauses_have_a_reason_over_20_000_pieces() {

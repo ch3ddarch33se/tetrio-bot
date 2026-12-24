@@ -237,11 +237,11 @@ pub struct Decision {
 }
 
 /// Decision difficulty in [0, 1] (NOTES.md §3.6): 1 when the two best moves are as good as equal (closeness at least
-/// `CLOSE_CALL`), else a weighted sum of 0.25 × the keys beyond the first two (4 or more count fully), 0.2 for a tuck or
-/// spin, 0.1 for a hold, 0.2 for a newly covered cell and 0.25 × closeness, where closeness = 1 − (best − alternative) /
-/// (best − median), clamped to [0, 1]: 0 when the best move is as far above the next best as above the median one, 1
-/// when the next best scores as well or every root move scores the same, 0 without an alternative. Score differences
-/// enter only as a ratio, so the weights' scale does not matter.
+/// `CLOSE_CALL`), else a weighted sum of 0.25 × the keys beyond the first two (4 or more count fully), 0.2 for a tuck
+/// or spin, 0.1 for a hold, 0.2 for a newly covered cell and 0.25 × closeness, where closeness = 1 − (best −
+/// alternative) / (best − median), clamped to [0, 1]: 0 when the best move is as far above the next best as above the
+/// median one, 1 when the next best scores as well or every root move scores the same, 0 without an alternative. Score
+/// differences enter only as a ratio, so the weights' scale does not matter.
 pub fn difficulty(d: &Decision) -> f32 {
     let extra = (d.keys.saturating_sub(2).min(4)) as f32 / 4.0;
     let close = match d.alternative {

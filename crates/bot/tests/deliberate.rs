@@ -506,9 +506,9 @@ fn some_levels_let_things_go_in_danger_where_it_does_no_harm() {
     assert!(chances >= 10 && skims >= 10 && none >= 50 && due >= 30);
 }
 
-/// L6: a pause belongs to the position, not to what the bot does there. Whatever is let go, the difficulty is the one of
-/// the same bot that lets nothing go, so are the time and the hover (moves of as many keys: the time leaves room for
-/// them); with a T-spin or an all clear on offer it is the hardest.
+/// L6: a pause belongs to the position, not to what the bot does there. Whatever is let go, the difficulty is the one
+/// of the same bot that lets nothing go, so are the time and the hover (moves of as many keys: the time leaves room
+/// for them); with a T-spin or an all clear on offer it is the hardest.
 #[test]
 fn a_pause_tells_nothing_about_what_is_played() {
     let base = level("train-a");
@@ -556,15 +556,15 @@ fn a_pause_tells_nothing_about_what_is_played() {
         }
     }
     println!(
-        "let go: four lines, T-spins and all clears, spins, placements, skims, blows {n:?}, {same} with as many keys as \
-         the best move; {hard} T-spins and all clears on offer"
+        "let go: four lines, T-spins and all clears, spins, placements, skims, blows {n:?}, {same} with as many keys \
+         as the best move; {hard} T-spins and all clears on offer"
     );
     assert!(n[..5].iter().all(|&x| x >= 8) && n[5] >= 1, "{n:?}");
     assert!(same >= 50 && hard >= 30, "{same} {hard}");
 }
 
-/// L8: while the bot goes for a finishing blow nothing else is let go. At every rate 1 but that of the blows (0) it plays
-/// its best at every position with a kill on; at rate 1 for the blows too what it lets go there is only ever a
+/// L8: while the bot goes for a finishing blow nothing else is let go. At every rate 1 but that of the blows (0) it
+/// plays its best at every position with a kill on; at rate 1 for the blows too what it lets go there is only ever a
 /// `Missed::Finish`.
 #[test]
 fn a_finishing_blow_is_given_up_only_as_one() {
@@ -608,8 +608,8 @@ fn a_finishing_blow_is_given_up_only_as_one() {
     );
 }
 
-/// L8: in 40 Lines no chance exists: a training level that would give up every one of them reports none over whole races,
-/// though it scores some that count elsewhere.
+/// L8: in 40 Lines no chance exists: a training level that would give up every one of them reports none over whole
+/// races, though it scores some that count elsewhere.
 #[test]
 fn nothing_is_a_chance_in_40_lines() {
     let rules = Arc::new(preset("40l").unwrap());
