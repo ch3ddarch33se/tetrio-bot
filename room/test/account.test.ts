@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launch, parseArgs, type Args } from "../src/main";
 import {
-  checkBotAccount, DEFAULT_TOKEN_FILE, hideTokens, plain, readToken, StopError, tokenAccount
+  cause, checkBotAccount, DEFAULT_TOKEN_FILE, hideTokens, plain, readToken, StopError, tokenAccount
 } from "../src/account";
 import { allowedUrl, guardFetch } from "../src/net";
 import { ROOT, TBP, bots } from "./helpers";
@@ -255,6 +255,32 @@ test("a room is named by its code or by its link", () => {
 test("a text of the server's cannot steer the terminal", () => {
   expect(plain("\u001b[2J\u001b[1;31mred\u001b[0m\r\nnext\u0007\u009b5m")).toBe("red\nnext5m");
   expect(plain(undefined)).toBe("");
+});
+
+test("the cause of a failed connection: no address, no query string, nothing like a token", () => {
+  const { token } = makeAccount("somebody", "user");
+  const opaque = "kJ4x0fQ9-aBcD_77zZpLm2";
+  const failed = "WebSocket connection failed: Failed to connect";
+  const cases: [string, string][] = [
+    ["Connection error: WebSocket connection to 'wss://tetr.io/ribbon/abc' failed: Failed to connect", failed],
+    [`Connection error: Error: WebSocket connection to 'wss://a.tetr.io/r?t=${token}' failed: Failed to connect\n at x`,
+      failed],
+    ["Connect error: Error: blocked: a.example is not a tetr.io host", "blocked: a.example is not a tetr.io host"],
+    ["  [1] Error: connect ECONNREFUSED 104.20.1.2:443", "connect ECONNREFUSED"],
+    [`Connection error: refused for ${token}`, "refused for"],
+    [`Connection error: the server refused ${opaque}, protocol error`, "the server refused, protocol error"],
+    [`Connection error: Expected 101 status code for /ribbon/abc?token=${opaque}&x=1`,
+      "Expected 101 status code for /ribbon/abc"],
+    ["Connection error: ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION", "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION"],
+    ["Connection error: \u001b[31mred\u0007", "red"],
+    ["Aggregated Connect Errors:", ""],
+    ["Connection error: ", ""]
+  ];
+  for (const [text, expected] of cases) {
+    expect(cause(text)).toBe(expected);
+    for (const secret of [...token.split("."), opaque, "://"]) expect(cause(text)).not.toContain(secret);
+  }
+  expect(cause("Connection error: " + "word ".repeat(100)).length).toBeLessThanOrEqual(200);
 });
 
 describe("no network", () => {

@@ -1,2 +1,11 @@
+# Bun never fetches a package by itself while a program runs (its default, when node_modules is missing): the client
+# library comes from `bun install --frozen-lockfile` and from nowhere else (src/library.ts checks that it is there).
+[install]
+auto = "disable"
+
+# `bun start` does not repeat its command line: a token typed there by mistake would be shown.
+[run]
+silent = true
+
 [test]
 preload = ["./test/compiler.ts", "./test/preload.ts"]

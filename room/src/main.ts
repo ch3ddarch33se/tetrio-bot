@@ -5,8 +5,9 @@ import { fileURLToPath } from "node:url";
 import { checkBotAccount, DEFAULT_TOKEN_FILE, hideTokens, readToken, StopError } from "./account";
 import { startTbp, tbpBinary } from "./bot";
 import { optimizerOn } from "./compiler";
+import { libraryMissing } from "./library";
 import { guardFetch, guardSocket } from "./net";
-import { Connector, levelTable, resolveLevel } from "./room";
+import type { Connector } from "./room"; // the type only: room.ts loads the client library, `launch` loads room.ts
 
 const USAGE = `Usage: bun start -- (--room <code> | --host) [--level <level>] [--owner <name>] [--token-file <file>]
   --room <code>      join this custom room (its code, or its link https://tetr.io/#CODE)
@@ -85,6 +86,8 @@ export interface RunDeps {
   /** Pause unit of the reconnect guard (ms). */
   reconnectPause?: number;
   chatGap?: number;
+  /** Is given the connector before it connects. */
+  created?: (c: Connector) => void;
 }
 
 /** Checks the token and the account, then signs in and enters the room. Null when it stopped before connecting. */
@@ -102,6 +105,7 @@ export async function launch(args: Args, deps: RunDeps): Promise<Connector | nul
   );
   globalThis.WebSocket = Guarded;
   try {
+    const { Connector, levelTable, resolveLevel } = await import("./room");
     if (!resolveLevel(args.level, levelTable(root))) {
       throw new StopError(`Unknown level "${args.level}". Levels: ${Object.keys(levelTable(root)).join(", ")}.`);
     }
@@ -125,6 +129,7 @@ export async function launch(args: Args, deps: RunDeps): Promise<Connector | nul
         Guarded.closeAll();
       }
     });
+    deps.created?.(run.connector);
     await run.connector.connect();
     return run.connector;
   } catch (e: any) {
@@ -147,14 +152,30 @@ async function main(): Promise<number> {
     out(args);
     return 2;
   }
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const c = await launch(args, { root, out });
-  if (!c) return 1;
+  const room = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  const missing = libraryMissing(room);
+  if (missing) {
+    out(missing);
+    return 2;
+  }
+  let end!: (code: number) => void;
+  const ended = new Promise<number>((r) => (end = r));
+  const leaveOn = (c: Connector, signal: string, why: string) =>
+    process.on(signal, () => void c.stop(0, `${why}: leaving the room.`));
+  const created = (c: Connector) => {
+    // from here on, and not only when `launch` has returned: a signal may come while the bot enters the room
+    leaveOn(c, "SIGINT", "Ctrl-C");
+    leaveOn(c, "SIGTERM", "Stopped");
+    leaveOn(c, "SIGHUP", "The terminal was closed");
+    void c.finished.then(end);
+  };
+  const c = await Promise.race([launch(args, { root: resolve(room, ".."), out, created }), ended]);
+  if (c === null) return 1;
+  if (typeof c === "number") return c;
   const rl = createInterface({ input: process.stdin });
   rl.on("line", (line) => {
     if (line.trim()) void c.command(line, "terminal").then((reply) => reply && out(reply));
   });
-  process.on("SIGINT", () => void c.stop(0, "Ctrl-C: leaving the room."));
   const code = await c.finished;
   rl.close();
   return code;

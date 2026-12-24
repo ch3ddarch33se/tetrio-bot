@@ -15,14 +15,16 @@ the connector, Rust (https://rustup.rs) builds the bot. Each of the two pages sh
    terminal window, so that it finds them.
 2. Go to this folder: `cd ~/"Tetrio Bot/room"`. The quotation marks are needed because the folder's name has a space;
    if the project is somewhere else, type `cd `, drag the folder `room` onto the terminal and press Return.
-3. Fetch the client library, once: `bun install --frozen-lockfile`
+3. Fetch the client library, once: `bun install --frozen-lockfile`. Without it, or with another version of it, the
+   program names this command and stops: it never fetches the library by itself.
 4. Save the bot account's token (section *The token*), once.
 5. In TETR.IO, with your own account, make a room: MULTIPLAYER, CUSTOM GAME, a private room. Its code is what follows
    the `#` in its link: `https://tetr.io/#ABCD` is room ABCD.
-6. In the terminal: `bun start -- --room ABCD --level b`. The first start builds the bot, which takes a minute. When it
-   says `Joined room ABCD.` the bot is in your room.
+6. In the terminal: `bun start -- --room ABCD --level b`. The first start builds the bot, which takes a minute; that
+   build fetches the Rust packages it needs from crates.io (`Cargo.lock` names 34), once, unless they are cached. When
+   the program says `Joined room ABCD.` the bot is in your room.
 7. Press START in the room. After each round the terminal shows how the bot did.
-8. To stop, press Ctrl-C in the terminal: the bot leaves the room.
+8. To stop, press Ctrl-C in the terminal: the bot leaves the room. Closing the terminal's window does the same.
 
 ## A bot account, or nothing
 
@@ -42,14 +44,15 @@ Note: the client library itself files a report to TETR.IO when an account that i
 
 The token is what the browser keeps to stay signed in. Whoever has it can use the account: show it to nobody.
 
-1. Sign in to https://tetr.io as the bot account in a browser (a private window keeps your own account signed in).
+1. Sign in to https://tetr.io as the bot account in Chrome, Edge or Firefox: the steps with the console are written for
+   these three. (A private window keeps your own account signed in.)
 2. Open the browser's console on that page: Option-Command-J in Chrome and Edge, Option-Command-K in Firefox. At the
    first paste the browser may ask you to type `allow pasting`: type it by hand and press Return.
 3. Enter `copy(localStorage.userToken)`: it copies the token. (The storage key comes from the third-party document
    above; it was not checked here.)
-4. In the terminal (on a Mac): `mkdir -p ~/.config/tetrio-bot && pbpaste > ~/.config/tetrio-bot/token`
-5. Then `chmod 600 ~/.config/tetrio-bot/token`, so that only you can read it, and `pbcopy < /dev/null`, which takes it
-   out of the clipboard.
+4. In the terminal (on a Mac): `(umask 077; mkdir -p ~/.config/tetrio-bot && pbpaste > ~/.config/tetrio-bot/token)`.
+   It saves the token in a file that only you can read, from the start.
+5. Then `pbcopy < /dev/null`, which takes the token out of the clipboard.
 
 The program reads `~/.config/tetrio-bot/token`, or the file given with `--token-file`. It refuses a file that others
 can read (and prints the `chmod` command that fixes it) and a file inside the project. It never prints the token, logs
@@ -70,7 +73,7 @@ stays off whatever version of bun you have, because that costs little.
 
 If the program says that bun did not switch its optimizing compiler off although you used `bun start`, your version of
 bun no longer has that switch. Install the version this was tested with, 1.3.11:
-`curl -fsSL https://bun.sh/install | bash -s "bun-v1.3.11"` (not tried here), then open a new terminal window.
+`curl -fsSL https://bun.com/install | bash -s "bun-v1.3.11"` (not tried here), then open a new terminal window.
 
 Options: `--room <code>` or `--host`; `--level <level>` (default `b`); `--owner <name>`: the player whose chat
 commands it accepts; `--token-file <file>`.
@@ -85,12 +88,14 @@ Chat from anyone else is ignored. Replies to chat commands go to the chat, at mo
 | `level <d\|c\|b\|a\|s\|ss\|u\|x>` | play at this level from the next round (any level of `profile.json` works too) |
 | `game <preset>` | host only: league, league1, classic, arcade, delays, quickplay, 4wide, royale, bombs, default |
 | `start` | start the game (host only) |
-| `sit` / `play` | go to the spectators / back to the players |
+| `sit` / `play` | go to the spectators / back to the players (or the reason why the bot cannot play here) |
 | `leave` | leave the room and stop |
 | `help` | list the commands |
 | `quit` | stop (terminal only) |
 
-Ctrl-C leaves the room and closes the connection.
+Every `game` is complete: nothing of the one before it stays. If the bot sits out, the terminal says why after each.
+
+Ctrl-C leaves the room and closes the connection; so does closing the terminal's window.
 
 ## Levels
 
@@ -113,7 +118,7 @@ what the bot lets go on purpose. Any other level name of `profile.json` works to
   then the bot is asked again, then a plain drop is played.
 - With three or more players it sets the bot's targeting: eliminations when it sees a finishing blow, else even.
 - It spectates the opponents and gives the bot only what a player sees: the board, hold, the previews, the garbage
-  bar and the opponents' boards; never the rest of the queue.
+  bar and the opponents' boards; never the rest of the queue, the game's seed or anybody's name.
 - After each round it prints the result and series score, PPS, APM, VS and what the bot let go, for example
   "Let go: 3 T-spins, 1 quad; 2 weak placements; 5 early line clears."
 - If the bot program stops or does not answer for 3 s, it is started again, once per round; the second time the bot
@@ -126,8 +131,11 @@ what the bot lets go on purpose. Any other level name of `profile.json` works to
   shown and the program stops.
 - **What TETR.IO refuses** (joining, starting, a seat) is shown in its own words. A join without an answer ends after 10
   s, any other request after 5 s.
-- **No seat**: in a full room the bot watches, says so, and takes the next free seat. If the host moves it to the
-  spectators, it stays there until `play`.
+- **No seat**: in a full room the bot watches, says so, and takes the next free seat. If somebody moves it to the
+  spectators, it stays there until it is moved back or you type `play`. When it sits out for a reason of its own
+  (settings it cannot play, a moderator's warning, your `sit`), moving it back does not help: it leaves again and says
+  why in the chat, once.
+- **No connection**: the line `Stopped: ...` gives the cause as far as the library knows it.
 - **A lost connection** is tried again at most 3 times, after growing pauses; then the program stops. In a round the bot
   plays on meanwhile and sends the missing keys when it is back. Whether TETR.IO accepts that was not tested.
 

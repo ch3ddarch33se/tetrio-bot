@@ -2030,16 +2030,26 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
   // src: https://tetr.io/about/api/ (users endpoint, roles); bot-account rules: the third-party 2022 document
   // https://github.com/lemoncove/tetrio-bot-docs, not an official page.
 - **Token.** From `~/.config/tetrio-bot/token` or `--token-file`; refused when others may read it (mode & 077, the
-  message gives the `chmod 600` command), when it resolves (links followed) inside the project, or when it is not
-  three base64url parts with a 24-hex `sub`. It is passed to the library only; no message, log, environment variable
-  or argument holds it (`--token` is refused). Every printed line and every chat line goes through `hideTokens`: a
-  token typed in the wrong place (as a room, a level, a file name) is not repeated. No password sign-in.
+  message gives the `chmod 600` command), when it resolves (links followed) inside the project, or when it is not three
+  base64url parts with a 24-hex `sub`. It is passed to the library only; no message, log, environment variable or
+  argument holds it (`--token` is refused). Every printed line and every chat line goes through `hideTokens`: a token
+  typed in the wrong place (as a room, a level, a file name) is not repeated. Nor does bun repeat it: it prints a
+  script's command line before it runs it, which `[run] silent` in `bunfig.toml` turns off (since 2026-12-24). No
+  password sign-in.
 - **Network.** `main.ts` wraps `fetch` and `WebSocket`: only https / wss to `tetr.io` and its subdomains, and nothing
   once the connector has stopped (the library keeps retrying for a while after it was shut down, asking for the
   ribbon endpoint each time). `Client` is imported from the package's source path: the package entry point asks
   registry.npmjs.org for a newer version on import (`src/index.ts`). JSON transport only; the connector sends only
   what the library's own methods send (room join / create / leave / chat / setconfig / start / bracket switch, game
   frames, spectating).
+- **No package is fetched by itself.** Where a program's packages are missing bun fetches them while it loads the
+  program, and not the pinned version but the newest: 4.2.9 of the library, before a line of ours had run (seen with a
+  registry stub, 2026-12-24). `[install] auto = "disable"` in `bunfig.toml` turns that off. `main.ts` loads `room.ts`,
+  and with it the library, only after `library.ts` has found it in `node_modules` in the version that `bun.lock` pins
+  (4.2.8, the only one tested); otherwise one sentence names `bun install --frozen-lockfile` (exit code 2). So a start
+  from another folder, where bun does not read `bunfig.toml`, fetches nothing either.
+- **Leaving.** Ctrl-C, SIGTERM and SIGHUP (the terminal's window was closed) leave the room and close the connection,
+  exit code 0, from the moment the connector exists: also while it signs in or enters the room.
 - **Reconnects.** The library reconnects by itself (up to 20 tries, 5 + 100·n ms). DECISION: the socket guard allows
   3 tries per lost connection, no sooner than 2, 6 and 14 s after the loss, then the connector stops; a socket that
   opens ends the outage. The same holds for a first connection that fails (until 2026-12-24 it was tried 11 times in
@@ -2057,18 +2067,35 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
 - **What TETR.IO says.** The library's `logging` stays `"none"` (its log would mix with the program's lines), and the
   connector listens itself, from the first message of the sign-in on (`Ribbon.create` is wrapped for that): a
   moderator's warning, silence and lift, the reason of `kick` and `nope`, and every notification are printed, without
-  control characters. After a warning the bot stops at once, goes to the spectators and plays again only after `play`
-  in the terminal (the owner's chat cannot do it); while silenced it writes nothing in the chat.
-  src: `classes/ribbon/index.ts` `#runMessage`, `types/events/in/staff.ts`
+  control characters. After a warning the bot stops at once, goes to the spectators and plays again only after `play` in
+  the terminal (the owner's chat cannot do it); while silenced it writes nothing in the chat. Why a first connection
+  fails is in the library's event `client.ribbon.error` only, which comes with `logging` "none" too: its first line is
+  added to "Stopped: Failed to connect: Connection timeout", without addresses, query strings and anything like a token
+  (`cause` in `account.ts`).
+  src: `classes/ribbon/index.ts` `#runMessage`, `#onError`, `types/events/in/staff.ts`
 - **Requests.** The library waits for ever for an answer and fails only on a notification of type "err"
   (`classes/client/index.ts` `wrap`). DECISION: signing in may take 20 s, entering a room 10 s, any other request 5 s;
   a notification of type "err" or "deny" ends the request with the server's own words.
 - **The seat.** Whoever finds no seat on joining (a full room) is told so, and the bot takes the next free one in the
   lobby; a refused seat is asked for again only when the number of players changes. Moved to the spectators by somebody
-  else, it stays there until `play`.
-- **Chat.** At most one line per 2 s, at most 5 waiting (more are dropped). Commands from the chat only from
-  `--owner`, with a leading `!`; any other chat is ignored. Lines: command replies, and one line when the bot sits out
-  (a later reason goes to the terminal only).
+  else, it stays there until it is moved back or `play` is typed. When it sits out for a reason of its own (settings it
+  cannot play, a moderator's warning, `sit`, a bot program that keeps stopping), nobody else can bring it back: moved to
+  the players it leaves again and says why. `room.update.bracket` does not tell who moved a player, so the owner's own
+  move counts as somebody else's. `play` looks at the settings first and answers with the reason if they are not
+  playable; the bot then comes back when they are.
+- **Chat.** At most one line per 2 s, at most 5 waiting (more are dropped). Commands from the chat only from `--owner`,
+  with a leading `!`; any other chat is ignored. Lines: command replies, and one line when the bot sits out for
+  settings. A later reason goes to the terminal only; it is told, as those of `sit` and of a warning, when somebody
+  moves the bot back. Each reason once, until the bot plays again.
+- **Games** (`games.ts`). A preset of the library lists only some settings, and the library sends only those
+  (`Room.usePreset`): of the 59 that some preset lists 16 are missing in others, and 37 of the 90 ordered pairs gave
+  another game than the second alone (`league`, then `quickplay`: B2B charging stayed on). After `royale` the bot could
+  play none. Now `game` sends all of them: the preset's value, else the default. DECISION on the defaults: those that
+  the library's source has (its presets for league season 1, enforced delays and classic; a garbage cap of 0 is none);
+  for `messiness_change`, `garbagequeue`, `garbagetargetbonus`, `garbageare` and `garbageattackcap`, of which it has
+  only names and types, those of TETR.IO's own list (§2.8). The player limit and the music, which three presets set,
+  have no default: the next game gives the room its own back. Not known: whether tetr.io resets such options itself;
+  then nothing is lost. After each `game` the terminal says again why the bot sits out, if it does.
 - **Handling** (sent at sign-in). DECISION: arr 0, das 2, dcd 0, sdf 20, safelock off, cancel off, may20g on, irs /
   ihs off. arr 0 puts a held shift at the wall at once after das; das 2 fits `das_left` / `das_right` into the
   shortest gap between key times (3 frames); a tap is held 0.1 frame (one cell); sdf 20 makes one soft-drop subframe
@@ -2113,26 +2140,29 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
   bot's target where the room allows manual targeting, else eliminations while a finishing blow is on, else even; at
   most one change per 30 frames (the client's cooldown, §2.7). DECISION: no payback, which needs to know who targets
   the bot. With one opponent nothing is sent but the library's own first message ("even").
-- **Rules each round.** `rules` carries the round's options as `tetrio_options` (TBP extension, `tbp.rs`): imported
-  like `RuleConfig::from_tetrio_options`, but unknown options are ignored and listed in `ready.ignored`; the connector
-  prints one warning naming them (not `presets`, the preset's name). DECISION: `seed` is a new random number each
-  round (the same one if the program is restarted in the round). The bot draws its deliberate mistakes and the wander
-  of its pace from its seed, the piece number and the frame (`mistake_due`, `chance_missed`, `drift_noise`), so with
-  the program's constant seed every round let the same pieces go: at `train-x` 16 of 510 pieces in 17 rounds, and 9.4
-  % too quick; with a new seed each round 119 of 713 pieces in 17 rounds, and 0.9 % too slow. The game's own seed is
-  not used: no player sees it.
+- **Rules each round.** `rules` carries the round's options as `tetrio_options` (TBP extension, `tbp.rs`), without
+  `seed`, `username` and `gameid`: the hidden queue follows from the seed, and the program needs none of them (14
+  suggestions were the same with the seed, with another and with none). They are imported like
+  `RuleConfig::from_tetrio_options`, but unknown options are ignored and listed in `ready.ignored`; the connector prints
+  one warning naming them (not `presets`, the preset's name). DECISION: `seed` is a new random number each round (the
+  same one if the program is restarted in the round). The bot draws its deliberate mistakes and the wander of its pace
+  from its seed, the piece number and the frame (`mistake_due`, `chance_missed`, `drift_noise`), so with the program's
+  constant seed every round let the same pieces go: at `train-x` 16 of 510 pieces in 17 rounds, and 9.4 % too quick;
+  with a new seed each round 119 of 713 pieces in 17 rounds, and 0.9 % too slow. The game's own seed is not used and not
+  sent.
 - **Pace.** The connector plays the times the bot gives (0.02 % off over the 5 307 timed pieces of the first long run
   below, 0.00 % over the 2 154 of the second; no key more than a frame late). Whether those times come to the `pps` of
   `profile.json` is the level's matter. `test/pace.test.ts` checks it for all eight training levels as a room plays
   them: through the round player on the library's engine, offline (the bot's answers take no frames, so the load of the
   machine does not count), rounds of two minutes without garbage, 1 000 pieces a level, within 5 %. With the final bot
-  (2026-12-24; standard error about 1 %): `train-d` +0.2 %, `-c` +2.6 %, `-b` +2.8 %, `-a` +3.1 %, `-s`
-  −0.7 %, `-ss` −0.1 %, `-u` −3.4 %, `-x` −2.9 %. `pps` is the pace of the first two minutes (§3.6); later gravity
-  forces the pieces and the pace grows. From the fourth minute on a room is quicker than the arena: in a room the piece
-  falls from the moment it appears, the arena holds it at the spawn until the bot looks, so with fast gravity it lands
-  sooner and leaves less time (`self_lock_cap`). In the fourth and the sixth minute of calm rounds (60 per level, played
-  as in that test): `train-d` 0.90 and 1.16 pieces per second against 0.71 and 0.80 in the arena, `train-c` 1.09 and
-  1.41 against 0.94 and 1.01.
+  (2026-12-24; standard error about 1 %): `train-d` +0.2 %, `-c` +2.6 %, `-b` +2.8 %, `-a` +3.1 %, `-s` −0.7 %, `-ss`
+  −0.1 %, `-u` −3.4 %, `-x` −2.9 %. `pps` is the pace of the first two minutes (§3.6); later gravity forces the pieces
+  and the pace grows. From the fourth minute on a room is quicker than the arena: in a room the piece falls from the
+  moment it appears, so with fast gravity it soon lies on the stack and leaves less time (`self_lock_cap`). The arena
+  holds a bot seat's piece at its spawn until the bot's first key: gravity does not act on it there at all. Pieces per
+  second in the minutes 4, 5, 6 and 7 of calm rounds (review of 2026-12-24; 24 rounds a level, played as in that test;
+  in the arena 40): `train-d` 0.92, 1.14, 1.17 and 1.20 in a room, 0.69, 0.76, 0.82 and 0.86 in the arena; `train-c`
+  1.08, 1.28, 1.42 and 1.43 against 0.92, 0.98, 1.03 and 1.08.
 - **Which settings are played.** The keys are planned on the library's engine, so the bot plays only settings which
   that engine plays as the game does. `src/limits.ts` lists every setting our importer reads with the values that are
   played, and `test/settings.test.ts` proves the list: it plays games on the library's engine with every value, alone
@@ -2163,9 +2193,9 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
   generation*).
   In the lobby the bot switches to the spectators, names the setting and comes back when it changes. The lobby may
   leave options out (the library's note on `room.options`): what is missing there is no reason to sit out, and a round
-  refused by the full options of `game.ready` keeps the bot out until the lobby's options change. Of the library's
-  presets, default, both Tetra League ones, quickplay and 4wide are played. An option our importer does not know is
-  ignored with a warning line (DECISION): whether it changes the game cannot be told.
+  refused by the full options of `game.ready` keeps the bot out until the lobby's options change or `play` is typed. Of
+  the library's presets, default, both Tetra League ones, quickplay and 4wide are played. An option our importer does
+  not know is ignored with a warning line (DECISION): whether it changes the game cannot be told.
 - **What it let go** (the line after each round) counts `move_info.missed`; a finishing blow is let go by one decision,
   move after move, so moves in a row that report it count once, as in the arena ("1 finishing attack", for the reason
   given there).
@@ -2201,14 +2231,20 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
 
 Tests (`cd room && bun run test`; plain `bun test` says so and stops, see `trouble.test.ts` below; no network:
 `test/preload.ts` replaces `fetch` and `WebSocket` so that any real host fails, and one test checks that it does):
-- `account.test.ts`: roles user, anon, banned, halfmod, "Bot", "bots", an unknown account, HTTP 500, no network,
-  answers of another shape, a time-out: no socket and no request to tetr.io; a bot signs in and the library files no
-  report; token file missing, readable by others, inside the project (also through a link), malformed; the token in
-  no output, wherever it was typed; a room named by its link; no control characters from the server's texts.
-- `cli.test.ts`: `bun start` as a child process against the stand-in: terminal commands, Ctrl-C leaves the room and
-  closes the connection, `quit`, a user account (exit code 1, only the public-API request). The safeguard described
-  under `trouble.test.ts`: `stale-scope.js`, started as `bun start` starts the program, gives no wrong answer; the
-  program started without the switch, or with it in vain, prints the sentence for that and has read and opened nothing.
+- `account.test.ts`: roles user, anon, banned, halfmod, "Bot", "bots", an unknown account, HTTP 500, no network, answers
+  of another shape, a time-out: no socket and no request to tetr.io; a bot signs in and the library files no report;
+  token file missing, readable by others, inside the project (also through a link), malformed; the token in no output,
+  wherever it was typed; a room named by its link; no control characters from the server's texts; the cause of a failed
+  connection without addresses, query strings and tokens.
+- `cli.test.ts`: `bun start` as a child process against the stand-in: terminal commands, Ctrl-C, SIGTERM, SIGHUP and a
+  closed terminal window leave the room and close the connection, Ctrl-C during the sign-in, `quit`, a user account
+  (exit code 1, only the public-API request). A copy without the library, and with another version: one sentence, and a
+  registry on 127.0.0.1 is asked for nothing. A token on the command line is in no output. The safeguard described under
+  `trouble.test.ts`: `stale-scope.js`, started as `bun start` starts the program, gives no wrong answer; the program
+  started without the switch, or with it in vain, prints the sentence for that and has read and opened nothing.
+- `games.test.ts`: all 90 ordered pairs of games on the library's tables: the second is the same as alone; on the
+  stand-in one game after another: each playable one is played, and the reason to sit out is said again after each
+  other.
 - `room.test.ts`: a room that is not custom is left at once (join, leave, nothing else); unsupported settings: sit
   out, one line, back when they change; an option only `game.ready` shows; each library limit named; unknown options:
   one warning; every command from the owner's chat (as host), the same text from another player and chat without `!`
@@ -2219,10 +2255,12 @@ Tests (`cd room && bun run test`; plain `bun test` says so and stops, see `troub
   sent).
 - `trouble.test.ts`: a moderator's warning in a round and during the sign-in, a silence and its lift, `kick` and `nope`
   with their reasons, a token that is not accepted; joining, hosting and each command refused or not answered; a full
-  room, a freed seat, a refused one, being moved by the host; a bot program that hangs in a round, between two, and
-  twice; pieces without a plan; the winner with and without `game.advance`, a round whose end was not heard; the
-  connection lost twice in a round (same boards on both sides afterwards); a move to another worker while joining; no
-  connection at the sign-in; no network at all.
+  room, a freed seat, a refused one; moved out and back by somebody else (it plays, also when the round starts at once);
+  moved back while it sits out for a reason of its own (it leaves again, one chat line); `play` in a room it cannot
+  play; a bot program that hangs in a round, between two, and twice; pieces without a plan; the winner with and without
+  `game.advance`, a round whose end was not heard; the connection lost twice in a round (same boards on both sides
+  afterwards); a move to another worker while joining; no connection at the sign-in, with and without a known cause; no
+  network at all.
   A fault of the runtime behind an earlier form of that test (2026-12-24): after a wait (`await`, `yield`) an `async`
   function or a generator may leave its inner functions with old values of its variables. A full garbage collection
   drops the code of a function that is not running once that code is 5 s old (15 s once it has run often): the age of
@@ -2266,7 +2304,8 @@ Tests (`cd room && bun run test`; plain `bun test` says so and stops, see `troub
 - `observe.test.ts`: 240 starts (five presets, four levels; one game with gravity, garbage multiplier and cap growing
   after 5 s) equal the arena's `observe` (arena/tb.wasm, same seed and placements) in every field but `opponents` and
   `current`'s row; the hidden queue: other pieces beyond the previews and another randomizer state give the same
-  `start` (120 states).
+  `start` (120 states); every line the program is sent in two rounds of three players (`rules`, `start`, `suggest`,
+  `stop`): no game seed, no name, no number of an account or a game.
 - `bot.test.ts`: replies reach their own request when a round ends with a suggestion open; a refused start; a program
   that never answers is killed.
 - `garbage.test.ts`: confirms in another order than the attacks: garbage still enters in arrival order; every part of
@@ -2318,7 +2357,7 @@ Assumptions about the real server that the stand-in cannot prove (it was built f
 - Rooms: a room made by a player has the type `"custom"`; a player who joins gets the bracket "player", in a full room
   "spectator"; a refused request comes as `notify` of type "err" or "deny"; which options the lobby leaves out; the
   server sets `allclear_b2b_sends: true` and `allclear_b2b_dupes: false` in every room and sends `hasgarbage: true` in
-  `game.ready`; `room.setconfig` takes the library's preset items.
+  `game.ready`; `room.setconfig` takes the library's preset items, and the defaults that `games.ts` adds.
 - Games: `game.ready`, `game.start`, then a countdown of `countdown_count` × `countdown_interval` + `precountdown` +
   `prestart` ms, after which the server expects frame 0; frames in batches of 12, as the library sends them, are
   accepted; the handling above is allowed and comes back unchanged in `game.ready`; taps of 0.1 frame and several keys

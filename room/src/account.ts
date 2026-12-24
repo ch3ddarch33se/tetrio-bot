@@ -23,6 +23,26 @@ export const plain = (text: unknown) =>
     .replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, "")
     .trim();
 
+/** Of 16 characters or more: digits among small letters, or 32 and of mixed letters. No word of a message. */
+const secretLike = (s: string) => /[a-z]/.test(s) && (/\d/.test(s) || (s.length >= 32 && /[A-Z]/.test(s)));
+
+/** The cause in an error that the library's connection logs ("Connection error: Error: …"), fit to be shown: its first
+ *  line without labels, addresses, query strings and whatever may be a token. Empty when nothing is left. */
+export const cause = (text: unknown) => {
+  const line = plain(String(text ?? "").split("\n")[0])
+    .replace(/^(Connection error:|Connect error:|\[\d+\]|Aggregated Connect Errors:)\s*/, "")
+    .replace(/^\w*Error: /, "")
+    // an address with the word before it: "connection to 'wss://…' failed"
+    .replace(/(\s+(to|at|from))?\s*['"(<]*(\w[\w+.-]*:\/\/[^\s'"<>)]*|\b\d+(\.\d+){3}(:\d+)?)['">)]*/gi, "")
+    .replace(/\?[^\s'"?]*=[^\s'"]*/g, "");
+  return hideTokens(line)
+    .replace(/<token>/g, "")
+    .replace(/[\w+/=~.-]{16,}/g, (word) => (secretLike(word) ? "" : word))
+    .replace(/\s+(?=[\s,;:.]|$)/g, "")
+    .trim()
+    .slice(0, 200);
+};
+
 /** Reads the token from `file`. Refused: a missing file, one that others may read (mode not 0600), one inside the
  *  project `root`, one that does not hold a TETR.IO account token. Returns the token and the account id in it. */
 export function readToken(file: string, root: string): { token: string; id: string } {

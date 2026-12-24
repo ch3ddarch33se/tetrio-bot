@@ -7,7 +7,7 @@ import type { BotLink } from "../src/bot";
 import { launch } from "../src/main";
 import type { Connector } from "../src/room";
 import { ROOT, TBP, cellSet, cleanup, setup, sleep, startBot, until } from "./helpers";
-import { EXPECTED, StandIn } from "./server";
+import { EXPECTED, StandIn, makeAccount } from "./server";
 
 let current: { server: StandIn; connector?: Connector } | null = null;
 afterEach(async () => {
@@ -228,21 +228,141 @@ test("a seat freed by a player who leaves; a seat TETR.IO refuses is asked for o
   expect(bracket()).toBe("player");
 });
 
-test("moved to the spectators by the host: said, and it waits for play", async () => {
-  const { server, connector, bot, bracket, said } = use();
+test("moved to the spectators by somebody else: it waits, and plays again when it is moved back", async () => {
+  const { server, connector, bot, bracket, said, start, pieces } = use({ ft: 9 });
+  const out = async () => {
+    server.move("ABCD", bot, "spectator");
+    await until(() => bracket() === "spectator", 5_000, "among the spectators");
+  };
   await connector.connect();
-  server.move("ABCD", bot, "spectator");
+  await out();
   await until(() => said("The bot was moved to the spectators."), 5_000, "the line");
   server.setOptions("ABCD", { nextcount: 4 });
   await sleep(200);
   expect(bracket()).toBe("spectator");
-  expect(await connector.command("play", "terminal")).toBe("Playing.");
-  // and `sit` stays in force when somebody moves it back
-  expect(await connector.command("sit", "terminal")).toBe("Sitting out.");
+  // moved back: it stays
   server.move("ABCD", bot, "player");
-  await until(() => sent(server, "room.bracket.switch").length === 3, 5_000, "back among the spectators");
-  await until(() => bracket() === "spectator", 5_000, "back among the spectators");
-});
+  await until(() => said("The bot is among the players again"), 5_000, "the line");
+  server.setOptions("ABCD", { nextcount: 5 });
+  await sleep(200);
+  expect(bracket()).toBe("player");
+  // moved back and the round started at once: it plays that round
+  await out();
+  await sleep(50);
+  server.move("ABCD", bot, "player");
+  start();
+  await until(() => pieces() >= 2, 30_000, "two pieces");
+  server.endGame();
+  // "play" asks for the seat, as before
+  await out();
+  expect(await connector.command("play", "terminal")).toBe("Playing.");
+  expect(sent(server, "room.bracket.switch").length).toBe(1);
+  expect(server.chats).toEqual([]);
+  allExpected(server);
+}, 60_000);
+
+/** Reasons of the bot's own to sit out: what makes it leave, the chat lines at that time, the reason in the chat and in
+ *  the terminal, and what brings it back. */
+const OWN: Record<string, [leave: string, lines: number, chat: string, terminal: string, back: string]> = {
+  settings: [
+    "settings", 1, "entry delay (are 7) is not supported by the client library",
+    "entry delay (are 7) is not supported by the client library", "settings"
+  ],
+  sit: ["sit", 0, "my owner told me to", 'it was told to ("sit"); "play" brings it back', "play"],
+  warning: [
+    "warning", 0, "a TETR.IO moderator has warned this account",
+    'a TETR.IO moderator has warned this account; type "play" if it may go on', "play"
+  ]
+};
+for (const [name, [leave, lines, chat, terminal, back]] of Object.entries(OWN)) {
+  test(`out for a reason of its own (${name}) and moved back: it leaves again, one chat line says why`, async () => {
+    const { server, connector, bot, bracket, push, out, start } = use();
+    await connector.connect();
+    if (leave === "settings") server.setOptions("ABCD", { are: 7 });
+    else if (leave === "warning") push("staff.warn", { banid: "w1", msg: "Stop." });
+    else expect(await connector.command("sit", "terminal")).toBe("Sitting out.");
+    await until(() => bracket() === "spectator", 5_000, "among the spectators");
+    await sleep(200);
+    expect(server.chats.length).toBe(lines);
+    const said = () => out.filter((l) => l === `Sitting out: ${terminal}.`).length;
+    const before = said();
+    const movedBack = async (n: number) => {
+      server.move("ABCD", bot, "player");
+      await until(() => said() === before + n, 5_000, `line ${n} in the terminal`);
+      expect(bracket()).toBe("spectator");
+      await sleep(200);
+      expect(server.chats.map((c) => c.content)).toEqual([`I sit out: ${chat}.`]);
+    };
+    await movedBack(1);
+    await movedBack(2);
+    // moved back, and a round begins at once: it is not played, and the bot leaves after it
+    server.move("ABCD", bot, "player");
+    start();
+    await sleep(300);
+    expect(connector.player).toBeNull();
+    server.endGame();
+    server.setOptions("ABCD", {});
+    await until(() => bracket() === "spectator", 5_000, "among the spectators after the round");
+    if (back === "play") expect(await connector.command("play", "terminal")).toBe("Playing.");
+    else server.setOptions("ABCD", { are: 0 });
+    await until(() => bracket() === "player", 5_000, "back in");
+    await sleep(100);
+    expect(bracket()).toBe("player");
+    expect(server.chats.length).toBe(1);
+    allExpected(server);
+  }, 30_000);
+}
+
+test("`play` in a room with settings the bot cannot play answers with the reason", async () => {
+  const { server, connector, bracket, out } = use({ owner: "friend" });
+  await connector.connect();
+  const why = "Sitting out: entry delay (are 7) is not supported by the client library.";
+  const play = () => connector.command("play", "terminal");
+  server.setOptions("ABCD", { are: 7 });
+  await until(() => bracket() === "spectator", 5_000, "sitting out");
+  expect(await play()).toBe(why);
+  // told to sit out before the settings changed: the same, and no seat is asked for
+  await connector.command("sit", "terminal");
+  expect(await play()).toBe(why);
+  await sleep(200);
+  expect(bracket()).toBe("spectator");
+  const seats = sent(server, "room.bracket.switch").map((m) => m.data);
+  expect(seats).not.toContain("player");
+  // from the chat: the answer is there, once
+  server.say("ABCD", server.friend, "!play");
+  await until(() => server.chats.some((c) => c.content === why), 5_000, "the answer in the chat");
+  await sleep(200);
+  expect(server.chats.map((c) => c.content)).toEqual([why.replace("Sitting out", "I sit out"), why]);
+  expect(out.filter((l) => l === why).length).toBe(1);
+  // the user wants it to play: back in when it can
+  server.setOptions("ABCD", { are: 0 });
+  await until(() => bracket() === "player", 5_000, "back in");
+  expect(await play()).toBe("Playing.");
+  allExpected(server);
+}, 30_000);
+
+test("a moderator's warning that comes while `play` is being answered stays in force", async () => {
+  const { server, connector, bracket, push, start } = use();
+  await connector.connect();
+  await connector.command("sit", "terminal");
+  const bot = connector.bot!;
+  const ask = bot.rules;
+  bot.rules = async (m) => {
+    push("staff.warn", { banid: "w3", msg: "Stop." }); // while the settings are looked at
+    await sleep(50);
+    return ask(m);
+  };
+  const why = 'a TETR.IO moderator has warned this account; type "play" if it may go on';
+  expect(await connector.command("play", "terminal")).toBe(`Sitting out: ${why}.`);
+  bot.rules = ask;
+  server.setOptions("ABCD", {});
+  await sleep(200);
+  expect(bracket()).toBe("spectator");
+  start();
+  await sleep(200);
+  expect(connector.player).toBeNull();
+  expect(await connector.command("play", "terminal")).toBe("Playing.");
+}, 30_000);
 
 test("somebody comes and goes in mid-round: the bot program keeps the round's rules", async () => {
   const rules: any[] = [];
@@ -440,6 +560,17 @@ test("no connection at the sign-in: tried again after a pause, not a dozen times
   expect(server.socketsOpened).toBe(2);
   await sleep(1_500); // the next try was due 6 s after the first failed: none once the program has stopped
   expect(server.socketsOpened).toBe(2);
+}, 30_000);
+
+test("no connection at the sign-in: the cause is given, without the address and what is secret in it", async () => {
+  const server = new StandIn();
+  server.refuseSockets = true;
+  const { token } = makeAccount("somebody", "user");
+  server.socketError = `WebSocket connection to 'wss://tetr.io/ribbon/abc?token=${token}' failed: Failed to connect`;
+  const { connector, out } = await started(server, 1000);
+  expect(connector).toBeNull();
+  const cause = "WebSocket connection failed: Failed to connect";
+  expect(out.at(-1)).toBe(`Stopped: Failed to connect: Connection timeout (${cause})`);
 }, 30_000);
 
 test("no network at all: three tries, then the program stops with a message", async () => {
