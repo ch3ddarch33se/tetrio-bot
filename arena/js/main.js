@@ -208,6 +208,9 @@ async function loadBotConfig(engine) {
 // ---- the page ------------------------------------------------------------------------------------------------------
 
 async function main() {
+  // Three waits (`await`) follow. Never let main() itself assign, after a wait, a variable it declared before it: in
+  // Safari 26.2 the functions that read it may go on seeing the old value (NOTES.md §5b). Declare it after the last
+  // wait, as `mode`, `rules` and `chosen` are, or keep the value in an object.
   const engine = await load();
   const info = engine.call({ op: 'info' });
   const presets = Object.fromEntries(info.presets.map((name) => [name, engine.call({ op: 'preset', name }).rules]));

@@ -287,12 +287,12 @@ test("a bot program that hangs is stopped and started again: in a round, and bet
 
 test("it hangs twice in a round: the bot sits out", async () => {
   const { connector, server, out, pieces, start, calm, bracket } = use();
+  const locked = (n: number) => () => pieces() >= n; // made before the waits, for the reason given at `printed`
   calm();
   await connector.connect();
   start();
   for (const line of ["The bot program stopped: restarting it.", "The bot program stopped again: sitting out."]) {
-    const n = pieces();
-    await until(() => pieces() >= n + 2, 30_000, "two pieces");
+    await until(locked(pieces() + 2), 30_000, "two pieces");
     process.kill(connector.bot!.pid, "SIGSTOP");
     await until(printed(out, line), 10_000, line);
   }

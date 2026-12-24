@@ -196,4 +196,5 @@ cd e2e && npm run test:wasm                          # the node tests of arena/t
 
 `npm test` builds `tb.wasm`, the release server and the I5 fixture (`e2e/.generated/i5.json`) first, then runs the
 node tests (`wasm-api.test.mjs`, `arena-loop.test.mjs`; NOTES.md §5) and the Playwright suite (`WORKERS=<n>` sets the
-parallelism). The Rust side of the arena: `cargo test -p tb-wasm` and `cargo test -p tb-cli --test arena`.
+parallelism). The Rust side of the arena: `cargo test -p tb-wasm` and `cargo test -p tb-cli --test arena`. The room
+connector's own tests: `cd room && bun run test` (`room/README.md`).

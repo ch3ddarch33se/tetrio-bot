@@ -5,6 +5,7 @@ import { afterAll, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { optimizerOn } from "../src/compiler";
 import { makeAccount } from "./server";
 
 const TMP = mkdtempSync(join(process.env.ROOM_TMP ?? tmpdir(), "room-cli-"));
@@ -115,21 +116,32 @@ test("started the way `bun start` starts the program, the engine's fault does no
   expect(await p.exited).toBe(0);
 }, 60_000);
 
-test("started any other way: one sentence that names `bun start`, nothing read or opened", async () => {
+/** The program started by `start` prints one sentence and has read and opened nothing. */
+async function refuses(start: string[], extra: string[], sentence: RegExp) {
+  const c = child(extra, "bot", start);
+  expect(await c.p.exited).toBe(2);
+  await c.reader;
+  expect(c.text()).toMatch(sentence);
+  const log = JSON.parse(readFileSync(c.log, "utf8"));
+  expect(log.http).toEqual([]);
+  expect(log.commands).toEqual([]);
+}
+
+test("started without the switch: one sentence that names `bun start`, nothing read or opened", async () => {
+  const sentence = /^Start the bot .*"bun start -- --room ABCD --level b".*\.\n$/;
+  await refuses(["bun", "src/main.ts"], [], sentence);
+  // it would say so if it looked for the token
+  await refuses(["bun", "src/main.ts"], ["--token-file", join(TMP, "missing")], sentence);
+}, 60_000);
+
+test("the switch is set but does not work: one sentence with bun's version, nothing read or opened", async () => {
+  const sentence = /^Bun (\S+) did not switch its optimizing compiler off.*bun 1\.3\.11\).*room\/README\.md.*\.\n$/;
   const late = join(TMP, "env"); // bun reads such a file after its engine has started: too late
   writeFileSync(late, "BUN_JSC_useDFGJIT=0\n");
-  const missing = ["--token-file", join(TMP, "missing")]; // it would say so if it looked for the token
-  for (const [start, extra] of [
-    [["bun", "src/main.ts"], []],
-    [["bun", "src/main.ts"], missing],
-    [["bun", `--env-file=${late}`, "src/main.ts"], []]
-  ]) {
-    const c = child(extra, "bot", start);
-    expect(await c.p.exited).toBe(2);
-    await c.reader;
-    expect(c.text()).toMatch(/^Start the bot .*"bun start -- --room ABCD --level b".*\.\n$/);
-    const log = JSON.parse(readFileSync(c.log, "utf8"));
-    expect(log.http).toEqual([]);
-    expect(log.commands).toEqual([]);
+  await refuses(["bun", `--env-file=${late}`, "src/main.ts"], [], sentence);
+  // these tests run with the switch: a bun that does not obey it, and a later one that cannot be asked
+  expect(optimizerOn("start it so")).toBeNull();
+  for (const compiles of [() => 0, null]) {
+    expect(sentence.exec(optimizerOn("start it so", compiles as any) + "\n")?.[1]).toBe(Bun.version);
   }
 }, 60_000);

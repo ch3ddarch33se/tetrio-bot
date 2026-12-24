@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkBotAccount, DEFAULT_TOKEN_FILE, hideTokens, readToken, StopError } from "./account";
 import { startTbp, tbpBinary } from "./bot";
-import { optimizerOff } from "./compiler";
+import { optimizerOn } from "./compiler";
 import { guardFetch, guardSocket } from "./net";
 import { Connector, levelTable, resolveLevel } from "./room";
 
@@ -15,7 +15,7 @@ const USAGE = `Usage: bun start -- (--room <code> | --host) [--level <level>] [-
   --owner <name>     accept commands from this player's room chat ("!level c")
   --token-file <f>   the bot account's token (default ${DEFAULT_TOKEN_FILE})`;
 
-/** Printed instead of starting when bun runs with its optimizing compiler (compiler.ts). */
+/** Printed instead of starting when bun was started without the switch (compiler.ts). */
 const NEEDS_START =
   'Start the bot in the folder room with "bun start -- --room ABCD --level b": ' +
   "that turns off a part of bun that can make rare mistakes.";
@@ -136,8 +136,9 @@ export async function launch(args: Args, deps: RunDeps): Promise<Connector | nul
 }
 
 async function main(): Promise<number> {
-  if (!optimizerOff()) {
-    console.log(NEEDS_START);
+  const why = optimizerOn(NEEDS_START);
+  if (why) {
+    console.log(why);
     return 2;
   }
   const args = parseArgs(process.argv.slice(2));

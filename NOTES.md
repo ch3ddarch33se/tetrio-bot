@@ -1287,7 +1287,9 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
     from the bot's own answers (`obs::WellMemory`; asking again for the same piece changes nothing), so `Bot::suggest`
     stays a function of (seed, observation), and a frontend that sends every position with its own `start` gets the same
     game (test `a_session_remembers_an_open_well_over_start_messages`; a match switched between turbo and realtime
-    midway forgets the last well). An open well that is also a finishing blow goes by the next item: while an opponent
+    midway forgets the last well). A session started anew in mid-game knows of no well: a frontend that replaces one
+    hands the memory on (`well_left`, §3.8), as the room connector does when the bot program hangs (§5b, *Bot
+    program*). An open well that is also a finishing blow goes by the next item: while an opponent
     is let live it may be passed over more than once, reported as `finish` (in the duels below 599 times in 3 000 at
     train-d, 15 in 600 at -c, 0 to 5 elsewhere).
   - *A finishing blow let go* (`Missed::Finish`, `miss`): the kill check (§3.5) found one and the bot decides to let the
@@ -1580,7 +1582,7 @@ The protocol and every extension are documented at the top of `crates/bot/src/tb
   `invalid_message`, `Session::handle_bytes`), WebSocket (`--ws <port>`, one session per connection, text or binary
   frames; a handshake from a browser page not served from this machine, Origin other than http(s)://localhost,
   127.0.0.1 or [::1], gets 403), and the arena's Web Workers.
-- The `tbp` binary reads the levels of `profile.json` (or `--profiles <file>`, extending the built-in nine; a file
+- The `tbp` binary reads the levels of `profile.json` (or `--profiles <file>`, extending the built-in ones; a file
   `--profile` naming a single level also works) and the weights of `weights.json` (or `--weights <file>`), both in the
   project directory by default, so the binary plays the same bot as the bench and the arena. Every option is checked
   before any value is taken (an unknown flag is named whatever follows it).
@@ -1644,6 +1646,9 @@ The protocol and every extension are documented at the top of `crates/bot/src/tb
   `move_info.inputs.length` keys; the arena does); one that executes the keys itself ignores it. With the human layer
   it also carries `"time"`: the piece's time in whole milliseconds (round(ms × 0.06) gives the frames back exactly),
   which a pacing frontend uses instead (§3.6; the arena does).
+- The memory of the last open well (§3.6) is the session's own, by the number of pieces placed. `move_info.well_left`
+  says what it holds after the move (absent when false), and `"well_left"` in `start` or `play` states it, as it was
+  before that piece, in place of the session's own: for a frontend that goes on with another session in mid-game.
 
 ### 3.9 Determinism across targets (`fmath.rs`)
 
@@ -2102,16 +2107,13 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
   below, 0.00 % over the 2 154 of the second; no key more than a frame late). Whether those times come to the `pps` of
   `profile.json` is the level's matter. `test/pace.test.ts` checks it for all eight training levels as a room plays
   them: through the round player on the library's engine, offline (the bot's answers take no frames, so the load of the
-  machine does not count), rounds of two minutes without garbage, 1 000 pieces a level, within 5 %. At the levels of tag
-  `bot-done` (2026-12-24; standard error about 1 %): `train-d` **−14.3 %** (0.664 against 0.775), `-c` −3.1 %, `-b` +2.5
-  %, `-a` +2.7 %, `-s` 0.0 %, `-ss` −2.2 %, `-u` −1.9 %, `-x` −1.8 %. OPEN (§6): `train-d` fails. It is as slow in the
-  arena: `pps` is measured by `paced` (`crates/bot/tests/human.rs`), solo, 300 pieces, 6 minutes at `train-d`, and
-  within such a game the pace grows with gravity. Pieces per second by minute of a game (12 games each): in a room
-  `train-d` 0.67, 0.66, 0.72, 1.01, 1.23, 1.32, `train-c` 0.83, 0.84, 0.90, 1.16, 1.37, 1.45, `train-b` 1.11, 1.13,
-  1.13, 1.31, 1.51, 1.63; in the arena (the same bot, at 1ce02f8) `train-d` 0.68, 0.67, 0.71, 0.80, 0.85, 0.89,
-  `train-c` 0.85, 0.79, 0.89, 0.96, 1.02, 1.07. From the fourth minute on a room is quicker than the arena: in a room
-  the piece falls from the moment it appears, the arena holds it at the spawn until the bot looks, so with fast gravity
-  it lands sooner and leaves less time (`self_lock_cap`).
+  machine does not count), rounds of two minutes without garbage, 1 000 pieces a level, within 5 %. With the final bot
+  (tag `bot-final`, 2026-12-24; standard error about 1 %): `train-d` +0.2 %, `-c` +2.6 %, `-b` +2.8 %, `-a` +3.1 %, `-s`
+  −0.7 %, `-ss` −0.1 %, `-u` −3.4 %, `-x` −2.9 %. `pps` is the pace of the first two minutes (§3.6); later gravity forces
+  the pieces and the pace grows. From the fourth minute on a room is quicker than the arena: in a room the piece falls
+  from the moment it appears, the arena holds it at the spawn until the bot looks, so with fast gravity it lands sooner
+  and leaves less time (`self_lock_cap`). With the bot of tag `bot-done`, in the sixth minute of a game: `train-d` 1.32
+  against 0.89 pieces per second, `train-c` 1.45 against 1.07 (not measured again).
 - **Which settings are played.** The keys are planned on the library's engine, so the bot plays only settings which
   that engine plays as the game does. `src/limits.ts` lists every setting our importer reads with the values that are
   played, and `test/settings.test.ts` proves the list: it plays games on the library's engine with every value, alone
@@ -2153,6 +2155,10 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
   an error that the next request took as its reply. A program that exits is restarted once per round; a second exit
   sits the bot out (`play` tries again). DECISION: one that has not answered for 3 s hangs (`ANSWER_LIMIT`; a move
   takes some ms, 134 ms at the 99th percentile of the slowest match): it is killed and counts as one that exited.
+  The new program gets the round's rules and seed again, and every position states what the bot knows of the last open
+  well (`well_left`, §3.8): without that it gave up the next well too (found on 2026-12-24 by the test in
+  `play.test.ts`). In a match at `train-d` whose program was replaced in mid-round (real time, 4 rounds, 113 pieces, 2
+  wells let go) all 115 answers are those of one session that was never replaced.
 - **The end of a round.** `client.game.over` with the reason "end" comes with `game.advance`, before the message that
   names the winner (`game.score`, `game.end`), if the server sends it: the library's replay recorder expects it there
   (`classes/room/index.ts`). So the round's line waits for the winner, one second at most. A round whose end was not
@@ -2182,8 +2188,7 @@ Tests (`cd room && bun run test`; plain `bun test` says so and stops, see `troub
 - `cli.test.ts`: `bun start` as a child process against the stand-in: terminal commands, Ctrl-C leaves the room and
   closes the connection, `quit`, a user account (exit code 1, only the public-API request). The safeguard described
   under `trouble.test.ts`: `stale-scope.js`, started as `bun start` starts the program, gives no wrong answer; the
-  program started without the switch, or with the variable only in an environment file, prints one sentence and has
-  read and opened nothing.
+  program started without the switch, or with it in vain, prints the sentence for that and has read and opened nothing.
 - `room.test.ts`: a room that is not custom is left at once (join, leave, nothing else); unsupported settings: sit
   out, one line, back when they change; an option only `game.ready` shows; each library limit named; unknown options:
   one warning; every command from the owner's chat (as host), the same text from another player and chat without `!`
@@ -2198,42 +2203,46 @@ Tests (`cd room && bun run test`; plain `bun test` says so and stops, see `troub
   twice; pieces without a plan; the winner with and without `game.advance`, a round whose end was not heard; the
   connection lost twice in a round (same boards on both sides afterwards); a move to another worker while joining; no
   connection at the sign-in; no network at all.
-  A fault of the runtime behind an earlier form of that test (2026-12-24): after an `await` of more than 5 s an `async`
-  function or generator may leave its inner functions with old values of its variables. A full garbage collection
-  drops the code of a function that is not running once it is 5 s old; the code is built again with new records of its
-  scopes, and the optimizing compiler goes on trusting the old ones. Two shapes are hit: a function made in a loop
-  after the wait gets the variable of an earlier pass; a variable that the async function assigns after the wait keeps
-  its old value for the functions that read it. `room/test/stale-scope.js` shows both without our code: 20 of 20 runs;
-  none of 20 with `BUN_JSC_useDFGJIT=0`, none of 20 with `BUN_JSC_forceCodeBlockLiveness=1` (code is not dropped, the
-  compiler stays on). It is not bun's own: the `jsc` of macOS (JavaScriptCore 21623.1.14) has both too.
+  A fault of the runtime behind an earlier form of that test (2026-12-24): after a wait (`await`, `yield`) an `async`
+  function or a generator may leave its inner functions with old values of its variables. A full garbage collection
+  drops the code of a function that is not running once that code is 5 s old (15 s once it has run often): the age of
+  the code counts, not the length of the wait. The code is built again with new records of its scopes, and the
+  optimizing compiler goes on trusting the old ones. Two shapes are hit: a function made after the wait in a block that
+  ran before (an earlier pass of a loop, or without a loop another call) gets the variable of then; a variable that the
+  waiting function assigns after the wait keeps its old value for the functions that read it.
+  `room/test/stale-scope.js` shows both without our code: 20 of 20 runs; none of 20 with `BUN_JSC_useDFGJIT=0`, none of
+  20 with `BUN_JSC_forceCodeBlockLiveness=1` (code is not dropped, the compiler stays on). It is not bun's own: Safari
+  26.2's engine (JavaScriptCore 623.1.14, `jsc` of macOS) has it too, a newer one (627.1.5, Playwright's WebKit 27.2)
+  no longer; bun's engine is right since 2026-09-14 (https://github.com/oven-sh/WebKit/pull/657: "correct with the DFG
+  off").
   The test waited in a loop for `pieces() >= now + 5`: after the test before it the second wait ended early in 35 of 77
-  runs (7 failed), with one collection forced into the first gap in 16 of 18, with the condition made by a plain
-  function in 0 of 27. Its other failure was no fault: it wanted a piece in every gap of 1.2 s, and 1.8 % of the pieces
-  of `train-s` take longer (219 of 12 098, each as long as the bot asked, 98 frames at most). The gaps last 2 s now,
-  and each must hold keys and a piece on the server's board.
-  The connector was not found hit. A parser looked for both shapes: none in the library; in `room/src` only `connector`
-  in `launch` (`main.ts`), read by a function that runs once at most and so was never compiled that far. `startTbp` gave
-  12 000 right answers over a first start of 5.6 s and two restarts.
-  DECISION: the program and its tests run without the optimizing compiler all the same. The program acts with the user's
-  bot account in real rooms; the parser saw our code and the library's own source, not the library's dependencies or
-  bun's built-in JavaScript; and a fault of this kind shows rarely and cannot be reproduced afterwards. The price is
-  small: `train-x` plays as quickly (two matches each, side by side, 1 243 pieces with the compiler and 1 287 without:
-  answers p50 13 and 16 ms against 15 and 16, p99 56 and 65 against 52 and 72, late 1 against 0) for 23 % more
-  processor time per piece. `package.json` sets `BUN_JSC_useDFGJIT=0` for `bun start` and `bun run test`: the engine
-  reads it when it starts, so no code of ours could set it. Started any other way, the program names the command and
-  stops before it reads the token or connects, and no test runs, from whatever folder (`src/compiler.ts`,
-  `test/compiler.ts`). They ask the engine whether the compiler is off (`bun:jsc`), not the environment: a `.env` file
-  sets the variable too late for the engine, but it shows in `process.env`.
-  Rule, with the switch as without it: in such a place make the function before the wait (`pace.test.ts`) or in a plain
-  function (`printed` in `trouble.test.ts`), or keep the value in an object (`run` in `main.ts`). In a small script with
-  the compiler on, the three functions of `pace.test.ts` as they were gave 2 850 to 3 000 wrong answers of 6 000 and
-  `connector` as a variable 3 000; as they are now, none.
+  runs (7 failed), with the condition made by a plain function in 0 of 27. Its other failure was no fault: it wanted a
+  piece in every gap of 1.2 s, and 1.8 % of the pieces of `train-s` take longer (219 of 12 098, each as long as the bot
+  asked, 98 frames at most). The gaps last 2 s now, and each must hold keys and a piece on the server's board.
+  Nothing was found really hit (an audit of 2026-12-24, by a parser): the 131 files the connector loads hold 50 places
+  of these shapes, none of them reachable; the arena's `main()` is safe by the order of its statements alone (the
+  comment at its waits says what must not be added; the page was right in the engine of Safari 26.2); the 17 reference
+  files (`tools/refgen`), made again with the compiler on and off, are identical.
+  DECISION: the program and its tests run without the optimizing compiler all the same, whatever the version of bun. The
+  program acts with the user's bot account in real rooms, a fault of this kind shows rarely and cannot be reproduced
+  afterwards, and the switch costs little: `train-x` plays as quickly (two matches each, side by side, 1 243 pieces with
+  the compiler and 1 287 without: answers p50 13 and 16 ms against 15 and 16, p99 56 and 65 against 52 and 72, late 1
+  against 0) for 23 % more processor time per piece. `package.json` sets `BUN_JSC_useDFGJIT=0` for `bun start` and
+  `bun run test`: the engine reads it when it starts, so no code of ours could set it. The program and the tests ask the
+  engine whether the compiler is off (`bun:jsc`), not the environment, and else stop with one sentence before anything
+  is read or opened (`src/compiler.ts`, `test/compiler.ts`): started without the switch, how to start; with the switch
+  in vain (the variable only in a `.env` file, which comes too late for the engine but shows in `process.env`, a bun
+  that does not obey it or can no longer be asked), bun's version and the tested one.
+  Rule, with the switch as without it: in a loop make the function before the wait (`pace.test.ts`) or in a plain
+  function (`printed` in `trouble.test.ts`); that helps nothing for a variable assigned after the wait, which belongs in
+  an object (`run` in `main.ts`).
 - `settings.test.ts`: the list of played settings against our engine (above). `ROOM_SETTINGS` games per value.
 - `pace.test.ts`: the pace of all eight training levels, offline. `ROOM_PACE` pieces per level.
 - `play.test.ts`: the round player on the library's engine without a server: 20G with a lock delay of 12 frames at
   `train-d` (every piece played before it locks by itself), a first plan that comes too late (hurried, gaps of 3
   frames), a held shift that fast gravity would spoil (tapped), hard drop off, the bag without previews, the target of
-  a suggestion.
+  a suggestion; the bot program replaced in mid-round, each time after a well it let go (five times): every answer is
+  that of one session that is never replaced.
 - `observe.test.ts`: 240 starts (five presets, four levels; one game with gravity, garbage multiplier and cap growing
   after 5 s) equal the arena's `observe` (arena/tb.wasm, same seed and placements) in every field but `opponents` and
   `current`'s row; the hidden queue: other pieces beyond the previews and another randomizer state give the same
@@ -2312,8 +2321,6 @@ Each item was checked against the code on 2026-12-08 or 2026-12-09; items found 
   client library `@haelp/teto` (§5b). `room/` was tested against a local stand-in server only, never against
   TETR.IO's servers; the assumptions this leaves open are listed in §5b. No matchmaking, Tetra League or Quick Play
   queues.
-- `train-d` plays 14 % slower than its `pps` in rounds of two minutes, in the arena as in a room (§5b, *Pace*):
-  `room/test/pace.test.ts` fails for it until the level is fitted over short rounds.
 - Duo modes are not implemented (below); real Safari / iOS are not tested, only Playwright's WebKit (Arena, below).
 
 **Rules: not implemented**

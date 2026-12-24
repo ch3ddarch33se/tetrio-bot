@@ -63,8 +63,14 @@ bun start -- --room ABCD --level b                 # join room ABCD (its link wo
 bun start -- --host --level c --owner myname       # host a private room; prints its code
 ```
 
-Always use `bun start`: it also turns off a part of bun that on rare occasions makes mistakes, which could lead to a
-wrong move in a real room. Started any other way, the program tells you so and stops.
+Always use `bun start`: it also turns off a part of bun, its optimizing compiler, that on rare occasions makes mistakes,
+which could lead to a wrong move in a real room. Started any other way, the program tells you so and stops. The mistake
+is known and mended in bun's engine since September 2026 (https://github.com/oven-sh/WebKit/pull/657), but the compiler
+stays off whatever version of bun you have, because that costs little.
+
+If the program says that bun did not switch its optimizing compiler off although you used `bun start`, your version of
+bun no longer has that switch. Install the version this was tested with, 1.3.11:
+`curl -fsSL https://bun.sh/install | bash -s "bun-v1.3.11"` (not tried here), then open a new terminal window.
 
 Options: `--room <code>` or `--host`; `--level <level>` (default `b`); `--owner <name>`: the player whose chat
 commands it accepts; `--token-file <file>`.

@@ -217,7 +217,7 @@ async function sameGame(preset, n, level, seed, maxFrames, endFirst = false) {
     assert.deepEqual(workers.slice(made).map((w) => w.beforeUp), Array(pool).fill(['hello']));
   }
   const tu = await turbo(rules, seed, seats, maxFrames);
-  const what = `${preset} ${n} seats, ${level}, seed ${seed}`;
+  const what = `${preset} ${n} seats, ${level.pps ? 'a level of its own' : level}, seed ${seed}`;
   assert.ok(tu.locks.length > 20, `${what}: ${tu.locks.length} locks`);
   const i = tu.locks.findIndex((l, k) => JSON.stringify(l) !== JSON.stringify(rt.locks[k]));
   assert.equal(i, -1, `${what}: lock ${i} is ${JSON.stringify(rt.locks[i])} realtime, ${JSON.stringify(tu.locks[i])} turbo`);
@@ -238,6 +238,14 @@ for (const level of ['train-c', 'train-s']) {
   });
 }
 
+// four lines let go are taken the next time (`Observation::well_left`): the worker's session remembers its own answers,
+// although it is asked again and again for the same piece (in these games one that forgets plays other moves)
+test('a realtime duel of bots that let every other open well go is the turbo game, lock for lock', async () => {
+  const b = (await profiles())['train-b'];
+  const level = { ...b, human: { ...b.human, miss_four_lines: 1 } };
+  for (const seed of [509, 510, 512]) await sameGame('tetra-league-s2', 2, level, seed, 3600);
+});
+
 test('a realtime Quick Play match of train-b bots is the turbo game, lock for lock', async () => {
   await sameGame('quick-play', 4, 'train-b', 1, 3600);
 });
@@ -256,7 +264,7 @@ test('training seats of a match begun at PPS max keep the new pace once the slid
   // main.js at "max": seat pps 60, pace 0
   const seats = [0, 1].map(() => ({ kind: 'bot', profile: 'train-b', pps: 60 }));
   const pace = paceOf(1.08);
-  const switchAt = 60; // (early: at one piece a frame they do not last long)
+  const switchAt = 300;
   const moveSlider = (g) => g.frame === switchAt && g.setPace([pace, pace]);
   const rt = await realtime(rules, 3, seats, [0, 0], 1500, false, moveSlider);
   for (const seat of [0, 1]) {
