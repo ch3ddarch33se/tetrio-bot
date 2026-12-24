@@ -1235,16 +1235,15 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
   noise-free it topped out 8 of 10 times); hence 2 plies with hold, noise 0.6, temperature 0.1, misdrop 0.05.
 - The human layer (`Profile::human`, DECISION; the training levels have it, the six standard levels do not and play
   exactly as before it existed: test `levels_without_human_play_as_recorded` compares duels, solo runs and TBP
-  conversations with a record made before the change, tests/golden/levels.txt). Why: a bot at a constant pace that
-  slips at random reads as a machine with a fault. A person sees the good move and lets it go, plays a habit, or stops
-  to think. So nothing here is an accident: the search runs first and knows its best root move, then the layer decides
-  whether to play it, and `SearchInfo::missed` names every deviation. All of it is a function of (seed, observation),
-  no state between calls (realtime = turbo; test `human_suggestions_depend_on_seed_and_observation_only`); one thing
-  the bot remembers is part of the observation (`well_left`, below). Fields,
-  range checked: `spread` 0..=1, `hesitation` 0..=2, `mean_difficulty` 0..=1, `pressure` 0..=3, `drift` 0..=0.5,
-  `miss`, `miss_four_lines`, `miss_t_spin`, `miss_spin`, `mistake_size` and `skim` 0..=1, `mistake_every` a count,
-  `miss_in_danger` true or false (absent: false). With `misdrop` a custom human profile slips at that flat rate; the
-  layer does not touch the draw.
+  conversations with a record made before the change, tests/golden/levels.txt). Why: a bot at a constant pace that slips
+  at random reads as a machine with a fault. A person sees the good move and lets it go, plays a habit, or stops to
+  think. So nothing here is an accident: the search runs first and knows its best root move, then the layer decides
+  whether to play it, and `SearchInfo::missed` names every deviation. All of it is a function of (seed, observation), no
+  state between calls (realtime = turbo; test `human_suggestions_depend_on_seed_and_observation_only`); one thing the
+  bot remembers is part of the observation (`well_left`, below). Fields, range checked: `spread` 0..=1, `hesitation`
+  0..=2, `mean_difficulty` 0..=1, `pressure` 0..=3, `drift` 0..=0.5, `miss`, `miss_four_lines`, `miss_t_spin`,
+  `miss_spin`, `mistake_size` and `skim` 0..=1, `mistake_every` a count, `miss_in_danger` true or false (absent: false).
+  With `misdrop` a custom human profile slips at that flat rate; the layer does not touch the draw.
   - *A scoring chance given up* (`Missed::Chance`). DECISION (2026-12-24): every kind of chance has its own rate
     (`bot::Chance`, `bot::chance`), and a kind without one goes by `miss`, so that older files play as before. A chance
     is a best root move whose own lock clears four or more lines (`miss_four_lines`), or clears with a T-spin
@@ -1453,8 +1452,8 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
   - DECISION (2026-12-24): a level gets its rank from a shallow search first, and only then from what it lets go. Bounds
     of the rates: four lines at most 0.3 at train-d, 0.15 at -c, 0.1 at -b, 0.05 from -a up; T-spins at most 0.35 at -a,
     0.25 at -s, 0.15 above, free below, where people mostly do not see them; other spins free; finishing blows at most
-    0.8; `mistake_every` 0 or at least 4. Before, train-ss, -u and -x planned four to six plies and threw 49, 43 and 42
-    % of all their chances away.
+    0.8; `mistake_every` 0 or at least 4. Before, train-ss, -u and -x planned four to six plies and refused 49, 43
+    and 42 % of their open wells.
   - T-spins before other spins: what a level from train-a up has to give up are the spins of the other pieces, minis
     worth little. So T-spins outnumber all other spins that send lines there, no single piece spins half as often as
     the T, and more T pieces score one than before (17, 23, 24, 29 and 34 % at -a, -s, -ss, -u and -x). Counted with
@@ -1472,7 +1471,7 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
     12 and 13 to 16 %; nothing let go in danger: 4.4 instead of 5.9 %. Two plies over four moves (300 nodes): 0.20 per
     piece and 21 %. Two plies without hold: the rank's attack, but 6 to 12 %. Slower under danger (`pressure` 1.5 and 3
     instead of 0.4): no clear effect; those were pieces that gravity already forced (above), with no room to slow down.
-  - train-c plans two plies without the tail. With it (8 000 nodes) it meets its row as well, in three to four times
+  - train-c plans two plies without the tail. With it (8 000 nodes) it meets its row as well, in about three times
     the computing time. From train-b up the tail stays: it is what lets a shallow search defend itself. Without it a
     two-ply level with `skim` 1 topped out in 10 instead of 2 of 600 calm games, and train-a, three plies deep, in 2 of
     160.
