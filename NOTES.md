@@ -2118,6 +2118,14 @@ fails, and one test checks that it does):
   twice; pieces without a plan; the winner with and without `game.advance`, a round whose end was not heard; the
   connection lost twice in a round (same boards on both sides afterwards); a move to another worker while joining; no
   connection at the sign-in; no network at all.
+  Found while merging (2026-12-24): bun 1.3.11 sometimes gets a condition wrong that is looked at every few
+  milliseconds. The test of the lost connection waits twice for "five more pieces"; the second wait now and then ended
+  at once, and a trace showed its condition running with the values of the first (goal 10 instead of 16). With the
+  optimizing compiler of JavaScriptCore off (`BUN_JSC_useDFGJIT=0`) 0 of 160 runs failed like this, with it on 9 of 80
+  in one form of the test, 6 of 80 in another and 6 of 220 in the first (after the test before it; alone 0 of 88). The
+  cause inside bun is not known: a small script with the same waits never showed it (1 000 trials). The test counts the
+  locks by their events now (80 of 80 passed) and compares the game's frames instead of asking for a piece within the
+  1.2 s gap, which a deliberate pause can fill. Open: whether the connector itself can be hit; no test has shown it.
 - `settings.test.ts`: the list of played settings against our engine (above). `ROOM_SETTINGS` games per value.
 - `pace.test.ts`: the pace of all eight training levels, offline. `ROOM_PACE` pieces per level.
 - `play.test.ts`: the round player on the library's engine without a server: 20G with a lock delay of 12 frames at
