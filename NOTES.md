@@ -2701,7 +2701,10 @@ ShouldFallFaster (rotation resets > lock resets + 15), input during a lost life.
 - Browser tests: `npm test` in `e2e/` runs `pretest` first (builds `tb.wasm`, the release arena server and the I5
   script), then the node tests (`wasm-api.test.mjs`, the real `tb.wasm`; `arena-loop.test.mjs`, the arena's realtime
   loop) and Playwright on Chromium, Firefox and WebKit; `WORKERS` defaults to 6. `npm ci` and `npx playwright install`
-  need the network once per machine.
+  need the network once per machine. A failed test leaves a trace, in WebKit without the recorded screen: there the
+  browser's GPU process keeps every frame of it (one page for 20 s: 1.4 GB with it, 0.1 GB without; the arena itself
+  does not grow), and three workers filled the memory and the swap space of a Mac with 16 GB until it stood still
+  (2026-12-24).
 - `arena/build.sh` may run several times at once (both node test files run it, and the arena server when the module is
   stale). Cargo puts `tb_wasm.wasm` in its place anew at every build, on macOS also when nothing changed, so beside
   another build the file is missing for a moment; the script then looks again. Before, `npm test` failed that way now

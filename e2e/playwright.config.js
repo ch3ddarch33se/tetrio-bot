@@ -30,7 +30,16 @@ export default defineConfig({
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 720 } } },
     { name: 'firefox', use: { ...devices['Desktop Firefox'], viewport: { width: 1280, height: 720 } } },
-    { name: 'webkit', use: { ...devices['Desktop Safari'], viewport: { width: 1280, height: 720 } } },
+    // no screen recording in WebKit's traces: its GPU process keeps every frame of it (1.4 GB after 20 s of one page,
+    // 0.1 GB without), so the suite used up the memory and the swap space of a Mac with 16 GB (2026-12-24)
+    {
+      name: 'webkit',
+      use: {
+        ...devices['Desktop Safari'],
+        viewport: { width: 1280, height: 720 },
+        trace: { mode: 'retain-on-failure', screenshots: false },
+      },
+    },
     // compares what the three browsers computed (no browser of its own)
     { name: 'browsers-agree', testDir: './cross', dependencies: ['chromium', 'firefox', 'webkit'] },
   ],
