@@ -31,6 +31,9 @@ pub(crate) struct Verdict {
     /// Most lines we can land within `SPIKE_PLIES` locks (0 when no opponent was in reach).
     pub spike: u16,
     pub target: Option<usize>,
+    /// The garbage already pending at the opponent the check goes for reaches their need: they are out without another
+    /// attack of ours. (Judged before the hysteresis: a function of the observation.)
+    pub buried: bool,
     /// Child evaluations of the pre-pass beams.
     pub nodes: u64,
 }
@@ -124,6 +127,8 @@ pub(crate) fn sequence(current: Piece, queue: &[Piece]) -> ([Piece; MAX_PIECES],
 struct Candidate {
     index: usize,
     need: u32,
+    /// The lines pending there reach the need.
+    buried: bool,
     /// Lines our spike must net (after their defence): need + margin − inflight.
     threshold: f32,
     lethal: bool,
@@ -204,6 +209,7 @@ pub(crate) fn check(
             Candidate {
                 index,
                 need,
+                buried: o.pending >= need,
                 threshold: need as f32 + margin - o.pending as f32,
                 lethal: false,
             }
@@ -289,6 +295,8 @@ pub(crate) fn check(
 
     // Target selection: (tier, value), the current target's value raised by the hysteresis bonus.
     let mut best: Option<(u8, f32, usize, bool)> = None;
+    // the same without the bonus: whether that opponent is buried
+    let mut plain: Option<(u8, f32, bool)> = None;
     for c in &cands {
         let o = &obs.opponents[c.index];
         let kill_score = o.pending as f32 + spike[plies] as f32 - c.need as f32;
@@ -299,6 +307,9 @@ pub(crate) fn check(
         } else {
             (0, stack_top(&o.board) as f32)
         };
+        if plain.is_none_or(|(t, v, _)| (tier, value) > (t, v)) {
+            plain = Some((tier, value, c.buried));
+        }
         if current == Some(c.index) {
             value += w.target_hysteresis;
         }
@@ -310,6 +321,7 @@ pub(crate) fn check(
         kill: best.is_some_and(|b| b.3),
         spike: spike[plies],
         target: best.map(|b| b.2),
+        buried: plain.is_some_and(|p| p.2),
         nodes: used,
     }
 }

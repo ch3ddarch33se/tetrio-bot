@@ -152,7 +152,8 @@
 //!   "finish"}` (the kill check saw a finishing blow and it let the opponent live: another move than the one that goes
 //!   for the kill, and one that finishes nobody as the boards stand), `{"what": "placement", "loss": 0.31}` (a
 //!   deliberately weaker placement: (best − it) / (best − median root move) over the search scores, two decimals) or
-//!   `{"what": "skim"}` (a single that sends nothing, cleared early where its best move cleared nothing).
+//!   `{"what": "skim"}` (a single that sends nothing, cleared early where its best move cleared nothing; never in 40
+//!   Lines). Nothing is let go while the lines pending at the opponent already put them out.
 //! - Four lines are not let go twice running (`Observation::well_left`). The session remembers its own answers since
 //!   `rules`, by the number of pieces placed, so a frontend that sends every position with its own `start` states
 //!   `pieces`. `move_info` carries `"well_left": true` while the last four lines on offer were let go and none have

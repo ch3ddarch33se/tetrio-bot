@@ -14,7 +14,7 @@ figures vary from run to run.
 |---|---|---|
 | placements per second (move generation, all 7 pieces, one thread) | 40.09M on the empty board, 34.36M on mid-game boards, 33.97M on garbage boards | `cargo run --release -p tb-cli --bin bench -- movegen` |
 | sustained PPS per difficulty level (cap in brackets; the training levels' PPS is their pace in the first two minutes) | beginner 0.52 (0.6), easy 0.91 (1), medium 1.47 (1.6), hard 2.35 (2.4), expert 3.33 (3.5), max 6.00 (6); train-d 0.63 (0.64), train-c 0.88 (0.87), train-b 1.10 (1.1), train-a 1.34 (1.32), train-s 1.53 (1.6), train-ss 2.09 (2), train-u 2.25 (2.333), train-x 2.80 (2.86) | `cargo run --release -p tb-cli --bin bench -- levels` |
-| 40-line time per level, at the level's own pace | beginner 216.3 s (2 of 5 runs unfinished), easy 117.0 s, medium 68.2 s, hard 43.6 s, expert 30.3 s, max 16.9 s (102.2 pieces); train-d 152.1 s, train-c 113.0 s, train-b 90.7 s, train-a 70.2 s, train-s 52.5 s, train-ss 40.2 s, train-u 34.5 s, train-x 30.4 s | same |
+| 40-line time per level, at the level's own pace | beginner 216.3 s (2 of 5 runs unfinished), easy 117.0 s, medium 68.2 s, hard 43.6 s, expert 30.3 s, max 16.9 s (102.0 pieces); train-d 159.4 s, train-c 110.9 s, train-b 87.0 s, train-a 71.6 s, train-s 52.2 s, train-ss 40.2 s, train-u 34.5 s, train-x 30.4 s | same |
 | attack per piece | 1.122 in Tetra League (`tetra-league-s2` duels, 4 000 nodes, 3 PPS); 0.953 in solo free play (8 000 nodes); per preset below | `cargo run --release -p tb-cli --bin bench -- duel --preset tetra-league-s2 --games 20 --threads 8 --nodes 4000 --pps 3`; `… bench -- solo --tests free --seeds 10 --threads 8 --nodes 8000 --pps 3` |
 
 Strength against the hand-set seed weights is in TUNING.md, not here. The three sections between
@@ -110,33 +110,33 @@ The lock model is measured on 826 mid-game states × all their placements (19 15
 
 | level | PPS cap | search | CPU per move (mean / p99) | p99 fits | nodes per move | sustained PPS (finesse_error 0) | 40L pieces (mean, best / worst) | 40L time |
 |---|---:|---:|---:|:---:|---:|---:|---:|---:|
-| beginner | 0.6 | 300 nodes | 0.26 / 0.95 ms | yes | 292 | 0.52 (0.60) | 110.7 (106 / 113), 2 unfinished | 216.3 s |
-| easy | 1 | 1500 nodes | 0.60 / 1.38 ms | yes | 1487 | 0.91 (1.00) | 106.2 (102 / 118) | 117.0 s |
-| medium | 1.6 | 6000 nodes | 2.79 / 7.12 ms | yes | 5942 | 1.47 (1.58) | 103.0 (101 / 108) | 68.2 s |
-| hard | 2.4 | 25000 nodes | 11.16 / 19.31 ms | yes | 25000 | 2.35 (2.40) | 103.2 (101 / 105) | 43.6 s |
-| expert | 3.5 | 100000 nodes | 44.69 / 68.70 ms | yes | 100000 | 3.33 (3.33) | 101.4 (100 / 104) | 30.3 s |
-| max | 6 | 150 ms | 150.96 / 153.84 ms | yes | 303676 | 6.00 (6.00) | 102.2 (100 / 104) | 16.9 s |
-| train-d | 0.64 | 4000 nodes | 0.05 / 0.18 ms | yes | 50 | 0.63 (0.63) | 103.0 (101 / 107) | 152.1 s |
-| train-c | 0.87 | 4000 nodes | 1.18 / 7.31 ms | yes | 2244 | 0.88 (0.88) | 102.0 (101 / 104) | 113.0 s |
-| train-b | 1.1 | 8000 nodes | 4.45 / 14.95 ms | yes | 8800 | 1.10 (1.10) | 104.2 (102 / 107) | 90.7 s |
-| train-a | 1.32 | 8000 nodes | 4.52 / 17.26 ms | yes | 8667 | 1.34 (1.34) | 103.0 (102 / 104) | 70.2 s |
-| train-s | 1.6 | 8000 nodes | 4.41 / 23.65 ms | yes | 8667 | 1.53 (1.53) | 102.4 (101 / 104) | 52.5 s |
-| train-ss | 2 | 8000 nodes | 4.38 / 20.40 ms | yes | 8667 | 2.09 (2.09) | 102.6 (101 / 104) | 40.2 s |
-| train-u | 2.333 | 10000 nodes | 5.60 / 30.11 ms | yes | 10833 | 2.25 (2.25) | 101.8 (100 / 103) | 34.5 s |
-| train-x | 2.86 | 16000 nodes | 8.75 / 39.99 ms | yes | 17333 | 2.80 (2.80) | 101.6 (100 / 103) | 30.4 s |
+| beginner | 0.6 | 300 nodes | 0.12 / 0.37 ms | yes | 292 | 0.52 (0.60) | 110.7 (106 / 113), 2 unfinished | 216.3 s |
+| easy | 1 | 1500 nodes | 0.68 / 2.73 ms | yes | 1487 | 0.91 (1.00) | 106.2 (102 / 118) | 117.0 s |
+| medium | 1.6 | 6000 nodes | 2.64 / 6.82 ms | yes | 5942 | 1.47 (1.58) | 103.0 (101 / 108) | 68.2 s |
+| hard | 2.4 | 25000 nodes | 10.81 / 20.44 ms | yes | 25000 | 2.35 (2.40) | 103.2 (101 / 105) | 43.6 s |
+| expert | 3.5 | 100000 nodes | 41.11 / 64.51 ms | yes | 100000 | 3.33 (3.33) | 101.4 (100 / 104) | 30.3 s |
+| max | 6 | 150 ms | 151.02 / 153.88 ms | yes | 339005 | 6.00 (6.00) | 102.0 (100 / 104) | 16.9 s |
+| train-d | 0.64 | 4000 nodes | 0.05 / 0.17 ms | yes | 50 | 0.63 (0.63) | 104.6 (101 / 116) | 159.4 s |
+| train-c | 0.87 | 4000 nodes | 0.83 / 3.18 ms | yes | 2244 | 0.88 (0.88) | 102.2 (101 / 103) | 110.9 s |
+| train-b | 1.1 | 8000 nodes | 3.41 / 10.65 ms | yes | 8800 | 1.10 (1.10) | 103.2 (101 / 107) | 87.0 s |
+| train-a | 1.32 | 8000 nodes | 3.38 / 10.85 ms | yes | 8667 | 1.34 (1.34) | 103.2 (101 / 107) | 71.6 s |
+| train-s | 1.6 | 8000 nodes | 3.76 / 17.49 ms | yes | 8667 | 1.53 (1.53) | 103.0 (100 / 106) | 52.2 s |
+| train-ss | 2 | 8000 nodes | 3.98 / 16.54 ms | yes | 8667 | 2.09 (2.09) | 102.6 (101 / 104) | 40.2 s |
+| train-u | 2.333 | 10000 nodes | 4.76 / 20.95 ms | yes | 10833 | 2.25 (2.25) | 101.8 (100 / 103) | 34.5 s |
+| train-x | 2.86 | 16000 nodes | 8.02 / 32.02 ms | yes | 17333 | 2.80 (2.80) | 101.6 (100 / 103) | 30.4 s |
 <!-- levels:end -->
 
-**Conditions:** 2026-12-24, `bench levels --threads 1` (5 seeds) on a machine with other work (load average 6.3 at the
-start, 18.8 at the end; it lengthens the CPU times), 9 min 45 s, of which `max` took 358 s. The `max` row is time-bound
+**Conditions:** 2026-12-24, `bench levels --seeds 5 --threads 1` on a machine with other work (load average 6.3 at the
+start, 6.1 at the end; it lengthens the CPU times), 9 min 17 s, of which `max` took 358 s. The `max` row is time-bound
 and varies from run to run (nodes per move, 40-line pieces); the other rows are deterministic except their CPU times,
 and those of the five node-bound standard levels are the same as in the runs of 2026-12-09 and 2026-12-15. Every level
 fits its piece interval at p99. `beginner` did not finish 2 of its 5 sprints: both topped out (`bench solo --preset 40l
 --tests free,40l --a level=beginner --seeds 5 --seed 1 --pieces 1000` plays the same 5 games: 2 top outs, 121.4 pieces
 per game); its 40-line figures are the mean of the other 3. The training levels (train-d … train-x) pace each piece by
-its own time (NOTES.md §3.6): their `pps` is the pace of the first two minutes under the default custom-room rules, and
-these runs, five first minutes from an empty board, are within 5 % of it. train-d weighs only the piece in hand and the
-hold (50 nodes a move), train-c the next piece too (2 244), both without the bag-expectation tail. Levels and their
-profile fields: NOTES.md §3.6.
+its own time (NOTES.md §3.6): their `pps` is the pace of the first two minutes of calm play, and these runs, five first
+minutes from an empty board, are within 5 % of it. train-d weighs only the piece in hand and the hold (50 nodes a move),
+train-c the next piece too (2 244), both without the bag-expectation tail. Levels and their profile fields: NOTES.md
+§3.6.
 
 Free-play attack per level (`bench solo --tests free --seeds 3 --pieces 100 --threads 3 --a level=<level>`, each
 level at its own node budget and pace, weights `default`): beginner 0.093, easy 0.580, medium 0.707, hard 0.813,
@@ -144,19 +144,34 @@ expert 0.850 (0 top outs). Head to head on `custom` at the levels' own budgets (
 level=hard --b level=easy --games 20 --threads 8`): hard 1.000 [0.839, 1.000] (W20 D0 L0), attack/piece 0.855 /
 0.517.
 
-Training levels (2026-12-24), head to head on `tetra-league-s2` at the levels' own budgets and paces (`bench duel
---preset tetra-league-s2 --a level=<A> --b level=<B> --games <N> --threads 5 --max-pieces 20000 --seed <S>`), score of
-each against the level below it (200 games each, seeds 92000001, 92001001, … from train-c up; the last three 100 games
-each, seeds 97000001, 97001001 and 97002001, after their rate of finishing blows let go was lowered): train-c vs train-d
-0.835 [0.777, 0.880], train-b vs train-c 0.895 [0.845, 0.930], train-a vs train-b 0.730 [0.665, 0.787], train-s vs
-train-a 0.800 [0.739, 0.850], train-ss vs train-s 0.790 [0.700, 0.858], train-u vs train-ss 0.880 [0.802, 0.930],
-train-x vs train-u 0.860 [0.779, 0.915]. Against the standard levels (40 games from seed 970001): train-d vs beginner
-0.925 [0.801, 0.974], vs easy 0.000 [0.000, 0.088]; train-b vs easy 0.300 [0.181, 0.454], vs medium 0.000 [0.000,
-0.088]; train-s vs medium 0.100 [0.040, 0.231], vs hard 0.000 [0.000, 0.088]; train-ss vs hard 0.000 [0.000, 0.088];
-train-x vs hard 0.225 [0.123, 0.375], vs expert 0.000 [0.000, 0.088]. Calm solo games of 300 pieces (`custom`, no
-garbage; as `bench solo --preset custom --tests free --pieces 300 --seeds <N> --a level=<level>` plays them): train-d
-172 top outs in 4 000, train-c 14 in 2 000, train-b 2, train-a 3 and train-s 3 in 1 000, train-ss 4 in 2 000, train-u
-and train-x 0 in 300. PPS, APM, VS and habits of each level: NOTES.md §3.6.
+Training levels (2026-12-24), head to head on `tetra-league-s2` at the levels' own budgets and paces: `bench duel
+--preset tetra-league-s2 --a level=<A> --b level=<B> --games <N> --threads 5 --max-pieces 20000 --seed <S>`. Against
+themselves (A = B, S = 64000001), with the mean per match, in which every match counts once as in TETR.IO's averages of
+a player's games, beside the figure over all minutes; in brackets against the average of the rank the level aims at
+(NOTES.md §3.6; asked: PPS within 5 %, APM within 10 % per match). ± is the standard error over the N / 2 seeds:
+
+| level | N | PPS per match | over all | APM per match | over all | VS per match | over all |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| train-d | 3 000 | 0.692 ± 0.001 (-5.2 %) | 0.704 (-3.6 %) | 7.20 ± 0.07 (+4.8 %) | 7.72 (+12.4 %) | 16.08 ± 0.18 (+13.8 %) | 16.82 (+19.0 %) |
+| train-c | 2 000 | 0.868 ± 0.001 (-2.5 %) | 0.878 (-1.3 %) | 12.50 ± 0.12 (-4.1 %) | 12.77 (-2.1 %) | 29.72 ± 0.31 (+8.9 %) | 30.63 (+12.3 %) |
+| train-b | 1 200 | 1.076 ± 0.002 (-0.4 %) | 1.083 (+0.3 %) | 20.21 ± 0.24 (+2.8 %) | 20.92 (+6.5 %) | 46.95 ± 0.63 (+11.9 %) | 49.27 (+17.4 %) |
+| train-a | 900 | 1.285 ± 0.002 (-0.4 %) | 1.288 (-0.2 %) | 28.16 ± 0.33 (-3.6 %) | 29.02 (-0.7 %) | 64.31 ± 0.89 (+2.8 %) | 67.48 (+7.8 %) |
+| train-s | 800 | 1.593 ± 0.003 (-1.1 %) | 1.591 (-1.2 %) | 46.26 ± 0.60 (-3.1 %) | 47.88 (+0.3 %) | 97.66 ± 1.49 (-3.5 %) | 103.25 (+2.0 %) |
+| train-ss | 800 | 2.053 ± 0.004 (+2.6 %) | 2.056 (+2.8 %) | 68.79 ± 0.85 (-7.4 %) | 71.21 (-4.1 %) | 140.72 ± 2.06 (-8.9 %) | 149.58 (-3.1 %) |
+| train-u | 800 | 2.365 ± 0.004 (-1.0 %) | 2.375 (-0.6 %) | 97.59 ± 1.08 (-3.1 %) | 102.17 (+1.5 %) | 200.93 ± 2.68 (-2.8 %) | 215.58 (+4.3 %) |
+| train-x | 800 | 2.868 ± 0.004 (-2.4 %) | 2.880 (-2.0 %) | 128.19 ± 1.24 (-9.1 %) | 134.35 (-4.8 %) | 262.95 ± 3.17 (-8.0 %) | 282.52 (-1.1 %) |
+
+Outside its bound per match: train-d's PPS. Score of each level against the one below it (200 games each, S = 65000001):
+train-c vs train-d 0.815 [0.755, 0.863], train-b vs train-c 0.845 [0.788, 0.889], train-a vs train-b 0.700 [0.633,
+0.759], train-s vs train-a 0.805 [0.745, 0.854], train-ss vs train-s 0.825 [0.766, 0.871], train-u vs train-ss 0.815
+[0.755, 0.863], train-x vs train-u 0.840 [0.783, 0.884]. Against the standard levels (40 games from seed 970001,
+measured before buried opponents were no longer spared, NOTES.md §3.6): train-d vs beginner 0.925 [0.801, 0.974], vs
+easy 0.000 [0.000, 0.088]; train-b vs easy 0.300 [0.181, 0.454], vs medium 0.000 [0.000, 0.088]; train-s vs medium 0.100
+[0.040, 0.231], vs hard 0.000 [0.000, 0.088]; train-ss vs hard 0.000 [0.000, 0.088]; train-x vs hard 0.225 [0.123,
+0.375], vs expert 0.000 [0.000, 0.088]. Calm solo games of 300 pieces (`custom`, no garbage; as `bench solo --preset
+custom --tests free --pieces 300 --seeds <N> --a level=<level>` plays them): train-d 172 top outs in 4 000, train-c 14
+in 2 000, train-b 2, train-a 3 and train-s 3 in 1 000, train-ss 4 in 2 000, train-u and train-x 0 in 300. PPS, APM, VS
+and habits of each level: NOTES.md §3.6.
 
 ## Attack per piece per preset
 
@@ -233,7 +248,7 @@ that mod plays: TUNING.md *Quick Play mods*), preset `quick-play` (+ `--mods`), 
 | mods | games | mean final altitude | winner | mean floor | survival (frames) | attack/piece | matches with a run going at 10 min | wall |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | none | 20 | 3800.0 m | 4356.5 m | 10.00 | 32 615 | 0.967 | 20 | 51 s |
-| expert | 3.5 | 100000 nodes | 38.96 / 109.16 ms | yes | 100000 | 3.33 (3.33) | 101.4 (100 / 104) | 30.3 s |
+| expert | 5 | 2049.5 m | 2480.4 m | 9.85 | 31 082 | 0.951 | 5 | 24 s |
 | nohold | 5 | 2845.0 m | 3624.8 m | 10.00 | 29 622 | 0.799 | 5 | 18 s |
 | messy | 5 | 3457.3 m | 3949.7 m | 10.00 | 32 405 | 0.893 | 5 | 15 s |
 | gravity | 5 | 3984.1 m | 4301.9 m | 10.00 | 34 098 | 0.968 | 5 | 16 s |
@@ -249,12 +264,12 @@ that mod plays: TUNING.md *Quick Play mods*), preset `quick-play` (+ `--mods`), 
 | allspin reversed | 10 | 2685.7 m | 6447.1 m | 9.00 | 16 882 | 1.225 | 10 | 20 s |
 | doublehole reversed (hand-set seed) | 5 | 1072.9 m | 2027.9 m | 6.75 | 19 719 | 0.392 | 5 | 7 s |
 
-Survival = the mean top-out frame (36 000 for runs still going). The last survivor climbs on after the others are
-out, which is why the winner's altitude is far above the mean where seats top out early (`allspin`, all eight
-mods, `allspin` reversed). `invisible` only hides
-the stack; it and `gravity` gave the same games as each other. The `doublehole reversed` row was re-measured after
-that mod was pinned to the hand-set seed (load average 1.93 at the start); with the `quick-play` set (`--a
-set=quick-play`) it gave 990.8 m, winner 1879.5 m, attack/piece 0.371. Mods and their rules: NOTES.md §2.9.
+Survival = the mean top-out frame (36 000 for runs still going). The last survivor climbs on after the others are out,
+which is why the winner's altitude is far above the mean where seats top out early (`allspin`, all eight mods, `allspin`
+reversed). `invisible` only hides the stack; it and `gravity` gave the same games as each other. The `doublehole
+reversed` row was re-measured after that mod was pinned to the hand-set seed (load average 1.93 at the start); with the
+`quick-play` set (`--a set=quick-play`) it gave 990.8 m, winner 1879.5 m, attack/piece 0.371. Mods and their rules:
+NOTES.md §2.9. The `expert` row was measured on 2026-12-24, with four threads on a busy machine.
 
 **Solo, preset objectives** (1-seat matches, 3 PPS, 8 000 nodes, 10 seeds; Blitz 20 seeds; 2026-12-09; free play and
 survival on `custom` with the `default` set, 40L, Blitz and Zen on their presets with their own sets):

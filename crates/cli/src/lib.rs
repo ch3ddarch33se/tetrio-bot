@@ -172,6 +172,17 @@ impl Play {
         }
     }
 
+    /// PPS, APM (attack before cancelling per minute) and VS (100 × (attack + garbage cleared) per second) over the
+    /// seat's minutes of play, with its `pieces`.
+    pub fn rates(&self, pieces: u64) -> [f64; 3] {
+        let seconds = self.frames.max(1) as f64 / 60.0;
+        [
+            pieces as f64 / seconds,
+            self.raw as f64 * 60.0 / seconds,
+            100.0 * (self.raw + self.garbage_cleared) as f64 / seconds,
+        ]
+    }
+
     /// Sums of two records.
     pub fn merge(&mut self, o: &Play) {
         self.raw += o.raw;

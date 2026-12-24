@@ -2608,3 +2608,83 @@ fn a_session_remembers_an_open_well_over_start_messages() {
     println!("{left} open wells left, {taken} taken");
     assert!(left >= 5 && taken >= 3, "{left} {taken}");
 }
+
+/// The same memory handed over in a `play` message (`"well_left"`): it is what the session then knows before that
+/// piece, in place of its own memory, whether that came from a `start` or from its own last answer. The bot here lets
+/// every four lines go that it may let go; told that the last ones were let go, it takes them.
+#[test]
+fn a_play_message_hands_over_the_open_well() {
+    let base = *Profiles::builtin().get("train-b").unwrap();
+    let profile = Profile {
+        human: Some(tb_bot::Human {
+            miss_four_lines: Some(1.0),
+            miss_t_spin: Some(0.0),
+            miss_spin: Some(0.0),
+            mistake_every: 0,
+            skim: 0.0,
+            ..base.human.unwrap()
+        }),
+        ..base
+    };
+    // four rows with a well on the right; the slot holds an O
+    let mut board = vec![json!(["G", "G", "G", "G", "G", "G", "G", "G", "G", null]); 4];
+    board.extend(empty_rows(36));
+    let ask = |s: &mut Session| one(s, &json!({"type": "suggest"}));
+    // a session at piece 10 with these pieces to come, told `left` there; its answer
+    let begin = |queue: Value, left: Option<bool>| {
+        let mut s = Session::new(config(RuleConfig::default()));
+        let rules = json!({"type": "rules", "profile": profile, "seed": 5});
+        assert_eq!(one(&mut s, &rules)["type"], "ready");
+        let mut start = json!({"type": "start", "hold": "O", "queue": queue, "combo": 0, "back_to_back": false,
+            "board": board, "pieces": 10});
+        if let Some(left) = left {
+            start["well_left"] = json!(left);
+        }
+        silent(&mut s, &start);
+        let first = ask(&mut s);
+        (s, first)
+    };
+    // an O goes to the left (whatever it answered), which leaves the well open, and `left` is told with it; the answer
+    // to the I that comes then
+    let go_on = |mut s: Session, left: Option<bool>| {
+        let o = json!({"type": "O", "orientation": "north", "x": 0, "y": 4});
+        let mut play = json!({"type": "play", "move": {"location": o, "spin": "none"}});
+        if let Some(left) = left {
+            play["well_left"] = json!(left);
+        }
+        silent(&mut s, &play);
+        ask(&mut s)
+    };
+    let let_go = |v: &Value| {
+        let info = &v["move_info"];
+        let missed = info["missed"]["what"] == "chance" && info["missed"]["lines"] == 4;
+        assert_eq!(missed, info.get("well_left").is_some(), "{v}");
+        missed
+    };
+    let takes_the_well = |v: &Value| {
+        let to = &v["moves"][0]["location"];
+        !let_go(v) && to["type"] == "I" && to["x"] == 9
+    };
+
+    // nothing is on offer at piece 10 (an O, and an O in the slot); told in `start`, the session still knows it a piece
+    // later, but what `play` says counts instead
+    let later = |left| begin(json!(["O", "I", "T", "S", "Z", "L"]), left).0;
+    let (goes, takes) = (go_on(later(None), None), go_on(later(None), Some(true)));
+    assert!(let_go(&goes), "{goes}");
+    assert!(takes_the_well(&takes), "{takes}");
+    assert_eq!(go_on(later(None), Some(false)), goes);
+    assert_eq!(go_on(later(Some(true)), None), takes);
+    assert_eq!(go_on(later(Some(true)), Some(false)), goes);
+
+    // the well is let go at piece 10: the session remembers its own answer, unless `play` says otherwise
+    let now = || {
+        let (s, first) = begin(json!(["I", "I", "T", "S", "Z", "L"]), None);
+        assert!(let_go(&first), "{first}");
+        s
+    };
+    let own = go_on(now(), None);
+    assert!(takes_the_well(&own), "{own}");
+    assert_eq!(go_on(now(), Some(true)), own);
+    let told = go_on(now(), Some(false));
+    assert!(let_go(&told), "{told}");
+}

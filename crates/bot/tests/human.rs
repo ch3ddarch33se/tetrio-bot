@@ -13,6 +13,7 @@ use tb_bot::{
     act_due, bot_seed, difficulty, frames_per_piece, human_floor, run, Bot, Chance, Decision,
     Driver, Human, Observation, Profile, Profiles, WeightSets, Weights, WellMemory,
 };
+use tb_engine::config::SpinRule;
 use tb_engine::presets::preset;
 use tb_engine::versus::Match;
 use tb_engine::{Piece, RuleConfig};
@@ -300,6 +301,11 @@ fn human_fields_are_range_checked() {
         spread: 2.0,
         hesitation: 3.0,
         mean_difficulty: 1.5,
+        mean_difficulty_t_spins: Some(1.5),
+        mean_difficulty_all_spins: Some(1.5),
+        mean_difficulty_handheld: Some(1.5),
+        mean_difficulty_stupid: Some(1.5),
+        mean_difficulty_no_spins: Some(1.5),
         pressure: 4.0,
         drift: 1.0,
         miss: 2.0,
@@ -311,7 +317,7 @@ fn human_fields_are_range_checked() {
         mistake_size: 2.0,
         skim: 2.0,
     };
-    assert_eq!(with(all).validate().unwrap_err().len(), 11);
+    assert_eq!(with(all).validate().unwrap_err().len(), 16);
     let table = Profiles([("mine".to_string(), with(Human { drift: 0.6, ..h }))].into());
     assert_eq!(
         table.validate(),
@@ -327,6 +333,11 @@ fn human_fields_are_range_checked() {
     assert_eq!(
         v["human"],
         json!({"spread": h.spread, "hesitation": h.hesitation, "mean_difficulty": h.mean_difficulty,
+            "mean_difficulty_t_spins": h.mean_difficulty_t_spins,
+            "mean_difficulty_all_spins": h.mean_difficulty_all_spins,
+            "mean_difficulty_handheld": h.mean_difficulty_handheld,
+            "mean_difficulty_stupid": h.mean_difficulty_stupid,
+            "mean_difficulty_no_spins": h.mean_difficulty_no_spins,
             "pressure": h.pressure, "drift": h.drift, "miss": h.miss, "miss_four_lines": h.miss_four_lines,
             "miss_t_spin": h.miss_t_spin, "miss_spin": h.miss_spin, "mistake_every": h.mistake_every,
             "mistake_size": h.mistake_size, "skim": h.skim})
@@ -406,6 +417,72 @@ fn a_profile_with_one_miss_rate_plays_as_before() {
             game(rules(), 2, seed, old, 5_400),
             game(rules(), 2, seed, all, 5_400)
         );
+    }
+}
+
+/// One mean difficulty per class of spin rule. A profile with the one value for all of them (written before the
+/// classes) still loads and plays as it did, whatever counts as a spin; under Tetra League's rules a level with the
+/// others plays every piece like one without them.
+#[test]
+fn each_class_of_spin_rules_has_its_own_mean_difficulty() {
+    let own = |k: usize| (k + 1) as f32 / 10.0;
+    let h = Human {
+        mean_difficulty: own(0),
+        mean_difficulty_t_spins: Some(own(1)),
+        mean_difficulty_all_spins: Some(own(2)),
+        mean_difficulty_handheld: Some(own(3)),
+        mean_difficulty_stupid: Some(own(4)),
+        mean_difficulty_no_spins: Some(own(5)),
+        ..level("train-b").human.unwrap()
+    };
+    let mut rules = Vec::new();
+    for (k, class) in SPIN_CLASSES.iter().enumerate() {
+        for &r in *class {
+            assert_eq!(h.mean_difficulty_under(r), own(k), "{r:?}");
+            rules.push(r);
+        }
+    }
+    assert_eq!(rules.len(), SpinRule::ALL.len());
+    assert!(SpinRule::ALL.iter().all(|r| rules.contains(r)));
+    let league = preset("tetra-league-s2").unwrap();
+    let t_spins = RuleConfig {
+        spins: SpinRule::TSpins,
+        ..league.clone()
+    };
+    for name in ["train-c", "train-ss"] {
+        let p = level(name);
+        let mut v = serde_json::to_value(p).unwrap();
+        let human = v["human"].as_object_mut().unwrap();
+        human.retain(|k, _| !k.starts_with("mean_difficulty_"));
+        let old: Profile = serde_json::from_value(v.clone()).unwrap();
+        assert_eq!(old.validate(), Ok(()));
+        assert_eq!(
+            serde_json::to_value(old).unwrap(),
+            v,
+            "written back as read"
+        );
+        let h = old.human.unwrap();
+        for r in SpinRule::ALL {
+            assert_eq!(h.mean_difficulty_under(r), h.mean_difficulty);
+        }
+        // the same as with that value written out for every class
+        let all = Profile {
+            human: Some(Human {
+                mean_difficulty_t_spins: Some(h.mean_difficulty),
+                mean_difficulty_all_spins: Some(h.mean_difficulty),
+                mean_difficulty_handheld: Some(h.mean_difficulty),
+                mean_difficulty_stupid: Some(h.mean_difficulty),
+                mean_difficulty_no_spins: Some(h.mean_difficulty),
+                ..h
+            }),
+            ..old
+        };
+        for seed in 1..=2 {
+            let play = |rules: &RuleConfig, p| game(rules.clone(), 2, seed, p, 5_400);
+            assert_eq!(play(&t_spins, old), play(&t_spins, all), "{name} {seed}");
+            assert_eq!(play(&league, old), play(&league, p), "{name} {seed}");
+            assert_ne!(play(&t_spins, old), play(&t_spins, p), "{name} {seed}");
+        }
     }
 }
 
@@ -656,16 +733,29 @@ const TWO_MINUTES: u32 = 7_200;
 /// weights, no garbage, seeds `seeds`): every piece, and the pace in pieces per second over the first two minutes and
 /// over all 300 pieces.
 fn paced(profile: Profile, seeds: std::ops::Range<u32>) -> (Vec<Piece_>, f64, f64) {
-    let rules = Arc::new(RuleConfig::default());
-    let w = shipped().for_rules(&rules);
+    solos(profile, &[RuleConfig::default().spins], seeds, u32::MAX)
+}
+
+/// The same under these spin rules in turn, each run over once the clock reaches `until`.
+fn solos(
+    profile: Profile,
+    spins: &[SpinRule],
+    seeds: std::ops::Range<u32>,
+    until: u32,
+) -> (Vec<Piece_>, f64, f64) {
     let mut pieces: Vec<Piece_> = Vec::new();
     let (mut early, mut first, mut whole) = (0u32, 0u32, 0u32);
-    for seed in seeds {
+    for (&spins, seed) in spins.iter().cycle().zip(seeds) {
+        let rules = Arc::new(RuleConfig {
+            spins,
+            ..RuleConfig::default()
+        });
+        let w = shipped().for_rules(&rules);
         let mut m = Match::new(Arc::clone(&rules), 1, seed);
         let bot = Bot::new(Arc::clone(&rules), w, profile, bot_seed(seed, 0));
         let mut d = [Driver::new(bot, 0, profile.pps)];
         let (mut n, mut last) = (0, 0);
-        while n < 300 {
+        while n < 300 && last < until {
             let Some(f) = d[0].due(&m) else { break };
             m.advance_to(f);
             if d[0].due(&m) != Some(m.frame()) {
@@ -823,6 +913,52 @@ fn training_levels_keep_their_pps_for_two_minutes_with_reasoned_pauses() {
             }
         });
     }
+}
+
+/// The spin rules by the class whose mean difficulty they share (`Human::mean_difficulty_under`), Tetra League's first.
+const SPIN_CLASSES: [&[SpinRule]; 6] = [
+    &[SpinRule::AllMiniPlus, SpinRule::AllMini, SpinRule::MiniOnly],
+    &[SpinRule::TSpins, SpinRule::TSpinsPlus],
+    &[SpinRule::All, SpinRule::AllPlus],
+    &[SpinRule::Handheld],
+    &[SpinRule::Stupid],
+    &[SpinRule::None],
+];
+
+/// `pps` is a level's pace in the first two minutes of calm play under every spin rule, not only under Tetra League's
+/// (`training_levels_keep_their_pps_for_two_minutes_with_reasoned_pauses`): within 5 % at all eight levels for each
+/// class of spin rules. 10 games each, 4 from train-s up, the rules of a class in turn.
+#[test]
+fn pps_is_the_pace_of_the_first_two_minutes_under_every_spin_rule() {
+    let classes = &SPIN_CLASSES[1..];
+    let off: Vec<Vec<(&str, f64)>> = std::thread::scope(|s| {
+        let run: Vec<_> = classes
+            .iter()
+            .map(|class| {
+                s.spawn(move || {
+                    let pace = |(k, name): (usize, &&'static str)| {
+                        let p = level(name);
+                        let seeds = 101..if k < 4 { 111 } else { 105 };
+                        let (_, early, _) = solos(p, class, seeds, TWO_MINUTES);
+                        (*name, 100.0 * (early / p.pps as f64 - 1.0))
+                    };
+                    TRAINING.iter().enumerate().map(pace).collect()
+                })
+            })
+            .collect();
+        run.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    let mut wrong = Vec::new();
+    for (class, levels) in classes.iter().zip(off) {
+        println!("{class:?}: {levels:+.1?} % off");
+        wrong.extend(
+            levels
+                .into_iter()
+                .filter(|x| x.1.abs() > 5.0)
+                .map(|x| (class[0], x)),
+        );
+    }
+    assert!(wrong.is_empty(), "{wrong:+.1?}");
 }
 
 /// The same over at least 20 000 pieces per level at its own budget: the pace of the first two

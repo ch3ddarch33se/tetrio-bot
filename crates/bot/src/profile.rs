@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use tb_engine::config::SpinRule;
+
 use crate::bot::Chance;
 use crate::search::MAX_PIECES;
 
@@ -62,9 +64,27 @@ pub struct Human {
     /// Extra time, in piece times, for the hardest decision (difficulty 1) over the easiest.
     pub hesitation: f32,
     /// The decision difficulty (`bot::difficulty`) that takes one piece time: the level's mean over calm play, fitted
-    /// so that it averages its `pps` over the first two minutes of a round. Absent: `bot::MEAN_DIFFICULTY`.
+    /// so that it averages its `pps` over the first two minutes of a round. Absent: `bot::MEAN_DIFFICULTY`. It holds
+    /// under Tetra League's spin rule (all-mini+), under all-mini and mini-only, and wherever the class of the spin
+    /// rule in force has none of its own below (`mean_difficulty_under`): the more placements are spins, the harder
+    /// the decisions.
     #[serde(default = "mean_difficulty")]
     pub mean_difficulty: f32,
+    /// `mean_difficulty` under T-spins and T-spins+. Absent: `mean_difficulty`, as for the next four.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean_difficulty_t_spins: Option<f32>,
+    /// Under all and all+.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean_difficulty_all_spins: Option<f32>,
+    /// Under handheld.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean_difficulty_handheld: Option<f32>,
+    /// Under stupid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean_difficulty_stupid: Option<f32>,
+    /// Where nothing is a spin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mean_difficulty_no_spins: Option<f32>,
     /// Danger (`SearchInfo::danger`, 0 to 1) multiplies the piece's time by 1 + pressure × danger.
     pub pressure: f32,
     /// Slow wander of the speed over a game: the time × 1 + drift × n, n smooth noise in [−1, 1] over game time.
@@ -96,7 +116,7 @@ pub struct Human {
     #[serde(default)]
     pub mistake_size: f32,
     /// Chance per move of clearing one line early (a single that sends nothing) although the best move builds on
-    /// without clearing; 0 = never.
+    /// without clearing; 0 = never. Never in 40 Lines.
     #[serde(default)]
     pub skim: f32,
 }
@@ -110,6 +130,19 @@ impl Human {
             Chance::Spin => self.miss_spin,
         };
         own.unwrap_or(self.miss)
+    }
+
+    /// The mean difficulty in force under a spin rule: that of its class, whose rules measured alike (NOTES.md §3.6).
+    pub fn mean_difficulty_under(&self, spins: SpinRule) -> f32 {
+        let own = match spins {
+            SpinRule::AllMini | SpinRule::AllMiniPlus | SpinRule::MiniOnly => None,
+            SpinRule::TSpins | SpinRule::TSpinsPlus => self.mean_difficulty_t_spins,
+            SpinRule::All | SpinRule::AllPlus => self.mean_difficulty_all_spins,
+            SpinRule::Handheld => self.mean_difficulty_handheld,
+            SpinRule::Stupid => self.mean_difficulty_stupid,
+            SpinRule::None => self.mean_difficulty_no_spins,
+        };
+        own.unwrap_or(self.mean_difficulty)
     }
 }
 
@@ -167,6 +200,31 @@ impl Profile {
                 ("human.spread", h.spread, 1.0),
                 ("human.hesitation", h.hesitation, 2.0),
                 ("human.mean_difficulty", h.mean_difficulty, 1.0),
+                (
+                    "human.mean_difficulty_t_spins",
+                    h.mean_difficulty_t_spins.unwrap_or(0.0),
+                    1.0,
+                ),
+                (
+                    "human.mean_difficulty_all_spins",
+                    h.mean_difficulty_all_spins.unwrap_or(0.0),
+                    1.0,
+                ),
+                (
+                    "human.mean_difficulty_handheld",
+                    h.mean_difficulty_handheld.unwrap_or(0.0),
+                    1.0,
+                ),
+                (
+                    "human.mean_difficulty_stupid",
+                    h.mean_difficulty_stupid.unwrap_or(0.0),
+                    1.0,
+                ),
+                (
+                    "human.mean_difficulty_no_spins",
+                    h.mean_difficulty_no_spins.unwrap_or(0.0),
+                    1.0,
+                ),
                 ("human.pressure", h.pressure, 3.0),
                 ("human.drift", h.drift, 0.5),
                 ("human.miss", h.miss, 1.0),
@@ -235,16 +293,17 @@ struct Lets {
 
 /// A training level (NOTES.md §3.6): node-bound, spins and kill logic on, no accidents (no noise, no sampling, no
 /// misdrops, no wasted keys), the human layer's pace and deliberate mistakes. Its PPS and strength aim at a TETR.IO
-/// rank's average.
+/// rank's average. `mean_difficulty`: Tetra League's, then under T-spins, all spins, handheld, stupid and no spins.
 fn training(
     pps: f32,
     nodes: u32,
     max_width: u32,
     max_depth: u8,
-    mean_difficulty: f32,
+    mean_difficulty: [f32; 6],
     lets: Lets,
 ) -> Profile {
     let [miss, four_lines, t_spin, spin] = lets.miss;
+    let [league, t_spins, all_spins, handheld, stupid, no_spins] = mean_difficulty;
     Profile {
         pps,
         think_ms: 0,
@@ -263,7 +322,12 @@ fn training(
         human: Some(Human {
             spread: 0.12,
             hesitation: 1.4,
-            mean_difficulty,
+            mean_difficulty: league,
+            mean_difficulty_t_spins: Some(t_spins),
+            mean_difficulty_all_spins: Some(all_spins),
+            mean_difficulty_handheld: Some(handheld),
+            mean_difficulty_stupid: Some(stupid),
+            mean_difficulty_no_spins: Some(no_spins),
             pressure: 0.4,
             drift: 0.06,
             miss,
@@ -343,7 +407,7 @@ impl Profiles {
                 4_000,
                 128,
                 1,
-                0.374,
+                [0.374, 0.352, 0.38, 0.36, 0.519, 0.333],
                 Lets {
                     miss: [0.77, 0.2, 0.85, 1.0],
                     in_danger: true,
@@ -356,7 +420,7 @@ impl Profiles {
                 4_000,
                 128,
                 2,
-                0.415,
+                [0.415, 0.364, 0.433, 0.399, 0.541, 0.337],
                 Lets {
                     miss: [0.8, 0.15, 0.5, 1.0],
                     in_danger: true,
@@ -369,7 +433,7 @@ impl Profiles {
                 8_000,
                 128,
                 2,
-                0.46,
+                [0.46, 0.402, 0.485, 0.446, 0.592, 0.371],
                 Lets {
                     miss: [0.53, 0.1, 0.45, 1.0],
                     in_danger: false,
@@ -382,7 +446,7 @@ impl Profiles {
                 8_000,
                 128,
                 2,
-                0.475,
+                [0.475, 0.413, 0.502, 0.454, 0.594, 0.377],
                 Lets {
                     miss: [0.27, 0.05, 0.05, 0.85],
                     in_danger: false,
@@ -395,7 +459,7 @@ impl Profiles {
                 8_000,
                 128,
                 3,
-                0.52,
+                [0.52, 0.408, 0.561, 0.478, 0.63, 0.354],
                 Lets {
                     miss: [0.27, 0.05, 0.05, 1.0],
                     in_danger: false,
@@ -408,7 +472,7 @@ impl Profiles {
                 8_000,
                 64,
                 3,
-                0.556,
+                [0.556, 0.408, 0.564, 0.495, 0.623, 0.335],
                 Lets {
                     miss: [0.2, 0.05, 0.05, 0.9],
                     in_danger: false,
@@ -421,7 +485,7 @@ impl Profiles {
                 10_000,
                 96,
                 4,
-                0.568,
+                [0.568, 0.41, 0.612, 0.497, 0.676, 0.315],
                 Lets {
                     miss: [0.15, 0.05, 0.05, 0.95],
                     in_danger: false,
@@ -434,7 +498,7 @@ impl Profiles {
                 16_000,
                 128,
                 5,
-                0.613,
+                [0.613, 0.426, 0.673, 0.59, 0.744, 0.304],
                 Lets {
                     miss: [0.1, 0.05, 0.05, 1.0],
                     in_danger: false,
