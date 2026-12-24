@@ -383,9 +383,10 @@ async function started(server: StandIn, reconnectPause: number) {
   return { connector: c!, out };
 }
 
-test("a connection lost for a second in mid-round: the keys of the gap are sent, the boards stay equal", async () => {
+test("a connection lost for 2 seconds in mid-round: the keys of the gap are sent, the boards stay equal", async () => {
   const server = new StandIn();
-  const { connector, out } = await started(server, 600); // back after 1.2 s
+  // back after 2 s: longer than the bot ever takes for a piece on purpose (98 frames at most in 12 000 pieces)
+  const { connector, out } = await started(server, 1000);
   server.rivalHp = Infinity;
   server.startGame(server.rooms.get("ABCD")!);
   const pieces = () => connector.player?.locks.length ?? 0;
@@ -406,14 +407,12 @@ test("a connection lost for a second in mid-round: the keys of the gap are sent,
   const presses = server.game!.stream.filter((f) => f.type === "keydown");
   expect(server.game!.refused).toEqual([]);
   server.endGame();
-  // what the bot did while the connection was down, as the server has it now: keys in each gap, and a piece in at least
-  // one (a deliberate pause may fill a gap, one in 60)
+  // it played on in each gap, and the server has it: keys, and a piece
   const during = (frames: { frame: number }[]) =>
     gaps.map(({ from, to }) => frames.filter((f) => f.frame > from && f.frame < to).length);
-  expect(Math.min(...gaps.map(({ from, to }) => to - from))).toBeGreaterThan(60);
   expect(Math.min(...during(presses))).toBeGreaterThan(0);
-  expect(Math.max(...during(theirs))).toBeGreaterThan(0);
-  expect(mine.length).toBeGreaterThanOrEqual(14); // 4 + 5 + 5
+  expect(Math.min(...during(theirs))).toBeGreaterThan(0);
+  expect(mine.length).toBeGreaterThanOrEqual(16); // 4 + 1 + 5 + 1 + 5
   expect(theirs.length).toBeGreaterThanOrEqual(12);
   expect(theirs.map((l) => `${l.frame} ${cellSet(l.cells)} ${l.board.join("/")}`)).toEqual(
     mine.slice(0, theirs.length).map((l) => `${l.frame} ${cellSet(l.cells)} ${l.board.join("/")}`)
