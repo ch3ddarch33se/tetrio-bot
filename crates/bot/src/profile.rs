@@ -294,8 +294,8 @@ impl Profiles {
             p(6.0, 150, 0, 0, 12, 0.0, 0.0, 0.0, 0.0),
             // the training levels, rank D to X: pps, nodes, width, depth, pressure, miss, mistake every and size, skim,
             // mean difficulty (calibration: NOTES.md §3.6)
-            training(0.814, 8_000, 128, 2, 0.4, 0.8, 0, 1.0, 1.0, 0.31),
-            training(0.952, 8_000, 128, 2, 0.4, 0.8, 12, 1.0, 1.0, 0.403),
+            training(0.775, 8_000, 128, 1, 0.4, 0.77, 0, 1.0, 1.0, 0.28),
+            training(0.91, 8_000, 128, 2, 0.4, 0.8, 20, 0.6, 1.0, 0.403),
             training(1.117, 8_000, 128, 2, 0.4, 0.53, 12, 1.0, 1.0, 0.435),
             training(1.337, 8_000, 128, 2, 0.4, 0.27, 12, 1.0, 0.8, 0.449),
             training(1.604, 8_000, 128, 2, 0.4, 0.27, 14, 1.0, 0.2, 0.524),

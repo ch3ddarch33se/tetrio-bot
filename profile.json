@@ -91,11 +91,11 @@
     "speculate": true
   },
   "train-d": {
-    "pps": 0.814,
+    "pps": 0.775,
     "nodes": 8000,
     "max_width": 128,
     "diversity": 4,
-    "max_depth": 2,
+    "max_depth": 1,
     "eval_noise": 0.0,
     "temperature": 0.0,
     "misdrop": 0.0,
@@ -107,17 +107,17 @@
     "human": {
       "spread": 0.12,
       "hesitation": 1.4,
-      "mean_difficulty": 0.31,
+      "mean_difficulty": 0.28,
       "pressure": 0.4,
       "drift": 0.06,
-      "miss": 0.8,
+      "miss": 0.77,
       "mistake_every": 0,
       "mistake_size": 1.0,
       "skim": 1.0
     }
   },
   "train-c": {
-    "pps": 0.952,
+    "pps": 0.91,
     "nodes": 8000,
     "max_width": 128,
     "diversity": 4,
@@ -137,8 +137,8 @@
       "pressure": 0.4,
       "drift": 0.06,
       "miss": 0.8,
-      "mistake_every": 12,
-      "mistake_size": 1.0,
+      "mistake_every": 20,
+      "mistake_size": 0.6,
       "skim": 1.0
     }
   },
