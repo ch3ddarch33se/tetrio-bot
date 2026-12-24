@@ -1200,6 +1200,29 @@ fn the_tyrant_max_messy_from_the_next_update() {
     assert_eq!(tank(s.g.clone()), tank(with(&s.g, &max_params)));
 }
 
+// What a Quick Play match is decided by (`Match::rank`): whatever the mod, no run ends below the
+// `least_final_altitude` it had at any frame before; only under Expert reversed does a run lose height at all.
+#[test]
+fn a_run_ends_no_lower_than_its_least_final_altitude() {
+    let mods = ZenithMod::IMPLEMENTED.map(|m| vec![m]);
+    for mods in mods.into_iter().chain([vec![]]) {
+        let mut s = Seat::new(qp_with(&mods));
+        let mut fell = false;
+        for f in 0..6000 {
+            if f % 500 == 0 {
+                s.z.give_bonus(37.0); // a burst of climbing, through three floors in the end
+            }
+            let (height, least) = (s.z.altitude(), s.z.least_final_altitude());
+            s.step();
+            fell |= s.z.altitude() < height;
+            assert!(s.z.altitude() >= least, "{mods:?}, frame {f}");
+            assert!(s.z.least_final_altitude() >= least, "{mods:?}, frame {f}");
+        }
+        assert!(s.z.floor() >= 3, "{mods:?}: floor {}", s.z.floor());
+        assert_eq!(fell, mods == [ZenithMod::ExpertReversed], "{mods:?}");
+    }
+}
+
 // The server relays half (rounded down) of what a Tyrant (Expert reversed) player sends, still in chunks of <= 4.
 // src: TETR.IO client Offence (server: `let o = n; "expert_reversed" !== zenith_mods[0] && "duo_reversed" !==
 // zenith_mods[0] || (o = Math.floor(o / 2)); const a = zenith ? 4 : 1 / 0; for (; o > 0;) { … amt: min(o, a) … }`)

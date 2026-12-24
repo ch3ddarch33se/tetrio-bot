@@ -27,6 +27,10 @@
 //!
 //! - `rules` may carry `"ruleset"`: a `RuleConfig` JSON object (missing fields take the TETR.IO custom-room
 //!   defaults) or an engine preset name such as `"tetra-league-s2"`; absent = the session's default ruleset.
+//!   Or `"tetrio_options"` (not both): a TETR.IO game's options object (a room's, as the server sends it to a
+//!   player), read by `RuleConfig::from_tetrio_options_ignoring_unknown`: `ready` then carries `"ignored"`, the
+//!   names of the options the importer does not know (sorted; they are left out), and an option the engine does
+//!   not support, or an invalid value, is `unsupported_rules` with each problem named in `detail`.
 //!   `"profile"`: a level name (`"beginner"` … `"max"`, `"train-d"` … `"train-x"`) or an object whose fields
 //!   replace those of the session's default profile (`nodes` and `think_ms` are one choice: an object that gives
 //!   one of them and not the other sets the other to 0; a profile with both or neither positive is refused).
@@ -559,28 +563,47 @@ impl Session {
         struct Msg {
             randomizer: Option<Value>,
             ruleset: Option<Value>,
+            tetrio_options: Option<Value>,
             profile: Option<Value>,
             weights: Option<Value>,
             seed: Option<u64>,
         }
         let m: Msg = parse(v)?;
         let unsupported = |detail: String| err("unsupported_rules", detail);
-        let rules = match m.ruleset {
-            None => self.config.rules.clone(),
-            Some(Value::String(name)) => match presets::preset(&name) {
-                Some(r) => r,
-                None => {
-                    return unsupported(format!(
-                        "unknown preset {name:?} (known: {})",
-                        presets::preset_names().join(", ")
-                    ))
+        let mut ignored = None;
+        let rules = match (m.ruleset, m.tetrio_options) {
+            (Some(_), Some(_)) => {
+                return invalid("rules: give \"ruleset\" or \"tetrio_options\", not both")
+            }
+            (None, Some(options @ Value::Object(_))) => {
+                match RuleConfig::from_tetrio_options_ignoring_unknown(&options) {
+                    Ok((rules, unknown)) => {
+                        ignored = Some(unknown);
+                        rules
+                    }
+                    Err(problems) => return unsupported(problems.join("; ")),
+                }
+            }
+            (None, Some(_)) => return invalid("tetrio_options: expected an object"),
+            (ruleset, None) => match ruleset {
+                None => self.config.rules.clone(),
+                Some(Value::String(name)) => match presets::preset(&name) {
+                    Some(r) => r,
+                    None => {
+                        return unsupported(format!(
+                            "unknown preset {name:?} (known: {})",
+                            presets::preset_names().join(", ")
+                        ))
+                    }
+                },
+                Some(obj @ Value::Object(_)) => match serde_json::from_value::<RuleConfig>(obj) {
+                    Ok(r) => r,
+                    Err(e) => return unsupported(format!("ruleset: {e}")),
+                },
+                Some(_) => {
+                    return unsupported("ruleset: expected a preset name or an object".into())
                 }
             },
-            Some(obj @ Value::Object(_)) => match serde_json::from_value::<RuleConfig>(obj) {
-                Ok(r) => r,
-                Err(e) => return unsupported(format!("ruleset: {e}")),
-            },
-            Some(_) => return unsupported("ruleset: expected a preset name or an object".into()),
         };
         if let Err(problems) = rules.validate() {
             return unsupported(problems.join("; "));
@@ -627,7 +650,11 @@ impl Session {
             profile,
             seed,
         });
-        Ok(vec![json!({"type": "ready"})])
+        let mut ready = json!({"type": "ready"});
+        if let Some(names) = ignored {
+            ready["ignored"] = json!(names);
+        }
+        Ok(vec![ready])
     }
 
     fn start(&mut self, v: Value) -> Result<Vec<Value>, Error> {

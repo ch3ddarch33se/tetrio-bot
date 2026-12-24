@@ -816,7 +816,7 @@ fn play(api: &mut Api, rules: &RuleConfig, seed: u32, n: usize, frames: usize) -
     v["snapshot"].clone()
 }
 
-const SEAT_KEYS: [&str; 30] = [
+const SEAT_KEYS: [&str; 31] = [
     "alive",
     "b2b",
     "blighted",
@@ -832,6 +832,7 @@ const SEAT_KEYS: [&str; 30] = [
     "ko_by",
     "lethal",
     "level",
+    "missed",
     "name",
     "objective",
     "outcome",

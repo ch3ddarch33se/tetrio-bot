@@ -54,6 +54,45 @@ export async function open(page, query = '') {
   await page.waitForFunction(() => window.__arena?.ready === true);
 }
 
+/**
+ * Opens `url` on a clock that only the test moves, independent of the machine's load: the page's clock
+ * (requestAnimationFrame, performance.now) is Playwright's, and every bot request is answered before the next step (as
+ * e2e/arena-loop.test.mjs does in node; a request the pool holds until its worker is up counts as the worker's hello,
+ * answered by its reply without a bot id: {up}, or the load error). Returns the step: one animation frame (16 ms, at
+ * most one game frame), which resolves to the arena's state after it.
+ */
+export async function steppedClock(page, url) {
+  await page.addInitScript(() => {
+    window.__requests = 0;
+    const Base = window.Worker;
+    window.Worker = class extends Base {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener('message', (e) => {
+          if (e.data?.seq !== undefined || e.data?.id === undefined) window.__requests--;
+        });
+      }
+      postMessage(message, ...rest) {
+        if (message?.seq !== undefined || message?.hello) window.__requests++;
+        super.postMessage(message, ...rest);
+      }
+    };
+  });
+  await page.clock.install({ time: 0 });
+  await open(page, url);
+  await page.clock.pauseAt(10_000);
+  const state = async () => {
+    let s;
+    while ((s = await page.evaluate(() => (window.__requests > 0 ? null : window.__arena.state))) === null);
+    return s;
+  };
+  return async () => {
+    await state();
+    await page.clock.runFor(16);
+    return state();
+  };
+}
+
 /** Seat `i` of the current snapshot. */
 export const seat = (page, i = 0) => page.evaluate((i) => window.__arena.snapshot().seats[i], i);
 

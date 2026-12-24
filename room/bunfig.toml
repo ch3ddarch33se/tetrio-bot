@@ -1,0 +1,2 @@
+[test]
+preload = ["./test/compiler.ts", "./test/preload.ts"]

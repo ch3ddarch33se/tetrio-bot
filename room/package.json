@@ -1,0 +1,12 @@
+{
+  "name": "tetrio-bot-room",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "BUN_JSC_useDFGJIT=0 bun run src/main.ts",
+    "test": "BUN_JSC_useDFGJIT=0 bun test"
+  },
+  "dependencies": {
+    "@haelp/teto": "4.2.8"
+  }
+}

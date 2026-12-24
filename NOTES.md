@@ -499,10 +499,20 @@ crate is named.
   ROYALE; the option defaults to off) and no server-side "dynamic garbage" scaling (unknown); `b2bcharging` 1 without
   at / base keeps the custom-room values of `RuleConfig::default()`, at 4 / base 3 (`B2bCharging::default()`, the
   OptionsList, has base 0); all-clear sends / dupes follow the room-preset decision (2.3).
-- **Ranks.** DECISION: seats that leave play in one step are handled in seat order. A top out takes the worst free
-  rank (so of two simultaneous deaths the higher seat index places better); clearing an objective, or being the last
-  seat alive in a versus match, takes the best free rank; if every remaining seat dies in the same step the highest
-  index gets rank 1. A solo Match ranks only by objective: `winner()` is None for a solo seat that topped out.
+- **Ranks** (`Match::rank`, `Decider`). DECISION: a match is ranked by what its game is about.
+  - Everything else than the next two: by the order the seats leave play. A top out takes the worst free rank (of two
+    in one step the higher seat index places better: seats are handled in seat order); clearing the objective, or
+    being the last seat in play, takes the best free rank; if every remaining seat dies in one step the highest index
+    gets rank 1. A race for lines so ends with the first to finish.
+  - Quick Play: by altitude (2.9).
+  - A timed objective (Blitz): the seats that play until time is up rank by score, above every seat that topped out
+    before. Equal scores share a rank and nobody wins (`winner()` = the only seat of rank 1). The rows a human's piece
+    has been soft-dropped when time is up count (they are in the score the client shows; `World::step`).
+  - Two and more seats: the match ends when one is left to play and nothing can change the order any more, in the solo
+    modes (40 Lines, Blitz against a bot) as in the versus ones. A single seat ranks only by its objective:
+    `winner()` is None if it topped out.
+  Tests: versus.rs (`quick_play_*`, `equal_quick_play_climbs`, `a_blitz_*`, `equal_blitz_scores_…`, `a_line_race_…`);
+  tb-wasm display.rs `rows_dropped_before_time_is_up_count_for_the_ranking`.
 - **Attacks to the dead.** DECISION: a chunk is not sent to a target that has left play; an attack still travelling
   (consistent / full) to a seat that died is discarded, not redirected.
 - **KO credit**: the sender of the last attack that arrived (client IncomingAttack sets `killer.gameid` on every
@@ -556,6 +566,13 @@ crate is named.
   zenith_ally / zenith_allyexpert / zenith_isshadowedside, TEMP_zenith_rng, bagtype zenith without zenith. The base
   Quick Play option set imports onto preset `quick-play` exactly (tests: tetrio.rs
   `quick_play_options_are_the_quick_play_preset`, `quick_play_mods`, `quick_play_grace_table_and_bag`).
+- **Importer for a live room** `RuleConfig::from_tetrio_options_ignoring_unknown` (TBP `tetrio_options`, §3.8 and §5b):
+  the same rules, but options the importer does not know are left out and returned, sorted, instead of refused; a
+  known option with a value the engine lacks is refused as above. Both read the options with one function, which this
+  change split. Compared on 2026-12-23 with the version before the split, built beside it: the 13 importer tests of
+  `crates/engine/tests/tetrio.rs`, 21 318 objects with one option set (209 names, 8 258 accepted), 60 000 generated
+  objects with several (47 189 accepted, 5 899 with an unknown name) and the ten room presets of the client library
+  gave the same rules and the same messages every time. No intended difference in `from_tetrio_options`.
 
 ### 2.9 Quick Play (Quick Play 2 / Zenith tower)
 
@@ -572,6 +589,13 @@ Quick Play replays of section 1.
   `Board` (2.1); the Quick Play +1 on a non-combo single. validate() requires `passthrough: "full"` and refuses a
   reversed mod combined with any other mod ("is played alone", as the client: `zenith_mods[0].includes("_reversed")`
   branches), a mod listed twice, Duo and Duo reversed.
+- **Ranks.** DECISION: a Quick Play match is ranked by altitude, not by who lives longest: a run's result in TETR.IO is
+  its height. A seat keeps the altitude it left play with; with all but one out, that one plays on until it is certain
+  to end above every other (it wins) or is out too. A climb loses no height, so that is as soon as it is above, except
+  under Expert reversed: there it sinks, to the start of its floor at the lowest, and has won once that start is no
+  lower than any other's height (`ZenithState::least_final_altitude`; zenith.rs checks it for every mod). Equal
+  heights: the later to leave play is ahead, and seats equal in both share the rank. Before, the last survivor won at
+  any height. `bench --preset quick-play` and the tuner play every run to its end and rank by altitude themselves.
 - **Per-floor garbage options.** The client's ZenithManager.Update overwrites `messiness_change`, `messiness_inner`,
   `messiness_center`, `garbagefavor` and `garbagephase` every frame from the floor and the mods, so a room value for
   them never plays. DECISION: validate() refuses a value other than the quick-play preset's in mode "quickplay"
@@ -1565,6 +1589,8 @@ The protocol and every extension are documented at the top of `crates/bot/src/tb
   (`targeted_by`); Quick Play has none. A Quick Play frontend sends `incoming` (with its phases), `entering` and
   `entry_locked_until` with every `play`, and the session's counters then match the engine's over whole games
   (tests/tbp.rs, both cases).
+- `rules` takes a TETR.IO game's options as they are (`"tetrio_options"`, §2.8) instead of a `"ruleset"`; `ready` then
+  names the options it ignored (`"ignored"`). For the room connector (§5b).
 - Messages of unknown type are ignored (spec); malformed, out-of-range or out-of-order messages get `{"type":"error",
   "reason","detail"}` and change nothing, except a rejected `rules`, which leaves no rules in force. Reasons:
   unsupported_rules, invalid_message, unexpected_message, invalid_position, invalid_move, invalid_piece. A
@@ -1825,6 +1851,16 @@ time left at the session's measured pace (+25 %). Pitfalls:
   counts refusals; more than 8 in a row fail the match with a banner); a suggestion without moves fails the match. Turbo
   (`match_run`) plays every bot seat with the in-instance `tb_bot::Driver` at a fixed node budget (20 000 for a
   time-bound level unless the URL gives `nodes`), so turbo games are exact and reproducible.
+  A bot has one request at a time: of those made while it still thinks (garbage that enters line by line asks it again
+  and again) only the last is sent, once it has answered. Until 2026-12-24 they queued at its worker, which worked
+  through all of them. Quick Play against itself with workers that take 8 frames a request (three seeds, in Node,
+  frames simulated): the latest move came 25 frames after its time before and 11 now for train-x, 16 and 8 for hard (at
+  2 000 nodes), 9 and 4 for train-b; the mean hardly changes (0.36 and 0.32 frames, 4.13 and 4.09, 0.04 and 0.02). With
+  answers in time the games are the same (arena-loop.test.mjs "a bot asked again while it thinks …").
+  One exception to "realtime = turbo": with three or more seats a level with kill logic remembers its last target
+  (`target_hysteresis`, 3.5), and the realtime loop asks it more often than turbo does, so it may aim elsewhere. Royale,
+  8 seats, seeds 40–47, 1 500 frames: another game in 5 of 8 for train-b and in 4 of 8 for hard (2 000 nodes); in none
+  for either with `target_hysteresis` 0. With two seats there is one target, and nothing differs.
 - **A match ended while its workers load** (Reset, R or a mode switch right after Start): a new worker gets `{hello}`
   and answers `{up}` once loaded (`bot-worker.js`); until then the pool (`BotPool`, `arena/js/game.js`) holds its
   messages to it. At the match's end a worker that has answered ends; one still loading goes on a list the next pool
@@ -1876,20 +1912,408 @@ time left at the session's measured pace (+25 %). Pitfalls:
   limit is checked on a server of its own, the test waits for the 16 refusals before expecting 503 within
   `HEAD_DEADLINE`, then every held connection gets 408 and the server serves again (30 of 30 runs beside a 4-thread
   bench).
+- **Human vs bot** (words and rules of the mode: `arena/js/versus.js`, plain functions of the rules and the snapshot).
+  - One source of truth, the ruleset: the Game picker loads a preset and shows whatever the Rules select or the editor
+    made of it (rules equal to a preset are that preset, else "Other rules"). DECISION: until a ruleset is chosen
+    (URL, picker, select, editor) this mode starts with Tetra League and the others with 40 Lines; its default level
+    is `train-b`.
+  - Goal, result and series score have a line of their own; from 1024 px of window width up nothing makes it two lines,
+    so a result moves no board.
+  - Series: Duel's bookkeeping (`series`); draws count for nobody. DECISION: the next round starts by itself 3 s after
+    the last (then the countdown), but not behind an open panel or in a hidden tab: it waits until you are back (a Duel
+    needs nobody and plays on). R in a round of a series starts it again with new pieces (a random seed) and keeps the
+    score: on the same pieces a round could be rehearsed until it was won. Reset starts a new series; with a change of
+    game a single round ("first to 1") counts as a round too: Start plays the next game.
+  - DECISION: only Reset (or another mode) ends a series against you. Other bot settings and another game chosen between
+    two rounds are the next round's; a game chosen in a round you still play replaces that round, with new pieces too
+    (another game and back would be the same rehearsal), except in round 1: there it starts the series over, as Reset
+    does, on the typed seed if there is one. A new length counts at once, unless someone has that many wins already. In
+    Duel other rules start a new series, as they always did.
+  - DECISION: nothing you set changes a round that only the bot still plays (Quick Play, you are out), as the rest of
+    its climb is all that decides it. Rules (Game, Rules, the editor) and PPS then wait for the next round, as the level
+    always does, and a new length for the next series if the round may decide this one. Until 2026-12-23 another game
+    and back dealt a lost round again and kept the score, and one step of the PPS slider turned a loss into a win
+    (review: 3 of 28 lost rounds at 0.5 PPS). Rules applied in the editor go on to the next round as the button does.
+  - Start and R do nothing for a second after a round that they ended (`SECOND_PRESS_MS`): the second press of a double
+    click started a new series over the result of the last.
+  - The ruleset you chose goes with you from mode to mode; the game a rotation has reached is not a choice.
+  - A round of Quick Play goes to the one that ends higher, as soon as that is certain (2.9). DECISION: while you are
+    out and higher and the bot climbs on, "Next round" (or R) computes the rest of its climb at once, then come the
+    result and the next round as after any round (after a single game too: you asked for it; a decided series stops at
+    its result). The first rule, whoever is higher at the press has the round, was withdrawn: in the review's 200
+    two-bot matches the seat that was out first was still higher in 30, and the other passed it in 29 of them (the last
+    was undecided after 15 minutes). So the button decided the round and not the climb.
+  - `Game.skip` computes the rest with the page's own loop, its frames neither held to the clock nor drawn: the round
+    waited for, lock for lock, as long as the bot's answers come in time there (arena-loop.test.mjs: train-b, medium, a
+    bot that tops out; versus.spec.js in the three browsers: train-b, medium). `match_run` would build its bot anew in
+    mid-match, without the pace and the move the seat has reached, and play other locks. The bot thinks in its worker,
+    so the page goes on painting (19 such rounds in the three browsers on a busy machine: longest gap between two
+    animation frames 19 ms at the median, 131 ms at most). A second of game time takes about 0.01 s with `train-b` and
+    `train-s`, 0.04–0.15 s with `hard` and 0.26–0.29 s with `expert` (100 000 nodes a piece; all 15 minutes would be
+    some four minutes): measured on 2026-12-23 in the three browsers (`expert` in Chromium and WebKit only) at load
+    averages of 36 to 95. A level that thinks by the clock (`max`) would take as long as the wait: it plays the rest at
+    turbo's 20 000 nodes. At PPS "max" the rest is played a piece a frame, as in turbo (a round waited for goes there as
+    fast as the machine thinks). DECISION: a rest still undecided after 15 minutes of game time (`MORE_MINUTES`) goes by
+    the heights at that point, and the result says so (seen in the three browsers with `train-s` at 0.5 PPS: 3.3 s of
+    computing).
+  - Whether the answers come in time at 60 Hz (Chromium, the same busy machine): `train-x` played none of 138 moves
+    late; `hard`, climbing alone, 9 of 140, by one or two frames. Against a player `hard` and `expert` are often late
+    (by 0.7 and 2.4 frames on average), because the match has changed by the frame of the move and they are asked again.
+  - The bot is out, you climb and are lower: the button is "Give up", and the heights as they are decide. DECISION: only
+    the button gives up; R starts the round again, as in any round you are still playing.
+  - A round ends in the frame in which the bot passes you, so in more than a quarter of them (review: 59 of 212) the two
+    heights are the same to the centimetre. The result then says why it is no draw: "by less than 1 cm", or for equal
+    heights who stayed in longer.
+- **The bot's keys** (`show_keys`, `BotSeat::show_keys`): a human level's suggestion says when each key is pressed
+  (`key_times`, 3.8); the page hands the keys over with their frames and the engine, with its own movement code, finds
+  where each leaves the piece. The snapshots draw the bot's piece there until the move is played, whole, at the frame
+  of its last key. Display only: the Match, its hashes and the frames of the locks do not know of it
+  (display.rs, arena-loop.test.mjs). DECISION: garbage that enters makes the keys stale; the piece then stays where it
+  was seen last until the new suggestion's keys come. Turbo, PPS "max" and the levels without a human layer show the
+  piece at its spawn until it locks, as before.
+- **What a bot let go** (`move_info.missed`, 3.8) goes with the move into the snapshot (`missed`: the last one, its
+  frame, how many). A finishing blow is let go by one decision for as long as it is on (`finish_missed`), so moves in a
+  row that report it are one note and count once (display.rs). The page shows a note for two seconds of match time and
+  the count, in the free column beside the board, outside the layout; on a window too narrow for that column over the
+  top of the board. "Show deliberate mistakes" is for both; the other modes show neither. A kind it does not know reads
+  "Made a mistake on purpose". DECISION: for a finishing blow the note reads "Held back a finishing attack" (until
+  2026-12-24 "Let you live"), and the line of the room connector counts "finishing attacks". That is what the bot knows:
+  the kill check saw such an attack and it was not played. Whether it would have ended the game is another matter: in
+  358 of 845 such decisions (42 %, the bot's review of 2026-12-24) the bot without mistakes would not have had the
+  opponent out within 8 s either.
+- **The large board's side column** (queue, then the objective) could be taller than the board (Quick Play at
+  1280 × 720), which pushed the other seats below the window. The queue now takes the room the objective leaves
+  (`View.layout`; versus.spec.js "both boards fit"). In a window lower than that the column is still longer than the
+  stage, and the end of it scrolls; the other seats stay beside the large board as long as they fit there themselves
+  (`Renderer.#overflows`; versus.spec.js "in a low window …").
 - **Controls.** `controls.json` (key binds by `KeyboardEvent.code`, handling) is validated by the engine
   (`Controls::validate`: each action bound, each code once, handling in range: DAS 1–20, ARR 0–5, SDF 5–41, DCD
   0–20) plus a check that key names are `KeyboardEvent.code` values; an invalid file is reported in a banner and the
   defaults are used. Handling changed in the page applies from the next game (the engine fixes it at the start, as
   TETR.IO).
 
+## 5b. The room connector (`room/`, bun + TypeScript, client library `@haelp/teto` 4.2.8)
+
+`room/README.md` explains its use; the headers of `room/src/*.ts` and `room/test/server.ts` are the reference.
+It was tested against a local stand-in server only (`room/test/server.ts`, built from the library's types and
+handlers); nothing in it was ever sent to tetr.io. Decisions:
+
+- **Bot account or nothing.** The account id is read from the token's payload (`sub`, locally); TETR.IO's public API
+  (`GET https://ch.tetr.io/api/users/<id>`, no token, 10 s time-out) must answer `success: true` with that `_id`
+  and `role` exactly `"bot"`; any other answer, an HTTP error, no network or a time-out stops before the first
+  request to tetr.io itself. After `Client.create` the role the server reports is checked again. No option skips
+  either check. The library files a cheating report itself when an account that is not a bot signs in
+  (`src/classes/ribbon/index.ts`, observed in the stand-in test of a role mismatch).
+  // src: https://tetr.io/about/api/ (users endpoint, roles); bot-account rules: the third-party 2022 document
+  // https://github.com/lemoncove/tetrio-bot-docs, not an official page.
+- **Token.** From `~/.config/tetrio-bot/token` or `--token-file`; refused when others may read it (mode & 077, the
+  message gives the `chmod 600` command), when it resolves (links followed) inside the project, or when it is not
+  three base64url parts with a 24-hex `sub`. It is passed to the library only; no message, log, environment variable
+  or argument holds it (`--token` is refused). Every printed line and every chat line goes through `hideTokens`: a
+  token typed in the wrong place (as a room, a level, a file name) is not repeated. No password sign-in.
+- **Network.** `main.ts` wraps `fetch` and `WebSocket`: only https / wss to `tetr.io` and its subdomains, and nothing
+  once the connector has stopped (the library keeps retrying for a while after it was shut down, asking for the
+  ribbon endpoint each time). `Client` is imported from the package's source path: the package entry point asks
+  registry.npmjs.org for a newer version on import (`src/index.ts`). JSON transport only; the connector sends only
+  what the library's own methods send (room join / create / leave / chat / setconfig / start / bracket switch, game
+  frames, spectating).
+- **Reconnects.** The library reconnects by itself (up to 20 tries, 5 + 100·n ms). DECISION: the socket guard allows
+  3 tries per lost connection, no sooner than 2, 6 and 14 s after the loss, then the connector stops; a socket that
+  opens ends the outage. The same holds for a first connection that fails (until 2026-12-24 it was tried 11 times in
+  the 5 s the library gives the sign-in). A try the library cancels before it is made does not count. Without any
+  network the library fails before it opens a socket (it asks for the endpoint first) and tries again with its ping,
+  every 5 s or so (`client.fail`): after the third the connector stops too. When TETR.IO moves the client to another
+  worker (`server.migrate`, likely on joining a room), the library opens a new socket and the guard makes it wait the
+  same 2 s: joining takes that much longer.
+- **A gap in a round.** The library drops what it sends while its socket is down: with the JSON transport nothing is
+  numbered or kept (`classes/ribbon/index.ts` `#pipe`), so the server's game would lack the keys of the gap. The
+  connector keeps the `game.replay` messages while the ribbon is connecting and sends them in order when the session
+  is resumed (`#keepFrames`); the user is told at the loss and at the return. In the stand-in the boards are the same
+  afterwards. Not known: whether tetr.io takes frames that late. Not covered: what was sent on a connection already
+  dead but not yet closed, and what the server sent in the gap (garbage, the opponents' frames).
+- **What TETR.IO says.** The library's `logging` stays `"none"` (its log would mix with the program's lines), and the
+  connector listens itself, from the first message of the sign-in on (`Ribbon.create` is wrapped for that): a
+  moderator's warning, silence and lift, the reason of `kick` and `nope`, and every notification are printed, without
+  control characters. After a warning the bot stops at once, goes to the spectators and plays again only after `play`
+  in the terminal (the owner's chat cannot do it); while silenced it writes nothing in the chat.
+  src: `classes/ribbon/index.ts` `#runMessage`, `types/events/in/staff.ts`
+- **Requests.** The library waits for ever for an answer and fails only on a notification of type "err"
+  (`classes/client/index.ts` `wrap`). DECISION: signing in may take 20 s, entering a room 10 s, any other request 5 s;
+  a notification of type "err" or "deny" ends the request with the server's own words.
+- **The seat.** Whoever finds no seat on joining (a full room) is told so, and the bot takes the next free one in the
+  lobby; a refused seat is asked for again only when the number of players changes. Moved to the spectators by somebody
+  else, it stays there until `play`.
+- **Chat.** At most one line per 2 s, at most 5 waiting (more are dropped). Commands from the chat only from
+  `--owner`, with a leading `!`; any other chat is ignored. Lines: command replies, and one line when the bot sits out
+  (a later reason goes to the terminal only).
+- **Handling** (sent at sign-in). DECISION: arr 0, das 2, dcd 0, sdf 20, safelock off, cancel off, may20g on, irs /
+  ihs off. arr 0 puts a held shift at the wall at once after das; das 2 fits `das_left` / `das_right` into the
+  shortest gap between key times (3 frames); a tap is held 0.1 frame (one cell); sdf 20 makes one soft-drop subframe
+  step fall exactly one row while gravity ≤ 0.5 (library `#fall`: max(g·sdf·Δ, 0.05·sdf) rows), so TBP's one-row
+  `soft_drop` can be played; sdf 41 would always drop to the floor, sdf 40 two rows per step. One-row soft drops are
+  rare: 34 of 18 074 inputs in the matches below.
+- **Keys** (`keys.ts`). For each suggestion the inputs are planned frame by frame on a copy of the library's engine
+  (gravity, lock delay and kicks included) at the bot's key times, and the plan is played again on a fresh copy:
+  only a plan that locks in the suggested cells, at the planned frame, with every key released, is used. DECISION on
+  a first plan that fails: the same keys from this frame on, 3 frames apart (`tb_bot::bot::KEY_FRAMES`, the shortest
+  gap of a training level), so that they still look pressed by a hand; else all in this frame, with single taps to the
+  wall for a held shift; else the bot is asked again with `current` (where the piece is); else the nearest plain drop
+  (rotation, taps, drop) a copy confirms. The taps matter in long rounds: gravity grows (0.3 rows a frame after about
+  3 minutes of Tetra League settings, 0.7 after 5), and in the two frames a shift is held the piece falls below the
+  gap it should pass. Solo at `train-d` (the slowest level, 600 pieces a game, seeds 1 and 2), 35 and 14 pieces ended
+  as a plain drop, a misplacement nobody intended, before the taps, 2 and 0 with them. What is left: a one-row
+  `soft_drop` while gravity is above 0.5 (a step falls two rows), and plans whose taps use up the 15 lock resets.
+  Without hard drop a piece is placed by a sonic drop and its lock delay; the library records such a lock with the next
+  frame's number, and the soft drop is released at the lock.
+  Keys go to the library one frame at a time, and each frame the live piece is compared with the plan's copy: a piece
+  that left the plan (garbage, a lock by itself) voids it, held keys are released and the bot is asked again.
+- **When the bot is asked.** The arena asks a training level `human_floor` frames after the last lock (F: about 30
+  frames at the slowest level, 9 at the quickest), and the first key may be due at that very frame; here the answer
+  comes a frame or more later, so such a piece was late by construction. DECISION: ask 5 frames before F
+  (`ASK_AHEAD`), not at the lock: the bot counts how long a piece can wait from what it sees at F (`self_lock_cap`,
+  which leaves half a lock delay, 15 frames, of slack). DECISION: or 5 frames before the piece would lock where it
+  hangs, if that is before F (worked out on a copy: a room with a short lock delay, a stack at the spawn). When an
+  answer still comes late, all its keys move later by the same amount. Levels without a human layer are asked at once
+  and give no key times: their keys are spread evenly before ⌈60 / PPS⌉ frames, a tenth of it (3 to 6 frames) apart.
+  In the matches below 10 of 5 604 answers came after the first key was due (41 frames in all).
+- **What the bot sees** (`observe.ts`). The `start` is built as the arena's `observe` builds it (rows up to
+  the highest filled one, full rows left out, the piece lowered over them): board, hold, the falling piece and
+  `nextcount` previews, the garbage queue (in flight: `ready_frame` 4294967295), counters, the opponents' boards from
+  spectating (`alive`: not topped out and not reported out by `game.replay.end`). The queue is never read beyond the
+  previews; the 7-bag state is derived from the pieces seen (without previews, `display_next: false`: from each
+  falling piece as it appears, two in one frame included). DECISION: `current` is where the piece is: in a room it
+  has fallen under gravity, while the arena's bot seat is placed without falling (the only field allowed to differ in
+  the comparison test). DECISION: `targeted_by` is 0 in a two-player round (as the arena's own 1v1 observation), else
+  1 while an opponent is alive, and every opponent counts as targeting the bot: the library does not keep the server's
+  `targeted` messages (`classes/game/self.ts`: a TODO).
+- **Targeting** (`targetFor`). The arena's rule (`driver::strategy_at`), with two or more living opponents: the
+  bot's target where the room allows manual targeting, else eliminations while a finishing blow is on, else even; at
+  most one change per 30 frames (the client's cooldown, §2.7). DECISION: no payback, which needs to know who targets
+  the bot. With one opponent nothing is sent but the library's own first message ("even").
+- **Rules each round.** `rules` carries the round's options as `tetrio_options` (TBP extension, `tbp.rs`): imported
+  like `RuleConfig::from_tetrio_options`, but unknown options are ignored and listed in `ready.ignored`; the connector
+  prints one warning naming them (not `presets`, the preset's name). DECISION: `seed` is a new random number each
+  round (the same one if the program is restarted in the round). The bot draws its deliberate mistakes and the wander
+  of its pace from its seed, the piece number and the frame (`mistake_due`, `chance_missed`, `drift_noise`), so with
+  the program's constant seed every round let the same pieces go: at `train-x` 16 of 510 pieces in 17 rounds, and 9.4
+  % too quick; with a new seed each round 119 of 713 pieces in 17 rounds, and 0.9 % too slow. The game's own seed is
+  not used: no player sees it.
+- **Pace.** The connector plays the times the bot gives (0.02 % off over the 5 307 timed pieces of the first long run
+  below, 0.00 % over the 2 154 of the second; no key more than a frame late). Whether those times come to the `pps` of
+  `profile.json` is the level's matter. `test/pace.test.ts` checks it for all eight training levels as a room plays
+  them: through the round player on the library's engine, offline (the bot's answers take no frames, so the load of the
+  machine does not count), rounds of two minutes without garbage, 1 000 pieces a level, within 5 %. At the levels of tag
+  `bot-done` (2026-12-24; standard error about 1 %): `train-d` **−14.3 %** (0.664 against 0.775), `-c` −3.1 %, `-b` +2.5
+  %, `-a` +2.7 %, `-s` 0.0 %, `-ss` −2.2 %, `-u` −1.9 %, `-x` −1.8 %. OPEN (§6): `train-d` fails. It is as slow in the
+  arena: `pps` is measured by `paced` (`crates/bot/tests/human.rs`), solo, 300 pieces, 6 minutes at `train-d`, and
+  within such a game the pace grows with gravity. Pieces per second by minute of a game (12 games each): in a room
+  `train-d` 0.67, 0.66, 0.72, 1.01, 1.23, 1.32, `train-c` 0.83, 0.84, 0.90, 1.16, 1.37, 1.45, `train-b` 1.11, 1.13,
+  1.13, 1.31, 1.51, 1.63; in the arena (the same bot, at 1ce02f8) `train-d` 0.68, 0.67, 0.71, 0.80, 0.85, 0.89,
+  `train-c` 0.85, 0.79, 0.89, 0.96, 1.02, 1.07. From the fourth minute on a room is quicker than the arena: in a room
+  the piece falls from the moment it appears, the arena holds it at the spawn until the bot looks, so with fast gravity
+  it lands sooner and leaves less time (`self_lock_cap`).
+- **Which settings are played.** The keys are planned on the library's engine, so the bot plays only settings which
+  that engine plays as the game does. `src/limits.ts` lists every setting our importer reads with the values that are
+  played, and `test/settings.test.ts` proves the list: it plays games on the library's engine with every value, alone
+  and in mixed rooms on four presets, with a rival's garbage and random keys, and our engine (checked against real
+  games, §2) must replay each of them exactly. Any other value is a reason to sit out; a setting missing from the list
+  fails the test. Before that list the connector refused only what was known to differ, and joined rooms it played
+  wrongly. The bot sits out for:
+  - what the library does not model: `are`, `lineclear_are`, `garbageentry` other than instant, `garbagephase`,
+    kicksets other than SRS / SRS+ / SRS-X / TETRA-X, `levels`, `zenith*`, `room_handling`, `b2bextras`,
+    `allclear_charges`, `garbagefavor`, `garbageattackcap`, `garbageabsolutecap`, `garbagetargetbonus`, receive and
+    cancel multipliers, `usebombs`;
+  - what it plays differently, found by the comparison: `stock` and `infinite_stock` (it ends the game at the first
+    top-out), `map` (it starts with an empty board), odd `boardwidth` (I and O spawn a column off, §2.1),
+    `garbageblocking` other than combo blocking, `messiness_timeout`, `no_szo`, spin bonuses "stupid", `garbagequeue`
+    true, and 20G at exactly the board's height (`g` 20 on 20 rows: the library compares with `>`, the client with
+    `>=`; with hard drop off also `g` × sdf, for a piece that spawns while the soft drop is held);
+  - `allclear_b2b` with dupes on or sends off (the library adds it instead of the clear's own B2B step and always
+    sends: the server's `allclear_b2b_dupes: false`, `allclear_b2b_sends: true` of §2.3);
+  - what the engine refuses itself (`shielded`, another `version`, …).
+
+  Measured on 2026-12-24: 4 320 games with one value and 1 200 mixed ones, 20 per value, 0 differ (the default run
+  takes one per value); a second comparison, written apart from it, 1 344 and 3 567 games, 2 differ: there
+  a hold into a full spawn, which ends the game, was not taken for its end. The library plays on after a piece spawned
+  into full cells, and without `nolockout` after a lock above the field: the server ends such a game.
+  How well the bot plays such rooms, offline through the round player (every played value alone, two presets, `train-d`
+  and `-s`, 480 rooms, 32 012 pieces): no piece without a plan, 38 plain drops, 30 of them with `lockresets` 0 (9 % of
+  the pieces there) or `g` 5 (4 %). The bot's path finder knows neither the lock resets nor partial falls (§6, *Move
+  generation*).
+  In the lobby the bot switches to the spectators, names the setting and comes back when it changes. The lobby may
+  leave options out (the library's note on `room.options`): what is missing there is no reason to sit out, and a round
+  refused by the full options of `game.ready` keeps the bot out until the lobby's options change. Of the library's
+  presets, default, both Tetra League ones, quickplay and 4wide are played. An option our importer does not know is
+  ignored with a warning line: whether it changes the game cannot be told.
+- **What it let go** (the line after each round) counts `move_info.missed`; a finishing blow is let go by one decision,
+  move after move, so moves in a row that report it count once, as in the arena ("1 finishing attack", for the reason
+  given there).
+- **Bot program.** One request at a time (each waits for the previous reply), so a `stop` is sent only when a game is
+  open; found by the matches: a `stop` sent after a round ended with a suggestion still open was answered with
+  an error that the next request took as its reply. A program that exits is restarted once per round; a second exit
+  sits the bot out (`play` tries again). DECISION: one that has not answered for 3 s hangs (`ANSWER_LIMIT`; a move
+  takes some ms, 134 ms at the 99th percentile of the slowest match): it is killed and counts as one that exited.
+- **The end of a round.** `client.game.over` with the reason "end" comes with `game.advance`, before the message that
+  names the winner (`game.score`, `game.end`), if the server sends it: the library's replay recorder expects it there
+  (`classes/room/index.ts`). So the round's line waits for the winner, one second at most. A round whose end was not
+  heard is closed when the next `game.ready` comes. Pieces that locked without a plan get a warning line.
+- **Garbage differences** (`room/src/garbage.ts`). DECISION: the connector patches the library's engine in two places
+  (the stand-in too), so that its prediction follows TETR.IO's client. Both were found by the Rust replay of stand-in
+  rounds, after which every replayed round is exact; regression tests pin them.
+  (1) Order: the library's `tank` takes confirmed garbage in confirm order; TETR.IO takes ready segments in arrival
+  order, the others waiting behind them (`garbage.rs` `tank`, src: TETR.IO client TakeAllDamage). Confirms come out of
+  order because the library holds a confirm back until the sender's replay reaches its frame and lets later ones
+  through when the sender lags more than 200 frames. 6 of 17 rounds of the lowest level diverged: holes in other
+  columns, so opponents would have seen another board than the bot.
+  (2) Lines sent: an attack may have several parts (surge, clear, all clear). The library offers them to its queue one
+  by one and stops at the first that is not cancelled whole, so the later parts are sent but not counted, and the
+  opener phase (pending >= sent, §2.3) then doubles a cancel that TETR.IO does not double (src: TETR.IO client
+  FightLines / Offence; `fight`). 1 of 203 rounds diverged (an all clear in the first 14 pieces, then garbage).
+- **Library differences that do not reach the bot**: the library's falling x is the piece box's left column, the
+  client's the box centre (O: equal); `Game.snapshotFromState` passes x through, so a spectated opponent's falling
+  piece may be one column off (only boards go to the bot).
+
+Tests (`cd room && bun run test`; plain `bun test` says so and stops, see `trouble.test.ts` below; no network:
+`test/preload.ts` replaces `fetch` and `WebSocket` so that any real host fails, and one test checks that it does):
+- `account.test.ts`: roles user, anon, banned, halfmod, "Bot", "bots", an unknown account, HTTP 500, no network,
+  answers of another shape, a time-out: no socket and no request to tetr.io; a bot signs in and the library files no
+  report; token file missing, readable by others, inside the project (also through a link), malformed; the token in
+  no output, wherever it was typed; a room named by its link; no control characters from the server's texts.
+- `cli.test.ts`: `bun start` as a child process against the stand-in: terminal commands, Ctrl-C leaves the room and
+  closes the connection, `quit`, a user account (exit code 1, only the public-API request). The safeguard described
+  under `trouble.test.ts`: `stale-scope.js`, started as `bun start` starts the program, gives no wrong answer; the
+  program started without the switch, or with the variable only in an environment file, prints one sentence and has
+  read and opened nothing.
+- `room.test.ts`: a room that is not custom is left at once (join, leave, nothing else); unsupported settings: sit
+  out, one line, back when they change; an option only `game.ready` shows; each library limit named; unknown options:
+  one warning; every command from the owner's chat (as host), the same text from another player and chat without `!`
+  do nothing; host-only commands refused to a guest; one chat line per 2 s; three players: strategies sent 30 frames
+  apart, a player who left is out; what was let go; leaving mid-game; the bot program killed twice (restart, then sit
+  out); a new seed for the bot every round, kept over a restart; a bot that answers 400 ms late (keys late, placements
+  still right); a lost connection that heals, and one that does not (3 tries, pauses growing, then stop, nothing more
+  sent).
+- `trouble.test.ts`: a moderator's warning in a round and during the sign-in, a silence and its lift, `kick` and `nope`
+  with their reasons, a token that is not accepted; joining, hosting and each command refused or not answered; a full
+  room, a freed seat, a refused one, being moved by the host; a bot program that hangs in a round, between two, and
+  twice; pieces without a plan; the winner with and without `game.advance`, a round whose end was not heard; the
+  connection lost twice in a round (same boards on both sides afterwards); a move to another worker while joining; no
+  connection at the sign-in; no network at all.
+  A fault of the runtime behind an earlier form of that test (2026-12-24): after an `await` of more than 5 s an `async`
+  function or generator may leave its inner functions with old values of its variables. A full garbage collection
+  drops the code of a function that is not running once it is 5 s old; the code is built again with new records of its
+  scopes, and the optimizing compiler goes on trusting the old ones. Two shapes are hit: a function made in a loop
+  after the wait gets the variable of an earlier pass; a variable that the async function assigns after the wait keeps
+  its old value for the functions that read it. `room/test/stale-scope.js` shows both without our code: 20 of 20 runs;
+  none of 20 with `BUN_JSC_useDFGJIT=0`, none of 20 with `BUN_JSC_forceCodeBlockLiveness=1` (code is not dropped, the
+  compiler stays on). It is not bun's own: the `jsc` of macOS (JavaScriptCore 21623.1.14) has both too.
+  The test waited in a loop for `pieces() >= now + 5`: after the test before it the second wait ended early in 35 of 77
+  runs (7 failed), with one collection forced into the first gap in 16 of 18, with the condition made by a plain
+  function in 0 of 27. Its other failure was no fault: it wanted a piece in every gap of 1.2 s, and 1.8 % of the pieces
+  of `train-s` take longer (219 of 12 098, each as long as the bot asked, 98 frames at most). The gaps last 2 s now,
+  and each must hold keys and a piece on the server's board.
+  The connector was not found hit. A parser looked for both shapes: none in the library; in `room/src` only `connector`
+  in `launch` (`main.ts`), read by a function that runs once at most and so was never compiled that far. `startTbp` gave
+  12 000 right answers over a first start of 5.6 s and two restarts.
+  DECISION: the program and its tests run without the optimizing compiler all the same. The program acts with the user's
+  bot account in real rooms; the parser saw our code and the library's own source, not the library's dependencies or
+  bun's built-in JavaScript; and a fault of this kind shows rarely and cannot be reproduced afterwards. The price is
+  small: `train-x` plays as quickly (two matches each, side by side, 1 243 pieces with the compiler and 1 287 without:
+  answers p50 13 and 16 ms against 15 and 16, p99 56 and 65 against 52 and 72, late 1 against 0) for 23 % more
+  processor time per piece. `package.json` sets `BUN_JSC_useDFGJIT=0` for `bun start` and `bun run test`: the engine
+  reads it when it starts, so no code of ours could set it. Started any other way, the program names the command and
+  stops before it reads the token or connects, and no test runs, from whatever folder (`src/compiler.ts`,
+  `test/compiler.ts`). They ask the engine whether the compiler is off (`bun:jsc`), not the environment: a `.env` file
+  sets the variable too late for the engine, but it shows in `process.env`.
+  Rule, with the switch as without it: in such a place make the function before the wait (`pace.test.ts`) or in a plain
+  function (`printed` in `trouble.test.ts`), or keep the value in an object (`run` in `main.ts`). In a small script with
+  the compiler on, the three functions of `pace.test.ts` as they were gave 2 850 to 3 000 wrong answers of 6 000 and
+  `connector` as a variable 3 000; as they are now, none.
+- `settings.test.ts`: the list of played settings against our engine (above). `ROOM_SETTINGS` games per value.
+- `pace.test.ts`: the pace of all eight training levels, offline. `ROOM_PACE` pieces per level.
+- `play.test.ts`: the round player on the library's engine without a server: 20G with a lock delay of 12 frames at
+  `train-d` (every piece played before it locks by itself), a first plan that comes too late (hurried, gaps of 3
+  frames), a held shift that fast gravity would spoil (tapped), hard drop off, the bag without previews, the target of
+  a suggestion.
+- `observe.test.ts`: 240 starts (five presets, four levels; one game with gravity, garbage multiplier and cap growing
+  after 5 s) equal the arena's `observe` (arena/tb.wasm, same seed and placements) in every field but `opponents` and
+  `current`'s row; the hidden queue: other pieces beyond the previews and another randomizer state give the same
+  `start` (120 states).
+- `bot.test.ts`: replies reach their own request when a round ends with a suggestion open; a refused start; a program
+  that never answers is killed.
+- `garbage.test.ts`: confirms in another order than the attacks: garbage still enters in arrival order; every part of
+  an attack counts as sent.
+- `match.test.ts`: whole matches (first to 99) against the stand-in's rival, which plays plain drops and sends garbage
+  at random intervals; per piece the placement is the suggested one, the server's own replay of the bot's frames locks
+  the same cells into the same board, no key is refused; every message is one the library sends. Each round is written
+  as a `.ttr` (the client's frames plus a `full` snapshot after each lock) and replayed by
+  `crates/engine/tests/replay.rs`; the files stay only in `ROOM_OUT`, if it is given (§7). Six rooms: the five presets
+  the bot plays, and default without hard drop. Then calm matches: the pieces per second of `profile.json` through the
+  whole connector. Real time, so the default is short (30 pieces per level and preset, one calm match); the long run
+  below is several processes with `ROOM_PIECES`, `ROOM_LEVELS`, `ROOM_PRESETS`, `ROOM_CALM`, `ROOM_CALM_LEVELS` and an
+  `ROOM_OUT` each.
+
+The long run (2026-12-23, real time, the levels of tag `bot-api`, one process per preset, load averages 10 to 46): 5 616
+pieces in 184 rounds, first to 99, the presets Tetra League, Tetra League season 1, default, Quick Play and 4-wide at
+`train-d`, `-b`, `-s` and `-x`, about 280 pieces each.
+- Pieces that locked elsewhere than suggested: 0. Rounds in which the server's replay of our frames differs: 0. Refused
+  keys: 0. Rounds our engine replays exactly: 184 of 184.
+- First plans that failed: 118 of 5 604 (2.1 %). 99 were played with the same keys, 3 frames apart, from then on, 14 in
+  one frame, 4 ended as a plain drop. 99 of the 118 belong to `train-d` (7.3 % of its pieces), 17 to `train-b`, one
+  each to `train-s` and `train-x`. The cause is a stack at the spawn: the piece rests on it at once and locks by itself
+  after 31 frames, `train-d` looks at it after 30 and plans as if it still hung there (the arena holds it). Harmless:
+  the piece goes where the bot wanted it, only quicker than the bot meant to be.
+- The bot's answers: median 2 to 19 ms, 99th percentile 5 to 134 ms per match.
+After the merge of the finished bot (2026-12-24, tag `bot-done`, one process per preset, load averages 5.6 to 7.2): 110
+rounds with 2 731 pieces at the same four levels in six rooms, those five presets and default without hard drop. Again 0
+pieces elsewhere than suggested, 0 rounds that differ in the server's replay, 0 refused keys, 0 pieces without a plan,
+and 110 of 110 rounds exact in our engine. 59 of 2 725 first plans failed (2.2 %, 53 of them at `train-d`), none ended
+as a plain drop; no answer came late; answers: median 1 to 11 ms, 99th percentile 4 to 33 ms.
+Both runs had the optimizing compiler on. Without it (2026-12-24, one match each through `bun start` itself, side by
+side, load averages 4 to 8): `train-b` 305 pieces in 8 rounds, `train-x` 655 in 12. Once more 0 pieces elsewhere than
+suggested, 0 rounds that differ in the server's replay, 0 refused keys, 0 pieces without a plan, and no late answer;
+answers: median 5 and 11 ms, 99th percentile 25 and 47 ms.
+
+Assumptions about the real server that the stand-in cannot prove (it was built from the library, not from tetr.io):
+- Sign-in: the JSON transport and a token taken from the browser are accepted (`new`, `session`, `server.authorize`);
+  the token's payload names the account in `sub`; `localStorage.userToken` is where the browser keeps it (third-party
+  document); a session resumes after a lost connection; the server closes the socket after `die`.
+- The account: `ch.tetr.io` reports the role `"bot"` for it, by account id; a bot account may join, host, configure
+  and start custom rooms, play in them and chat; one chat line per 2 s is within its limits.
+- Rooms: a room made by a player has the type `"custom"`; a player who joins gets the bracket "player", in a full room
+  "spectator"; a refused request comes as `notify` of type "err" or "deny"; which options the lobby leaves out; the
+  server sets `allclear_b2b_sends: true` and `allclear_b2b_dupes: false` in every room and sends `hasgarbage: true` in
+  `game.ready`; `room.setconfig` takes the library's preset items.
+- Games: `game.ready`, `game.start`, then a countdown of `countdown_count` × `countdown_interval` + `precountdown` +
+  `prestart` ms, after which the server expects frame 0; frames in batches of 12, as the library sends them, are
+  accepted; the handling above is allowed and comes back unchanged in `game.ready`; taps of 0.1 frame and several keys
+  in one frame are accepted; game ids are new each round; `game.replay.end`, then `game.advance`, then `game.score` or
+  `game.end`, end a round (the connector takes them without `game.advance` too).
+- A lost connection: the server goes on with the round, takes the frames of the gap when they come late, and sends
+  nothing of its own again.
+- Moderators: `staff.warn`, `staff.silence`, `staff.lift`, `kick` and `nope` look as the library's types say.
+- `room/README.md`: the menu names, the link `https://tetr.io/#CODE` and the browsers' console keys are from general
+  knowledge, not checked here.
+- Garbage: `interaction`, then `interaction_confirm` with the fields of the library's types, the delay between them
+  from the network (in the stand-in: none); the server's own replay of our frames takes garbage in arrival order and
+  counts every part of an attack as sent (§2.3 and §2.4 say so for the client).
+- Spectating a player of one's own game works: `game.scope.start`, a state ("early", "wait" or a board), then batches
+  of frames. Without it the bot plays on, without the opponents' boards.
+- Targeting: the codes 0 to 4 of `strategy` and `manual_target` as the library sends them.
+- The rules: the library's engine and ours agree with each other in every round replayed, and ours with TETR.IO's
+  recorded games (*Real-replay verification*, §1); that a live custom room plays by the same rules is not shown.
+
 ## 6. Unresolved / not modelled
 
 Each item was checked against the code on 2026-12-08 or 2026-12-09; items found resolved were removed.
 
 **Scope**
-- No adapter to the live TETR.IO service exists: the bot plays through the local engine (arena, `bench`, `tune`) and
-  TBP (`tbp` over stdio / WebSocket, crates/cli/src/bin/tbp.rs) and was never run against TETR.IO's servers or
-  matchmaking.
+- The bot plays through the local engine (arena, `bench`, `tune`), TBP (`tbp` over stdio / WebSocket,
+  crates/cli/src/bin/tbp.rs) and `room/`, which plays TETR.IO custom rooms with a bot account through the third-party
+  client library `@haelp/teto` (§5b). `room/` was tested against a local stand-in server only, never against
+  TETR.IO's servers; the assumptions this leaves open are listed in §5b. No matchmaking, Tetra League or Quick Play
+  queues.
+- `train-d` plays 14 % slower than its `pps` in rounds of two minutes, in the arena as in a room (§5b, *Pace*):
+  `room/test/pace.test.ts` fails for it until the level is fitted over short rounds.
 - Duo modes are not implemented (below); real Safari / iOS are not tested, only Playwright's WebKit (Arena, below).
 
 **Rules: not implemented**
@@ -2022,7 +2446,7 @@ ShouldFallFaster (rotation resets > lock resets + 15), input during a lost life.
 - `40l` gains about 0.7 pieces per 40 lines (101.73 against 102.47 mean pieces over 400 seeds), `blitz` about 3.8% score
   (400 seeds).
 - Every strength figure is self-play on the local engine against the hand-set seed or another tuned set; nothing was
-  measured against other bots or human players, and there is no adapter to TETR.IO's servers (Scope, above).
+  measured against other bots or human players, and nothing was played on TETR.IO's servers (Scope, above).
 - Multi-player Elo figures come from pairwise scores and are not comparable with 1v1 Elo.
 - The `--minutes` estimate does not count a confirmation (section 4).
 - Resuming a run that a STOP file or the cap ended after its final validation tunes on, and its next stop adds a
@@ -2090,7 +2514,8 @@ ShouldFallFaster (rotation resets > lock resets + 15), input during a lost life.
   file. Replays stay outside the project.
 - Cargo profiles: release is `opt-level 3`, fat LTO, one codegen unit; the test profile uses `opt-level 2` (the
   random sweeps and the replay test would be too slow unoptimised).
-- Five tests are `#[ignore]`d and run by name with `--ignored`: bot `speed.rs::advance_and_eval_throughput`, engine
+- Six tests are `#[ignore]`d and run by name with `--ignored`: bot `speed.rs::advance_and_eval_throughput` and
+  `human.rs::pauses_have_a_reason_over_20_000_pieces` (minutes), engine
   `movegen.rs::differential_random_boards_sweep` (1 000 000 cases), `versus.rs::throughput` and
   `zenith.rs::quick_play_throughput`, and bot `files.rs::weights_json_is_the_2026_12_08_result` (the shipped
   `weights.json` is exactly the 2026-12-08 result; expected to fail once the project is re-tuned).
@@ -2102,5 +2527,15 @@ ShouldFallFaster (rotation resets > lock resets + 15), input during a lost life.
   script), then the node tests (`wasm-api.test.mjs`, the real `tb.wasm`; `arena-loop.test.mjs`, the arena's realtime
   loop) and Playwright on Chromium, Firefox and WebKit; `WORKERS` defaults to 6. `npm ci` and `npx playwright install`
   need the network once per machine.
+- `arena/build.sh` may run several times at once (both node test files run it, and the arena server when the module is
+  stale). Cargo puts `tb_wasm.wasm` in its place anew at every build, on macOS also when nothing changed, so beside
+  another build the file is missing for a moment; the script then looks again. Before, `npm test` failed that way now
+  and then ("cp: … No such file or directory", then every test of the file). Loops of builds side by side: 2 of 600
+  failed; with the second look 0 of 3 100, 35 of which found no file at the first.
+- Tests leave nothing in the system's temporary folder, passed or failed. A folder goes as soon as its files have been
+  read, so a killed run leaves at most what one test wrote: `wasm-api.test.mjs` 64 MB, `room/test/settings.test.ts`
+  about 85 kB a game (466 MB with `ROOM_SETTINGS=20`), `room/test/match.test.ts` the replays of its rounds. Rust unit
+  tests use a guard that removes the folder (`TempDir`, `crates/tuner/src/lib.rs`), integration tests fixed names
+  under `target/tmp`, which the next run replaces.
 - Long CPU jobs on a shared machine: `nice -n 15` and at most 4 threads; results of bench, tuner and tests do not
   depend on the thread count.

@@ -1626,9 +1626,17 @@ mod tests {
 
     #[test]
     fn a_side_plays_its_preset_s_weights_and_its_level_s_budget() {
+        /// The test's directory; it goes with the test, passed or failed.
+        struct Dir(PathBuf);
+        impl Drop for Dir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
         let dir = std::env::temp_dir().join(format!("tb bench sides {}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("weights.json");
+        let dir = Dir(dir);
+        let file = dir.0.join("weights.json");
         let mut tuned = Weights::default();
         tuned.set(0, tuned.get(0) + 1.0);
         std::fs::write(
@@ -1736,7 +1744,7 @@ mod tests {
             "{e}"
         );
         // levels come from --profiles
-        let table = dir.join("profiles.json");
+        let table = dir.0.join("profiles.json");
         let mut mine = hard;
         mine.nodes = 123;
         std::fs::write(&table, serde_json::json!({"mine": mine}).to_string()).unwrap();
@@ -1748,6 +1756,5 @@ mod tests {
                 .nodes,
             123
         );
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

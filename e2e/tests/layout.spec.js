@@ -82,7 +82,7 @@ test('a KO shows on the board with its rank, the winner on the last one', async 
   await expect(page.locator('.view.big .ov .v')).toHaveText('#2');
   await expect(page.locator('.view.small .ov .t')).toHaveText('WINNER');
   expect(await page.evaluate(() => [window.__arena.ranks, window.__arena.winner])).toEqual([[2, 1], 1]);
-  await expect(page.locator('#result')).toHaveText('Bot wins');
+  await expect(page.locator('#result')).toHaveText('The bot wins by KO');
 });
 
 test.describe('high DPI', () => {

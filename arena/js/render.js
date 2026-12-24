@@ -1,8 +1,9 @@
 // Canvas 2D rendering of the wasm snapshot (NOTES.md §5): one large board for the focused seat (hold, next queue,
 // garbage meter, B2B / combo / surge counters, clear text, stats, objective or the Quick Play HUD: altitude, floor,
-// climb speed) and a responsive grid of small boards for the other seats (meter, B2B / surge, APM / PPS, KO / rank
-// overlays; hold and queue when there is room). Every board: targeting badges (→ its targets, ◎ targeted by n; the
-// boards the focused seat targets are outlined), "KILL n" while a bot's last search planned a lethal spike of n
+// climb speed) and a responsive grid of small boards for the other seats (meter, B2B / surge, APM / PPS, the height,
+// score or lines left, KO / rank overlays; hold and queue when there is room). A small board can carry a note of what
+// its bot let go on purpose (`notes`; over it or beside it, moving nothing). Every board: targeting badges (→ its
+// targets, ◎ targeted by n; the boards the focused seat targets are outlined), "KILL n" while a bot's last search planned a lethal spike of n
 // lines, and a pulsing red frame while the garbage coming in is lethal. Quick Play unclearable rows (`U`) are drawn dark and hatched, the
 // cells of a closed wound row that will open (`W`) as garbage with a red mark and the clears left. Pieces (the
 // five-cell I5 included) are drawn from the engine's own shapes (`info.pieces`): their spawn cells under the match's
@@ -10,10 +11,14 @@
 // Boards are drawn in device pixels with integer cell sizes (devicePixelRatio-aware, crisp at any zoom) from
 // bevelled cell sprites prepared once per size; text lives in the DOM and is only written when it changes.
 
+import { formatTime, missedText } from './versus.js';
+
 /** Rows drawn above the visible matrix (pieces spawn there). */
 const BUFFER_ROWS = 3;
 const SMALL_BUFFER_ROWS = 2;
 const FLASH_MS = 170;
+/** Frames a note of what a bot let go stays (two seconds). */
+const NOTE_FRAMES = 120;
 const GAP = 10; // px between small boards (matches .others gap)
 const FOOT_MIN_CS = 8; // small boards show APM / PPS from this cell size on
 const MIN_SMALL_CS = 5; // smaller boards beside the large one are unreadable: they go below it instead
@@ -58,14 +63,6 @@ function previewShapes(pieces, kickset) {
     };
   }
   return out;
-}
-
-/** Frames → `m:ss.mmm`. */
-function formatTime(frames) {
-  const ms = Math.round((frames * 1000) / 60);
-  const m = Math.floor(ms / 60000);
-  const s = ((ms % 60000) / 1000).toFixed(3).padStart(6, '0');
-  return `${m}:${s}`;
 }
 
 const spriteCache = new Map();
@@ -219,13 +216,16 @@ class View {
       this.right.append(el('div', 'label', 'NEXT'), this.next, this.objective);
       row.append(this.left, well, this.right);
     } else {
-      row.append(this.hold, well, this.next);
+      this.note = el('div', 'note');
+      row.append(this.hold, well, this.next, this.note);
       this.foot = el('div', 'foot');
       this.apm = el('span');
       this.pps = el('span');
       this.alt = el('span', 'alt');
       this.sb2b = el('span', 'b2b');
       this.ssurge = el('span', 'surge');
+      this.letGo = el('span', 'let-go');
+      this.letGo.title = 'made on purpose';
       this.foot.append(this.alt, this.apm, this.pps, this.sb2b, this.ssurge);
     }
     this.el.append(head, row);
@@ -269,11 +269,20 @@ class View {
     this.drawnHold = undefined;
     this.drawnQueue = undefined;
     if (this.pop) this.pop.classList.remove('show');
+    if (this.note) this.#showNote(null);
+  }
+
+  /** The note of what the seat's bot let go on purpose (`text`), or null: hidden (its text stays while it fades). */
+  #showNote(text) {
+    if (text !== null) setText(this.note, text);
+    if (this.noteShown === (text !== null)) return;
+    this.noteShown = text !== null;
+    this.note.classList.toggle('show', this.noteShown);
   }
 
   /** Sizes everything for a cell size of `cs` CSS px. `sides`: draw hold and queue (always for the big view).
-   *  `shapes`: the preview shapes (`previewShapes`). */
-  layout(cs, dpr, rules, sides, shapes) {
+   *  `shapes`: the preview shapes (`previewShapes`). `room`: the height the view may take (big view). */
+  layout(cs, dpr, rules, sides, shapes, room) {
     const c = Math.max(2, Math.round(cs * dpr));
     this.c = c;
     this.shapes = shapes;
@@ -297,7 +306,13 @@ class View {
     this.hold.hidden = !sides;
     this.next.hidden = !sides;
     if (sides) {
-      const pc = Math.max(2, Math.round(c * (this.big ? 0.72 : 0.62)));
+      let pc = Math.max(2, Math.round(c * (this.big ? 0.72 : 0.62)));
+      if (this.big) {
+        // the queue leaves room for the objective below it: a column longer than the board would push the others down
+        const objective = rules.mode === 'quickplay' ? 210 : 60;
+        const queue = (room - 50 - objective) * dpr - this.y0;
+        pc = Math.max(Math.round(8 * dpr), Math.min(pc, Math.floor(queue / (2.9 * Math.max(1, rules.next_count)))));
+      }
       this.pc = pc;
       this.slotW = Math.round(slotCells(shapes) * pc);
       this.slotH = Math.round(2.9 * pc);
@@ -319,6 +334,12 @@ class View {
     } else {
       this.hold.style.marginTop = top;
       this.next.style.marginTop = top;
+      // beside the board under the hold slot, or over the top of the board when that column is not drawn
+      this.note.classList.toggle('over', !sides);
+      this.note.style.top = `${(this.y0 + (sides ? this.slotH : 0)) / dpr + 6}px`;
+      this.note.style.width = this.letGo.style.width = sides ? `${this.slotW / dpr + 6}px` : '';
+      // the count: at the foot of that column, or with the other numbers below the board
+      (sides ? this.note.parentElement : this.foot).append(this.letGo);
       this.el.style.fontSize = `${smallFont(cs)}px`;
       this.foot.hidden = cs < FOOT_MIN_CS;
       this.el.classList.toggle('narrow', cs < 12);
@@ -343,8 +364,8 @@ class View {
   }
 
   /** Draws `seat` of `snap`; `stage` is the game-state overlay (focused view only) or null; `targeted`: the
-   *  focused seat targets this one. True while animating. */
-  draw(seat, snap, rules, stage, now, targeted) {
+   *  focused seat targets this one; `notes`: show what its bot let go on purpose. True while animating. */
+  draw(seat, snap, rules, stage, now, targeted, notes) {
     const { c, w, h, x0, y0, bw } = this;
     const g = this.ctx;
     const out = !seat.alive || seat.outcome !== null;
@@ -397,7 +418,7 @@ class View {
     g.fillRect(x0 - bw, y0 + h * c, w * c + 2 * bw, bw);
 
     if (this.sides) this.#previews(seat);
-    this.#text(seat, snap, rules, out);
+    this.#text(seat, snap, rules, out, notes);
     this.#overlay(stage ?? this.#seatOverlay(seat, snap, rules));
     return flashing;
   }
@@ -504,7 +525,7 @@ class View {
     g.globalAlpha = 1;
   }
 
-  #text(seat, snap, rules, out) {
+  #text(seat, snap, rules, out, notes) {
     setText(this.name, seat.name ?? `Seat ${this.index + 1}`);
     const t = seat.targets;
     setText(this.tgt, t.length === 0 || out ? '' : t.length > 3 ? `→ ${t.length}` : `→ ${t.map((i) => i + 1).join(',')}`);
@@ -512,7 +533,11 @@ class View {
     setText(this.killBadge, seat.kill?.kill && !out && !snap.finished ? `KILL ${seat.kill.spike}` : '');
     const st = seat.stats;
     if (!this.big) {
-      setText(this.alt, seat.zenith ? `${Math.floor(seat.zenith.altitude)} m · F${seat.zenith.floor}` : '');
+      setText(this.alt, this.#standing(seat));
+      const m = seat.missed;
+      setText(this.letGo, notes && m ? `${m.count} mistake${m.count === 1 ? '' : 's'}` : '');
+      const fresh = m && snap.frame - m.frame <= NOTE_FRAMES;
+      this.#showNote(notes && fresh && !out && !snap.finished ? missedText(m.what) : null);
       setText(this.apm, `${st.apm.toFixed(1)} APM`);
       setText(this.pps, `${st.pps.toFixed(2)} PPS`);
       setText(this.sb2b, seat.b2b >= 2 && !out ? `B2B×${seat.b2b - 1}` : '');
@@ -550,6 +575,14 @@ class View {
       void this.pop.offsetWidth; // restart the animation
       this.pop.classList.add('show');
     }
+  }
+
+  /** Where a seat stands towards the goal: its height, score or lines left ('' in a match for the KO). */
+  #standing({ zenith, objective, stats }) {
+    if (zenith) return `${Math.floor(zenith.altitude)} m · F${zenith.floor}`;
+    if (objective?.kind === 'timed') return `${stats.score.toLocaleString('en-US')} points`;
+    if (objective?.kind === 'lines') return `${objective.left} lines left`;
+    return '';
   }
 
   #stat(label, value) {
@@ -616,6 +649,16 @@ class View {
     const score = seat.stats.score.toLocaleString('en-US');
     const frames = this.end ?? snap.frame;
     const o = seat.objective;
+    if (!solo && snap.finished && snap.winner === this.index) {
+      const v = seat.zenith
+        ? metres(seat.zenith.altitude)
+        : o?.kind === 'timed'
+          ? score
+          : seat.outcome === 'cleared'
+            ? formatTime(frames)
+            : '#1';
+      return { cls: 'win', t: 'WINNER', v };
+    }
     if (seat.outcome === 'cleared') {
       if (o && o.kind === 'timed') return { cls: 'done', t: "TIME'S UP", v: score, s: 'score' };
       if (o && o.kind === 'lines') return { cls: 'done', t: 'CLEAR!', v: formatTime(frames), s: `${o.target} lines` };
@@ -628,9 +671,16 @@ class View {
         return { cls: 'ko', t: 'TOPPED OUT', v, s: o && o.kind === 'timed' ? 'score' : `${seat.stats.lines} lines` };
       }
       const by = seat.ko_by === null ? '' : `by ${snap.seats[seat.ko_by].name ?? `Seat ${seat.ko_by + 1}`}`;
-      return { cls: 'ko', t: 'KO', v: seat.rank ? `#${seat.rank}` : '', s: by };
+      const rank = seat.rank ? `#${seat.rank}` : '';
+      // Quick Play is ranked by height, once nobody can climb past the others any more
+      if (seat.zenith) {
+        return { cls: 'ko', t: 'KO', v: metres(seat.zenith.altitude), s: [rank, by].filter(Boolean).join(' ') };
+      }
+      return { cls: 'ko', t: 'KO', v: rank, s: by };
     }
-    if (snap.finished && snap.winner === this.index) return { cls: 'win', t: 'WINNER', v: '#1' };
+    if (!solo && snap.finished) {
+      return { cls: 'ko', t: `#${seat.rank}`, s: o?.kind === 'lines' ? `${o.left} lines left` : '' };
+    }
     if (seat.paused) return { cls: 'ko', t: 'LIFE LOST', s: `${seat.stock} left` };
     return null;
   }
@@ -661,6 +711,8 @@ export class Renderer {
   #pieces;
   #shapes = {};
   #pickable = false;
+  /** Show notes of what the bots let go on purpose (small boards). */
+  notes = false;
   /** Called with a seat index when its board is clicked while boards are pickable (manual targeting). */
   onPick = null;
 
@@ -728,7 +780,8 @@ export class Renderer {
     const targets = snap.seats.length > 2 ? (snap.seats[this.#focusSeat]?.targets ?? []) : [];
     for (const v of this.#views) {
       const stage = v.big ? this.#overlay : null;
-      if (v.draw(snap.seats[v.index], snap, this.#rules, stage, now, targets.includes(v.index))) animating = true;
+      const targeted = targets.includes(v.index);
+      if (v.draw(snap.seats[v.index], snap, this.#rules, stage, now, targeted, this.notes)) animating = true;
     }
     // Finish short animations (lock flash) even when no new frame comes.
     if (animating && !this.#raf) {
@@ -816,14 +869,17 @@ export class Renderer {
 
   #apply(cs, small, dpr) {
     for (const v of this.#views) {
-      if (v.big) v.layout(cs, dpr, this.#rules, true, this.#shapes);
+      if (v.big) v.layout(cs, dpr, this.#rules, true, this.#shapes, this.#stage.clientHeight - 24);
       else v.layout(small.cs, dpr, this.#rules, small.sides, this.#shapes);
     }
     if (small) this.#others.style.gridTemplateColumns = `repeat(${small.cols}, auto)`;
   }
 
+  /** The small boards do not fit: they reach past the stage's side or below its bottom (or wrapped below the large
+   *  board). The large board's side column may itself be longer than a low stage; moving them would not shorten it. */
   #overflows() {
     const s = this.#stage;
-    return s.scrollWidth > s.clientWidth + 1 || s.scrollHeight > s.clientHeight + 1;
+    const bottom = this.#others.getBoundingClientRect().bottom - s.getBoundingClientRect().top + s.scrollTop;
+    return s.scrollWidth > s.clientWidth + 1 || bottom > s.clientHeight - 12 + 1;
   }
 }

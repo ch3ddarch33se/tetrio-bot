@@ -111,9 +111,32 @@ textarea { padding: 8px; font: 12px/1.45 var(--mono); resize: vertical; }
 .result:empty { display: none; }
 .result { font-weight: 700; color: var(--text); }
 .result.win { color: var(--gold); }
-.pps-value { min-width: 6.5em; font: 12px var(--mono); color: var(--text); }
+.pps-value { min-width: 13ch; font: 12px var(--mono); color: var(--text); }
 #pps { width: 110px; padding: 0; }
 .field-inline[hidden] { display: none; }
+
+/* Human vs bot: the goal, the round's result and the series score on a line of their own (always there, so that a
+   result never moves the boards) */
+.versus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 24px;
+  min-height: 36px;
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+.versus[hidden], .series[hidden] { display: none; }
+.versus .k { margin-right: 6px; font: 700 11px var(--font); letter-spacing: .16em; color: var(--dim); }
+.versus .result { margin-left: auto; font-size: 16px; }
+.versus .result:empty { display: block; }
+.versus .result.last { font-size: 14px; font-weight: 600; color: var(--dim); }
+.versus .series { font-weight: 600; }
+.versus .win { color: var(--gold); }
+.versus .lost { color: #ff9aa6; }
+[data-mode="human"] #start { min-width: 104px; }
+[data-mode="human"] .mode-settings { flex-basis: 100%; }
 
 /* banners ------------------------------------------------------------------------------------------------- */
 .banners:empty { display: none; }
@@ -279,6 +302,24 @@ textarea { padding: 8px; font: 12px/1.45 var(--mono); resize: vertical; }
 .objective .progress + .k { margin-top: 8px; }
 .objective .sub { margin-bottom: 8px; font: 700 10.5px var(--font); letter-spacing: .08em; color: var(--gold); }
 
+/* what a bot let go on purpose: beside its board (or over the top of it), outside the layout */
+.small .row { position: relative; }
+.note {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  color: var(--warn);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .15s;
+}
+.note.show { opacity: 1; }
+.note.over { left: 50%; width: max-content; max-width: 100%; transform: translateX(-50%); padding: 2px 6px; border-radius: 6px; background: rgba(8, 10, 14, .8); }
+
 /* small views */
 .small { gap: 2px; padding: 3px 4px; border-radius: 8px; background: rgba(18, 21, 29, .7); border: 1px solid var(--line); }
 /* head and foot never widen a card (width 0, min-width 100%): they wrap under the board instead */
@@ -293,6 +334,8 @@ textarea { padding: 8px; font: 12px/1.45 var(--mono); resize: vertical; }
 .small .foot .alt { color: var(--gold); }
 .small .foot .b2b { color: #7ee0ff; }
 .small .foot .surge { color: #ff8a5c; }
+.small .let-go { color: var(--warn); }
+.small .row > .let-go { position: absolute; left: 0; bottom: 2px; font: 11px var(--mono); text-align: center; }
 .small .foot { display: flex; justify-content: center; gap: 0 .6em; font: .85em var(--mono); color: var(--dim); white-space: nowrap; }
 .small.out { opacity: .8; }
 .big .head { justify-content: center; margin-bottom: 4px; font-size: 14px; }

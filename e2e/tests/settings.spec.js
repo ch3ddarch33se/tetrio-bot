@@ -6,7 +6,7 @@
 
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { test, expect, open, seat, frames, boards, bbox, seedWeights, DEFAULT_CONTROLS } from './fixtures.js';
+import { test, expect, open, seat, frames, boards, bbox, seedWeights, DEFAULT_CONTROLS, steppedClock } from './fixtures.js';
 
 const T_GAME = '?preset=40l&seed=3&autostart=1';
 const piece = async (page) => bbox((await seat(page)).piece.cells);
@@ -185,38 +185,9 @@ async function realtimeIsTurbo(page, url) {
   expect(await settle(page)).toBe('stopped');
   const stats = () => page.evaluate(() => window.__arena.snapshot().seats.map((s) => s.stats));
   const turbo = await stats();
-  // Realtime, independent of the machine's load: the page's clock (requestAnimationFrame, performance.now) is
-  // Playwright's and moves one animation frame (16 ms, at most one game frame) at a time, and every bot request is
-  // answered before the next one (as e2e/arena-loop.test.mjs does in node; a request the pool holds until its worker
-  // is up counts as the worker's hello, answered by its reply without a bot id: {up}, or the load error): the
-  // realtime loop's pacing then plays the turbo game, lock for lock.
-  await page.addInitScript(() => {
-    window.__requests = 0;
-    const Base = window.Worker;
-    window.Worker = class extends Base {
-      constructor(...args) {
-        super(...args);
-        this.addEventListener('message', (e) => {
-          if (e.data?.seq !== undefined || e.data?.id === undefined) window.__requests--;
-        });
-      }
-      postMessage(message, ...rest) {
-        if (message?.seq !== undefined || message?.hello) window.__requests++;
-        super.postMessage(message, ...rest);
-      }
-    };
-  });
-  await page.clock.install({ time: 0 });
-  await open(page, url);
-  await page.clock.pauseAt(10_000);
+  const step = await steppedClock(page, url);
   await page.evaluate(() => window.__arena.start());
-  const state = () => page.evaluate(() => (window.__requests > 0 ? 'waiting' : window.__arena.state));
-  for (let step = 0; step < 2000; step++) {
-    let s;
-    while ((s = await state()) === 'waiting');
-    if (s !== 'running') break;
-    await page.clock.runFor(16);
-  }
+  for (let i = 0; i < 2000 && (await step()) === 'running'; i++);
   expect(await page.evaluate(() => window.__arena.state)).toBe('stopped');
   expect(await page.evaluate(() => window.__arena.rejected)).toBe(0);
   expect(await stats()).toEqual(turbo);

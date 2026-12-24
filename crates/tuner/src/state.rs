@@ -241,9 +241,7 @@ mod tests {
             mean_place: Some(2.25),
         });
         st.stop = Some("STOP file".to_string());
-        let dir = std::env::temp_dir().join(format!("tb-tuner-{}-state", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::TempDir::new("state");
         st.save(&dir).unwrap();
         let back = State::load(&dir).unwrap();
         assert_eq!(back, st);

@@ -253,6 +253,22 @@ impl RuleConfig {
     /// unknown option, unsupported option and invalid value by name. See the module documentation.
     // src: TETR.IO client (tetrio.js 2026-12) OptionsList, ValidateOptions, SetOptions; NOTES.md §2.8 (defaults)
     pub fn from_tetrio_options(options: &Value) -> Result<RuleConfig, Vec<String>> {
+        Self::import_tetrio(options, false).map(|(rules, _)| rules)
+    }
+
+    /// `from_tetrio_options` for the options of a live game, which may be newer than this importer: the rules and the
+    /// names of the unknown options (sorted), which are left out. Unsupported options and invalid values are still
+    /// errors.
+    pub fn from_tetrio_options_ignoring_unknown(
+        options: &Value,
+    ) -> Result<(RuleConfig, Vec<String>), Vec<String>> {
+        Self::import_tetrio(options, true)
+    }
+
+    fn import_tetrio(
+        options: &Value,
+        ignore_unknown: bool,
+    ) -> Result<(RuleConfig, Vec<String>), Vec<String>> {
         let Some(map) = options.as_object() else {
             return Err(vec![format!("options: {options} is not an object")]);
         };
@@ -585,16 +601,21 @@ impl RuleConfig {
             g.phase = qp.phase;
         }
         let mut errors = o.errors;
+        let mut ignored = Vec::new();
         for key in map.keys() {
             if !o.read.contains(key.as_str()) && !NO_EFFECT.contains(&key.as_str()) {
-                errors.push(format!("{key}: unknown option"));
+                if ignore_unknown {
+                    ignored.push(key.clone());
+                } else {
+                    errors.push(format!("{key}: unknown option"));
+                }
             }
         }
         if let Err(e) = rules.validate() {
             errors.extend(e);
         }
         if errors.is_empty() {
-            Ok(rules)
+            Ok((rules, ignored))
         } else {
             Err(errors)
         }

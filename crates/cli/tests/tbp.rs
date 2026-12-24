@@ -249,9 +249,10 @@ fn args(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| s.to_string()).collect()
 }
 
-/// A scratch directory for one test.
+/// A fresh scratch directory for one test, under cargo's per-target temporary directory.
 fn scratch(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("tb tbp {name} {}", std::process::id()));
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("tb tbp {name}"));
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -428,8 +429,7 @@ fn the_workspace_weights_are_the_default() {
 /// outside `blitz`); a key the bot does not know refuses the whole file, naming the key.
 #[test]
 fn a_weight_set_may_leave_keys_out_but_not_name_unknown_ones() {
-    let dir = std::env::temp_dir().join(format!("tb weights {}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch("weights");
     let file = |name: &str, text: &str| {
         let p = dir.join(name);
         std::fs::write(&p, text).unwrap();
