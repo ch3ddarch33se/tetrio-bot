@@ -6,7 +6,9 @@
 
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { test, expect, open, seat, frames, boards, bbox, seedWeights, DEFAULT_CONTROLS, steppedClock } from './fixtures.js';
+import {
+  test, expect, open, seat, frames, boards, bbox, seedWeights, DEFAULT_CONTROLS, steppedClock,
+} from './fixtures.js';
 
 const T_GAME = '?preset=40l&seed=3&autostart=1';
 const piece = async (page) => bbox((await seat(page)).piece.cells);
