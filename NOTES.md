@@ -1704,7 +1704,8 @@ time left at the session's measured pace (+25 %). Pitfalls:
     made of it (rules equal to a preset are that preset, else "Other rules"). DECISION: until a ruleset is chosen
     (URL, picker, select, editor) this mode starts with Tetra League and the others with 40 Lines; its default level
     is `train-b`.
-  - Goal, result and series score have a line of their own whose height never changes, so a result moves no board.
+  - Goal, result and series score have a line of their own; from 1024 px of window width up nothing makes it two lines,
+    so a result moves no board.
   - Series: Duel's bookkeeping (`series`); draws count for nobody. DECISION: the next round starts by itself 3 s after
     the last (then the countdown), but not behind an open panel or in a hidden tab: it waits until you are back (a Duel
     needs nobody and plays on). R in the middle of a round of a series plays that round again, Reset starts a new

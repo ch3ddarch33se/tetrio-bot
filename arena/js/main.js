@@ -579,6 +579,7 @@ async function main() {
     if (n <= Math.max(...series.wins)) return showNotice('the new length applies from the next series (Reset)');
     series.firstTo = n;
     series.over = n <= 1;
+    updateStatus();
     updateResult();
   }
 
