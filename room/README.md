@@ -63,6 +63,9 @@ bun start -- --room ABCD --level b                 # join room ABCD (its link wo
 bun start -- --host --level c --owner myname       # host a private room; prints its code
 ```
 
+Always use `bun start`: it also turns off a part of bun that on rare occasions makes mistakes, which could lead to a
+wrong move in a real room. Started any other way, the program tells you so and stops.
+
 Options: `--room <code>` or `--host`; `--level <level>` (default `b`); `--owner <name>`: the player whose chat
 commands it accepts; `--token-file <file>`.
 
@@ -130,6 +133,7 @@ send. It uses the JSON transport only.
 
 ## Tests
 
-`bun test` in this folder; no network, about half an hour, because the matches run in real time. It needs the bot and
-the arena's module: `cargo build --release -p tb-cli --bin tbp` and `sh arena/build.sh` in the project's folder. What
-is still open is listed in `NOTES.md` (§6).
+`bun run test` in this folder, or `bun run test test/cli.test.ts` for one file. (`bun test` only tells you to use the
+other command: the tests run like the bot, with the same part of bun off.) No network, about half an hour, because the
+matches run in real time. It needs the bot and the arena's module: `cargo build --release -p tb-cli --bin tbp` and
+`sh arena/build.sh` in the project's folder. What is still open is listed in `NOTES.md` (§6).

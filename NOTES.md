@@ -2096,14 +2096,17 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
   client's the box centre (O: equal); `Game.snapshotFromState` passes x through, so a spectated opponent's falling
   piece may be one column off (only boards go to the bot).
 
-Tests (`cd room && bun test`, no network: `test/preload.ts` replaces `fetch` and `WebSocket` so that any real host
-fails, and one test checks that it does):
+Tests (`cd room && bun run test`; plain `bun test` says so and stops, see `trouble.test.ts` below; no network:
+`test/preload.ts` replaces `fetch` and `WebSocket` so that any real host fails, and one test checks that it does):
 - `account.test.ts`: roles user, anon, banned, halfmod, "Bot", "bots", an unknown account, HTTP 500, no network,
   answers of another shape, a time-out: no socket and no request to tetr.io; a bot signs in and the library files no
   report; token file missing, readable by others, inside the project (also through a link), malformed; the token in
   no output, wherever it was typed; a room named by its link; no control characters from the server's texts.
 - `cli.test.ts`: `bun start` as a child process against the stand-in: terminal commands, Ctrl-C leaves the room and
-  closes the connection, `quit`, a user account (exit code 1, only the public-API request).
+  closes the connection, `quit`, a user account (exit code 1, only the public-API request). The safeguard described
+  under `trouble.test.ts`: `stale-scope.js`, started as `bun start` starts the program, gives no wrong answer; the
+  program started without the switch, or with the variable only in an environment file, prints one sentence and has
+  read and opened nothing.
 - `room.test.ts`: a room that is not custom is left at once (join, leave, nothing else); unsupported settings: sit
   out, one line, back when they change; an option only `game.ready` shows; each library limit named; unknown options:
   one warning; every command from the owner's chat (as host), the same text from another player and chat without `!`
@@ -2131,14 +2134,23 @@ fails, and one test checks that it does):
   function in 0 of 27. Its other failure was no fault: it wanted a piece in every gap of 1.2 s, and 1.8 % of the pieces
   of `train-s` take longer (219 of 12 098, each as long as the bot asked, 98 frames at most). The gaps last 2 s now,
   and each must hold keys and a piece on the server's board.
-  The connector is not hit. A parser looked for both shapes: none in the library; in `room/src` only `connector` in
-  `launch` (`main.ts`), read by a function that runs once at most and so is never compiled that far. `startTbp` gave
-  12 000 right answers over a first start of 5.6 s and two restarts. So `bun start` sets nothing. Without the optimizing
-  compiler `train-x` plays as quickly (two matches each, side by side, 1 243 pieces with it and 1 287 without: answers
-  p50 13 and 16 ms against 15 and 16, p99 56 and 65 against 52 and 72, late 1 against 0) for 23 % more processor time
-  per piece.
-  Rule: in such a place let a plain function make the function (`printed` in `trouble.test.ts`), or keep the value in
-  an object.
+  The connector was not found hit. A parser looked for both shapes: none in the library; in `room/src` only `connector`
+  in `launch` (`main.ts`), read by a function that runs once at most and so was never compiled that far. `startTbp` gave
+  12 000 right answers over a first start of 5.6 s and two restarts.
+  DECISION: the program and its tests run without the optimizing compiler all the same. The program acts with the user's
+  bot account in real rooms; the parser saw our code and the library's own source, not the library's dependencies or
+  bun's built-in JavaScript; and a fault of this kind shows rarely and cannot be reproduced afterwards. The price is
+  small: `train-x` plays as quickly (two matches each, side by side, 1 243 pieces with the compiler and 1 287 without:
+  answers p50 13 and 16 ms against 15 and 16, p99 56 and 65 against 52 and 72, late 1 against 0) for 23 % more
+  processor time per piece. `package.json` sets `BUN_JSC_useDFGJIT=0` for `bun start` and `bun run test`: the engine
+  reads it when it starts, so no code of ours could set it. Started any other way, the program names the command and
+  stops before it reads the token or connects, and no test runs, from whatever folder (`src/compiler.ts`,
+  `test/compiler.ts`). They ask the engine whether the compiler is off (`bun:jsc`), not the environment: a `.env` file
+  sets the variable too late for the engine, but it shows in `process.env`.
+  Rule, with the switch as without it: in such a place make the function before the wait (`pace.test.ts`) or in a plain
+  function (`printed` in `trouble.test.ts`), or keep the value in an object (`run` in `main.ts`). In a small script with
+  the compiler on, the three functions of `pace.test.ts` as they were gave 2 850 to 3 000 wrong answers of 6 000 and
+  `connector` as a variable 3 000; as they are now, none.
 - `settings.test.ts`: the list of played settings against our engine (above). `ROOM_SETTINGS` games per value.
 - `pace.test.ts`: the pace of all eight training levels, offline. `ROOM_PACE` pieces per level.
 - `play.test.ts`: the round player on the library's engine without a server: 20G with a lock delay of 12 frames at

@@ -115,10 +115,16 @@ test("started the way `bun start` starts the program, the engine's fault does no
   expect(await p.exited).toBe(0);
 }, 60_000);
 
-test("started without the switch: one sentence that names `bun start`, nothing read or opened", async () => {
-  // with its token, and with a token file that is missing, which it would say if it looked
-  for (const extra of [[], ["--token-file", join(TMP, "missing")]]) {
-    const c = child(extra, "bot", ["bun", "src/main.ts"]);
+test("started any other way: one sentence that names `bun start`, nothing read or opened", async () => {
+  const late = join(TMP, "env"); // bun reads such a file after its engine has started: too late
+  writeFileSync(late, "BUN_JSC_useDFGJIT=0\n");
+  const missing = ["--token-file", join(TMP, "missing")]; // it would say so if it looked for the token
+  for (const [start, extra] of [
+    [["bun", "src/main.ts"], []],
+    [["bun", "src/main.ts"], missing],
+    [["bun", `--env-file=${late}`, "src/main.ts"], []]
+  ]) {
+    const c = child(extra, "bot", start);
     expect(await c.p.exited).toBe(2);
     await c.reader;
     expect(c.text()).toMatch(/^Start the bot .*"bun start -- --room ABCD --level b".*\.\n$/);
