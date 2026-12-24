@@ -28,6 +28,10 @@ function use(opts: Parameters<typeof setup>[0] = {}) {
   return { ...s, room, push, said, bracket, pieces, start, calm };
 }
 const sent = (server: StandIn, command: string) => server.fromClient.filter((m) => m.command === command);
+/** A condition for `until`: `n` lines that start so were printed. Made here and not in the loop that waits for it: in
+ *  bun 1.3.11 a function made after an `await` in a loop may see the variables of an earlier pass (NOTES.md §5b,
+ *  test/stale-scope.js). */
+const printed = (out: string[], start: string, n = 1) => () => out.filter((l) => l.startsWith(start)).length >= n;
 const allExpected = (server: StandIn) => {
   expect(server.fromClient.map((m) => m.command).filter((c) => !EXPECTED.has(c))).toEqual([]);
   expect(server.violations).toEqual([]);
@@ -290,7 +294,7 @@ test("it hangs twice in a round: the bot sits out", async () => {
     const n = pieces();
     await until(() => pieces() >= n + 2, 30_000, "two pieces");
     process.kill(connector.bot!.pid, "SIGSTOP");
-    await until(() => out.some((l) => l.startsWith(line)), 10_000, line);
+    await until(printed(out, line), 10_000, line);
   }
   await until(() => bracket() === "spectator", 5_000, "among the spectators");
   server.endGame();
@@ -384,33 +388,32 @@ test("a connection lost for a second in mid-round: the keys of the gap are sent,
   const { connector, out } = await started(server, 600); // back after 1.2 s
   server.rivalHp = Infinity;
   server.startGame(server.rooms.get("ABCD")!);
-  await until(() => (connector.player?.locks.length ?? 0) >= 1, 30_000, "a piece");
-  const engine = connector.client!.game!.self!.engine;
-  // It counts the locks as they happen. A condition looked at every few milliseconds was now and then true too early
-  // once bun 1.3.11 had compiled it (NOTES.md §5b).
-  const more = (n: number) =>
-    new Promise<void>((done) => {
-      const count = () => {
-        if (--n > 0) return;
-        engine.events.off("falling.lock", count);
-        done();
-      };
-      engine.events.on("falling.lock", count);
-    });
-  await more(3);
+  const pieces = () => connector.player?.locks.length ?? 0;
+  const locked = (n: number) => () => pieces() >= n; // a plain function, for the reason given at `printed`
+  await until(locked(4), 30_000, "four pieces");
+  const { engine } = connector.client!.game!.self!;
+  const gaps: { from: number; to: number }[] = [];
   for (let loss = 1; loss <= 2; loss++) {
     server.drop();
-    const lost = engine.frame;
-    while (out.filter((l) => l.startsWith("Connected again")).length < loss) await sleep(50);
-    expect(engine.frame).toBeGreaterThan(lost + 60); // the game went on meanwhile (one piece may take longer than that)
-    await more(5);
+    const from = engine.frame;
+    await until(printed(out, "Connected again", loss), 10_000, "the connection");
+    gaps.push({ from, to: engine.frame });
+    await until(locked(pieces() + 5), 30_000, "five more pieces");
   }
   expect(out.filter((l) => l === "The connection to TETR.IO is lost. The bot plays on and reconnects.").length).toBe(2);
   const mine = connector.player!.locks.slice();
   const theirs = server.game!.bot.locks.slice();
+  const presses = server.game!.stream.filter((f) => f.type === "keydown");
   expect(server.game!.refused).toEqual([]);
   server.endGame();
-  expect(mine.length).toBeGreaterThanOrEqual(14); // 1 + 3 + 5 + 5
+  // what the bot did while the connection was down, as the server has it now: keys in each gap, and a piece in at least
+  // one (a deliberate pause may fill a gap, one in 60)
+  const during = (frames: { frame: number }[]) =>
+    gaps.map(({ from, to }) => frames.filter((f) => f.frame > from && f.frame < to).length);
+  expect(Math.min(...gaps.map(({ from, to }) => to - from))).toBeGreaterThan(60);
+  expect(Math.min(...during(presses))).toBeGreaterThan(0);
+  expect(Math.max(...during(theirs))).toBeGreaterThan(0);
+  expect(mine.length).toBeGreaterThanOrEqual(14); // 4 + 5 + 5
   expect(theirs.length).toBeGreaterThanOrEqual(12);
   expect(theirs.map((l) => `${l.frame} ${cellSet(l.cells)} ${l.board.join("/")}`)).toEqual(
     mine.slice(0, theirs.length).map((l) => `${l.frame} ${cellSet(l.cells)} ${l.board.join("/")}`)
