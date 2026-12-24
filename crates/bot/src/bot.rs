@@ -82,7 +82,8 @@ pub enum Missed {
         all_clear: bool,
     },
     /// The kill check found a finishing blow and the bot let the opponent live: it played another move than the one it
-    /// goes for the kill with, one that finishes nobody (`kill::finishing_lines`).
+    /// goes for the kill with, one that finishes nobody (`kill::finishing_lines`). Never while the garbage on its way
+    /// already buries the opponent (`kill::Verdict::buried`): then nothing at all is let go.
     Finish,
     /// A deliberately weaker placement: (best − it) / (best − median root), over the search scores.
     Placement { loss: f32 },
@@ -270,7 +271,8 @@ pub fn difficulty(d: &Decision) -> f32 {
 const TIME_DRAWS: usize = 8;
 
 /// A piece's time in frames with the human layer (NOTES.md §3.6): `fpp` × a log-normal factor of mean 1 (σ =
-/// `spread`, `z()` a standard normal draw) × (1 − hesitation × `mean_difficulty` + hesitation × `d`) × (1 +
+/// `spread`, `z()` a standard normal draw) × (1 − hesitation × `mean_difficulty` + hesitation × `d`; `h` holds the
+/// mean difficulty in force under the spin rule, `Human::mean_difficulty_under`) × (1 +
 /// pressure × `danger`) × (1 + drift × `drift`), rounded, plus `KEY_FRAMES` per wasted key. Its least time leaves
 /// room for the keys: `driver::human_floor(fpp)` + `KEY_FRAMES` per key after the first (`keys`: the hold and the
 /// wasted keys included). A time below it, or below a piece's own edge up to 2 frames later, draws the factor again (up
@@ -830,6 +832,10 @@ impl Bot {
         // played, so that a pause never tells what the bot does next. Four lines and a finishing blow have no pause of
         // their own: they are plain to see.
         let human = prof.human.map(|h| {
+            let h = Human {
+                mean_difficulty: h.mean_difficulty_under(rules.spins),
+                ..h
+            };
             if hard {
                 return (h, 1.0);
             }
