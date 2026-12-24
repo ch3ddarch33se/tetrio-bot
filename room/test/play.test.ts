@@ -60,7 +60,7 @@ const played = (p: RoundPlayer) => {
 };
 
 test("a room with a short lock delay and 20G: every piece is played before it locks by itself", async () => {
-  // 12 frames after the spawn, long before the floor of train-d (about 30 frames)
+  // 12 frames after the spawn, long before the floor of train-d (38 frames)
   const { p, level } = await solo(40, { level: "train-d", change: { g: 25, gincrease: 0, locktime: 12 } });
   expect(humanFloor(framesPerPiece(level.pps))).toBeGreaterThan(13);
   expect(p.records.length).toBe(40);
@@ -188,7 +188,7 @@ test("a bot program started anew in mid-round plays on as the one before: it kno
   };
   const one = await program(); // answers everything, by its own memory
   let bot = await program(); // replaced whenever it has let a well go
-  let replaced = 0;
+  let [replaced, spoiled, again] = [0, false, 0];
   const suggest = async (start: any) => {
     const reply = await bot.suggest(start);
     const { well_left, ...own } = start;
@@ -198,10 +198,15 @@ test("a bot program started anew in mid-round plays on as the one before: it kno
     replaced++;
     bot.close();
     bot = await program();
-    return reply;
+    spoiled = !spoiled && replaced % 2 === 0;
+    if (!spoiled) return reply;
+    // a move no key reaches: the new program is asked about the same piece again, and lets the same well go again
+    const [move] = reply.moves;
+    return { ...reply, moves: [{ ...move, location: { ...move.location, y: move.location.y + 30 } }] };
   };
-  for (let seed = 1; replaced < 5; seed++) {
+  for (let seed = 1; again < 3; seed++) {
     expect(seed).toBeLessThan(20);
-    await solo(300, { seed, level: "train-d", bot: { ...one, suggest } as BotLink });
+    const { p } = await solo(300, { seed, level: "train-d", bot: { ...one, suggest } as BotLink });
+    again += p.records.filter((r) => r.how === "again" && r.missed?.what === "chance" && r.missed.lines! >= 4).length;
   }
 }, 60_000);

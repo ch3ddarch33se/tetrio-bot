@@ -1867,9 +1867,10 @@ time left at the session's measured pace (+25 %). Pitfalls:
   asked again says the same. Checked with the final bot and the shipped weights (2026-12-24), lock for lock against
   `match_run`: 24 League duels each at `train-d` (8 973 locks, half of the requests for a piece asked for before, 1 114
   rows of garbage taken, 15 wells let go) and `train-b` (8 449 locks, 1 876 rows, 12 wells), 24 each in which every
-  other well is let go (65 and 71 wells), 6 Quick Play games of four each; in the browsers 3 duels in each of the three
-  and 2 in Chromium with a well let go in each (107 to 126 locks): all the same. With a session wiped before every
-  request only 4 and 7 of the 24 with many wells are; `arena-loop.test.mjs` keeps three such games.
+  other well is let go (65 and 71 wells), 6 Quick Play games of four each, and 3 such games each with workers that take
+  two frames a request, so that 277 and 577 requests were dropped (15 and 34 wells let go); in the browsers 3 duels in
+  each of the three and 2 in Chromium with a well let go in each (107 to 126 locks): all the same. With a session wiped
+  before every request only 4 and 7 of the 24 with many wells are; `arena-loop.test.mjs` keeps three such games.
   One exception to "realtime = turbo": with three or more seats a level with kill logic remembers its last target
   (`target_hysteresis`, 3.5), and the realtime loop asks it more often than turbo does, so it may aim elsewhere. Royale,
   8 seats, seeds 40–47, 1 500 frames, final bot: another game in 5 of 8 for train-b and in 5 of 8 for hard (2 000
@@ -2260,8 +2261,8 @@ Tests (`cd room && bun run test`; plain `bun test` says so and stops, see `troub
 - `play.test.ts`: the round player on the library's engine without a server: 20G with a lock delay of 12 frames at
   `train-d` (every piece played before it locks by itself), a first plan that comes too late (hurried, gaps of 3
   frames), a held shift that fast gravity would spoil (tapped), hard drop off, the bag without previews, the target of
-  a suggestion; the bot program replaced in mid-round, each time after a well it let go (five times): every answer is
-  that of one session that is never replaced.
+  a suggestion; the bot program replaced in mid-round, each time after a well it let go, some of them before it is asked
+  about the same piece again: every answer is that of one session that is never replaced.
 - `observe.test.ts`: 240 starts (five presets, four levels; one game with gravity, garbage multiplier and cap growing
   after 5 s) equal the arena's `observe` (arena/tb.wasm, same seed and placements) in every field but `opponents` and
   `current`'s row; the hidden queue: other pieces beyond the previews and another randomizer state give the same
