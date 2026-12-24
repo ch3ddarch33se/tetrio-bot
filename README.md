@@ -8,10 +8,12 @@ items), `BENCH.md` (measurements), `TUNING.md` (tuner method and results); every
 
 ## Prerequisites
 
-- Rust 1.94 or newer with the WebAssembly target: `rustup target add wasm32-unknown-unknown`. The first build fetches 34
-  Rust packages from crates.io, once.
+- Rust 1.94 or newer with the WebAssembly target: `rustup target add wasm32-unknown-unknown`. The first build fetches the
+  Rust packages it needs from crates.io, once (`Cargo.lock` names 34).
 - For the browser tests only: Node.js with npm, and Playwright's browsers (once per machine:
   `cd e2e && npm ci && npx playwright install chromium firefox webkit`).
+- For TETR.IO rooms only: bun, and before the first `bun start` step 3 of `room/README.md`, which fetches the client
+  library, once. Nothing else is fetched unasked but those Rust packages, by the first build.
 
 ## Build and test
 

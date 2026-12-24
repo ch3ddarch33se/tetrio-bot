@@ -1996,8 +1996,8 @@ time left at the session's measured pace (+25 %). Pitfalls:
     made of it (rules equal to a preset are that preset, else "Other rules"). DECISION: until a ruleset is chosen
     (URL, picker, select, editor) this mode starts with Tetra League and the others with 40 Lines; its default level
     is `train-b`.
-  - Goal, result and series score have a line of their own; from 1024 px of window width up nothing makes it two lines,
-    so a result moves no board.
+  - Goal, result and series score have a line of their own; from 1024 px of window width up only a result with two
+    reasons (equal heights, and stopped after 15 more minutes) makes it two lines, so a result moves no board.
   - Series: Duel's bookkeeping (`series`); draws count for nobody. DECISION: the next round starts by itself 3 s after
     the last (then the countdown), but not behind an open panel or in a hidden tab: it waits until you are back (a Duel
     needs nobody and plays on). R in a round of a series starts it again with new pieces (a random seed) and keeps the
@@ -2043,6 +2043,13 @@ time left at the session's measured pace (+25 %). Pitfalls:
   - A round ends in the frame in which the bot passes you, so in more than a quarter of them (review: 59 of 212) the two
     heights are the same to the centimetre. The result then says why it is no draw: "by less than 1 cm", or for equal
     heights who stayed in longer.
+  - DECISION (2026-12-24): a height has one decimal place wherever the page shows it (goal line, boards, footers:
+    `metres` in `js/versus.js`); a result has two when its two heights are closer than 0.1 m. Before, the goal line
+    rounded to whole metres up or down, the footer down, and the result to as few decimals as told the two apart: the
+    same 57.06 m read 58 m, 57.1 m and 57.06 m on one screen. A footer gives height and floor without a dot between
+    them (820.4 m F7), so it is as long as before (820 m · F7). With the dot the footers of a Quick Play free-for-all
+    wrapped onto another line more often (1280 × 720, 8 to 12 seats, three-digit APM, two-digit B2B and surge: from
+    100 m up instead of 1000 m, and the stage then scrolled by 5 px).
 - **The bot's keys** (`show_keys`, `BotSeat::show_keys`): a human level's suggestion says when each key is pressed
   (`key_times`, 3.8); the page hands the keys over with their frames and the engine, with its own movement code, finds
   where each leaves the piece. The snapshots draw the bot's piece there until the move is played, whole, at the frame
