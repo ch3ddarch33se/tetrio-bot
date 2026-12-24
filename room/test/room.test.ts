@@ -52,11 +52,17 @@ test("unsupported settings: sits out, says why once, comes back when they change
   const line = "I sit out: entry delay (are 7) is not supported by the client library.";
   expect(server.chats.map((c) => c.content)).toEqual([line]);
   expect(connector.room!.self!.bracket).toBe("spectator");
-  // an option the library models but the engine refuses
+  // another reason: said in the terminal, not in the chat again
   server.setOptions("ABCD", { are: 0, boardbuffer: 30 });
   await sleep(200);
   expect(connector.room!.self!.bracket).toBe("spectator");
-  server.setOptions("ABCD", { boardbuffer: 20 });
+  expect(out.at(-1)).toBe("Sitting out: boardbuffer 30 is not supported by the client library.");
+  // one that only the engine refuses
+  server.setOptions("ABCD", { boardbuffer: 20, shielded: true });
+  await sleep(200);
+  expect(connector.room!.self!.bracket).toBe("spectator");
+  expect(out.at(-1)).toStartWith("Sitting out: the engine does not support: shielded: true");
+  server.setOptions("ABCD", { shielded: false });
   await until(() => connector.room!.self!.bracket === "player", 5_000, "back in");
   expect(out.join("\n")).toContain("The settings are playable again: back in.");
   // the same settings again: no second message

@@ -6,6 +6,24 @@ project's levels. It uses the client library `@haelp/teto` 4.2.8 and the project
 It was tested only against a local stand-in for the TETR.IO server (`test/server.ts`), never against tetr.io itself.
 What the stand-in could not prove about the real server is listed in `NOTES.md` (§5b, *Assumptions*).
 
+## The first time, step by step
+
+You need two TETR.IO accounts, your own and the bot account (next section), and two programs: bun (https://bun.sh) runs
+the connector, Rust (https://rustup.rs) builds the bot. Each of the two pages shows one line to paste into a terminal.
+
+1. Open a terminal (on a Mac: the app Terminal, in Applications, Utilities). Install bun and Rust, then open a new
+   terminal window, so that it finds them.
+2. Go to this folder: `cd ~/"Tetrio Bot/room"`. The quotation marks are needed because the folder's name has a space;
+   if the project is somewhere else, type `cd `, drag the folder `room` onto the terminal and press Return.
+3. Fetch the client library, once: `bun install --frozen-lockfile`
+4. Save the bot account's token (section *The token*), once.
+5. In TETR.IO, with your own account, make a room: MULTIPLAYER, CUSTOM GAME, a private room. Its code is what follows
+   the `#` in its link: `https://tetr.io/#ABCD` is room ABCD.
+6. In the terminal: `bun start -- --room ABCD --level b`. The first start builds the bot, which takes a minute. When it
+   says `Joined room ABCD.` the bot is in your room.
+7. Press START in the room. After each round the terminal shows how the bot did.
+8. To stop, press Ctrl-C in the terminal: the bot leaves the room.
+
 ## A bot account, or nothing
 
 TETR.IO allows automated play only with an account it has marked as a bot. The limits for bot accounts come from a
@@ -22,26 +40,27 @@ Note: the client library itself files a report to TETR.IO when an account that i
 
 ## The token
 
-1. Sign in to tetr.io as the bot account in a browser.
-2. Open the browser's developer console on tetr.io and run `copy(localStorage.userToken)`: it copies the token. (The
-   storage key comes from the third-party document above; it was not checked here.)
-3. In a terminal (macOS): `mkdir -p ~/.config/tetrio-bot && pbpaste > ~/.config/tetrio-bot/token`
-4. `chmod 600 ~/.config/tetrio-bot/token`, then copy something else so the token leaves the clipboard.
+The token is what the browser keeps to stay signed in. Whoever has it can use the account: show it to nobody.
+
+1. Sign in to https://tetr.io as the bot account in a browser (a private window keeps your own account signed in).
+2. Open the browser's console on that page: Option-Command-J in Chrome and Edge, Option-Command-K in Firefox. At the
+   first paste the browser may ask you to type `allow pasting`: type it by hand and press Return.
+3. Enter `copy(localStorage.userToken)`: it copies the token. (The storage key comes from the third-party document
+   above; it was not checked here.)
+4. In the terminal (on a Mac): `mkdir -p ~/.config/tetrio-bot && pbpaste > ~/.config/tetrio-bot/token`
+5. Then `chmod 600 ~/.config/tetrio-bot/token`, so that only you can read it, and `pbcopy < /dev/null`, which takes it
+   out of the clipboard.
 
 The program reads `~/.config/tetrio-bot/token`, or the file given with `--token-file`. It refuses a file that others
 can read (and prints the `chmod` command that fixes it) and a file inside the project. It never prints the token, logs
-it, or puts it in an error, an environment variable or a command line. It has no password sign-in.
+it, or puts it in an error, an environment variable or a command line, and a token typed in the wrong place is not
+repeated. It has no password sign-in.
 
 ## Start
 
-Needs bun (https://bun.sh). The first start builds `target/release/tbp` if it is missing.
-
 ```sh
-cd room
-bun install --frozen-lockfile                      # once (or copy node_modules from tools/refgen)
-bun start -- --room ABCD --level b                 # join room ABCD
+bun start -- --room ABCD --level b                 # join room ABCD (its link works too)
 bun start -- --host --level c --owner myname       # host a private room; prints its code
-bun test                                           # the tests (no network; 18 minutes, matches run in real time)
 ```
 
 Options: `--room <code>` or `--host`; `--level <level>` (default `b`); `--owner <name>`: the player whose chat
@@ -74,10 +93,12 @@ what the bot lets go on purpose. Any other level name of `profile.json` works to
 
 - It reads the round's options and tells the bot the rules. It prints one line about what is played, and one warning
   line naming options the engine does not know (they are ignored).
-- It sits out (as a spectator) when the room uses something it cannot play, says why in the terminal and in one chat
-  line, and comes back when the setting changes: entry delays (`are`, `lineclear_are`), delayed garbage entry, other
-  rotation systems than SRS / SRS+ / SRS-X / TETRA-X, room handling, level gravity, Quick Play rules, bombs, and a few
-  garbage options the library does not model (`classic`, `arcade`, `delays`, `royale` and `bombs` presets).
+- It plays only settings for which the library was shown to play like the project's engine (`src/limits.ts`; the
+  comparison is `test/settings.test.ts`). With any other it sits out as a spectator, says which setting is the reason
+  in the terminal and in one chat line, and comes back when it changes. That concerns entry delays (`are`,
+  `lineclear_are`), delayed garbage entry, other rotation systems than SRS / SRS+ / SRS-X / TETRA-X, extra lives,
+  odd board widths, starting boards, garbage blocking other than combo blocking, room handling, level gravity, Quick
+  Play rules, bombs and a few garbage options: the presets `classic`, `arcade`, `delays`, `royale` and `bombs`.
 - It plans every piece's keys and plays them on a copy of the library's engine first; only a plan that ends in the
   bot's chosen cells is sent. A plan that fails (the piece would lock too early) is tried again with quicker keys,
   then the bot is asked again, then a plain drop is played.
@@ -86,11 +107,28 @@ what the bot lets go on purpose. Any other level name of `profile.json` works to
   bar and the opponents' boards; never the rest of the queue.
 - After each round it prints the result and series score, PPS, APM, VS and what the bot let go, for example
   "Let go: 3 T-spins, 1 quad; 2 weak placements; 5 early line clears."
-- If the bot program stops, it is restarted once per round; if it stops again the bot sits out.
-- A lost connection is tried again at most 3 times, after growing pauses; then the program stops.
+- If the bot program stops or does not answer for 3 s, it is started again, once per round; the second time the bot
+  sits out. Pieces that lock without a plan are reported after the round.
+
+## When something goes wrong
+
+- **A moderator's warning** is shown in full, and the bot stops playing until you type `play` in the terminal. When the
+  account is silenced, it writes nothing in the chat until that ends. If TETR.IO closes the connection, the reason is
+  shown and the program stops.
+- **What TETR.IO refuses** (joining, starting, a seat) is shown in its own words. A join without an answer ends after 10
+  s, any other request after 5 s.
+- **No seat**: in a full room the bot watches, says so, and takes the next free seat. If the host moves it to the
+  spectators, it stays there until `play`.
+- **A lost connection** is tried again at most 3 times, after growing pauses; then the program stops. In a round the bot
+  plays on meanwhile and sends the missing keys when it is back. Whether TETR.IO accepts that was not tested.
 
 ## What it does not do
 
 No matchmaking, Tetra League or Quick Play queues; no public rooms of other types (a room that is not custom is left at
 once); no password sign-in; no chat other than command replies and the sit-out line; no options the library does not
 send. It uses the JSON transport only.
+
+## Tests
+
+`bun test` in this folder; no network, about 25 minutes, because the matches run in real time. It needs the bot and the
+arena's module: `cargo build --release -p tb-cli --bin tbp` and `sh arena/build.sh` in the project's folder.

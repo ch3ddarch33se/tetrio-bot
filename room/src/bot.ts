@@ -21,12 +21,15 @@ export const ANSWER_LIMIT = 3000;
 /** The same for its first message: the system may check a new program before it runs. */
 const START_LIMIT = 15_000;
 
-/** The `tbp` binary of the project, built when missing. */
+/** The `tbp` binary of the project, built when missing (cargo fetches the few crates of Cargo.lock if need be). */
 export async function tbpBinary(root: string, log: (line: string) => void): Promise<string> {
   const bin = join(root, "target", "release", "tbp");
   if (existsSync(bin)) return bin;
+  if (!Bun.which("cargo", { PATH: process.env.PATH ?? "" })) {
+    throw new Error("The bot has to be built once, which needs Rust: install it (https://rustup.rs) and start again.");
+  }
   log("Building the bot (cargo build --release --bin tbp), once...");
-  const p = Bun.spawn(["cargo", "build", "--release", "--offline", "-p", "tb-cli", "--bin", "tbp"], {
+  const p = Bun.spawn(["cargo", "build", "--release", "-p", "tb-cli", "--bin", "tbp"], {
     cwd: root,
     stdout: "ignore",
     stderr: "inherit"
@@ -138,9 +141,8 @@ export async function startTbp(cmd: string[], root: string): Promise<BotLink> {
       });
     },
     close() {
-      write({ type: "quit" });
       closed = true;
-      setTimeout(() => proc.kill(), 500).unref?.();
+      proc.kill("SIGKILL"); // it has nothing to save, and one that hangs would outlive this program
     },
     exited,
     pid: proc.pid

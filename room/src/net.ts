@@ -1,9 +1,9 @@
 // What the connector lets the client library reach, and how often it may reconnect. The library opens its sockets
 // with the global `WebSocket` and reconnects by itself (classes/ribbon/index.ts: on every close, after 5 + 100 × n
 // ms, up to 20 times). The guard below replaces the global so that only tetr.io hosts are reached and so that a lost
-// connection is tried again at most three times, the k-th try no sooner than 2, 6, 14 s (× `pause`) after the
-// connection was lost; then the connector stops (`onGiveUp`). A try that a library time-out cancels before it was
-// made does not count; a socket that opens ends the outage.
+// connection, or a first one that fails, is tried again at most three times, the k-th try no sooner than 2, 6, 14 s
+// (× `pause`) after the connection was lost; then the connector stops (`onGiveUp`). A try that a library time-out
+// cancels before it was made does not count; a socket that opens ends the outage.
 
 export const ALLOWED_HOST = /^([a-z0-9-]+\.)*tetr\.io$/;
 
@@ -34,7 +34,7 @@ export const GAVE_UP = `the connection was lost and ${RECONNECTS} tries to recon
 /** A `WebSocket` class for the library: tetr.io hosts only, at most `RECONNECTS` tries per lost connection. */
 export function guardSocket(Inner: any, onGiveUp: (why: string) => void, pause = 1000): any {
   const live = new Set<any>();
-  let opened = false;
+  let first = true;
   let lostAt: number | null = null;
   let tries = 0;
   let gaveUp = false;
@@ -61,11 +61,12 @@ export function guardSocket(Inner: any, onGiveUp: (why: string) => void, pause =
     constructor(url: string, protocols?: any) {
       if (!allowedUrl(url)) throw new Error(`blocked: ${url.split("/")[2]} is not a tetr.io host`);
       if (gaveUp) throw new Error("the connector stopped reconnecting");
-      if (!opened) {
+      if (first) {
+        first = false;
         this.#open(url, protocols, 0);
         return;
       }
-      if (lostAt === null) lostAt = Date.now();
+      lostAt ??= Date.now();
       if (tries >= RECONNECTS) {
         gaveUp = true;
         queueMicrotask(() => onGiveUp(GAVE_UP));
@@ -77,13 +78,13 @@ export function guardSocket(Inner: any, onGiveUp: (why: string) => void, pause =
     #open(url: string, protocols: any, wait: number, retry = false) {
       const go = () => {
         this.#timer = null;
+        if (gaveUp) return; // the connector stopped while this try was waiting
         if (retry) tries++;
         const ws = protocols === undefined ? new Inner(url) : new Inner(url, protocols);
         this.#ws = ws;
         live.add(this);
         ws.binaryType = this.binaryType;
         ws.onopen = (e: any) => {
-          opened = true;
           lostAt = null;
           tries = 0;
           this.readyState = 1;
@@ -94,7 +95,7 @@ export function guardSocket(Inner: any, onGiveUp: (why: string) => void, pause =
         ws.onclose = (e: any) => {
           live.delete(this);
           this.readyState = 3;
-          if (opened && lostAt === null) lostAt = Date.now();
+          lostAt ??= Date.now();
           this.onclose?.(e);
         };
       };

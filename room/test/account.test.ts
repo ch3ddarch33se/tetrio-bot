@@ -206,7 +206,8 @@ describe("token file", () => {
     expect(hideTokens(`Unknown level "${good}".`)).toBe('Unknown level "<token>".');
     expect(hideTokens(`a ${good} b ${good}`)).toBe("a <token> b <token>");
     expect(hideTokens(good.split(".").slice(1).join("."))).toBe("<token>"); // without its first part
-    const lines = ["Round 1: won, series 1-0. PPS 1.23, APM 20.5, VS 40.1.", DEFAULT_TOKEN_FILE, "https://tetr.io/#ABCD"];
+    const round = "Round 1: won, series 1-0. PPS 1.23, APM 20.5, VS 40.1.";
+    const lines = [round, DEFAULT_TOKEN_FILE, "https://tetr.io/#ABCD"];
     for (const line of lines) expect(hideTokens(line)).toBe(line);
     // as the token file's name, as a level, and typed or written in the chat later on
     await launch({ ...args(join(dir, good)) }, { root: ROOT, out: (l) => out.push(l) });

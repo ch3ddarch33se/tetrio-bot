@@ -22,7 +22,13 @@ function child(extra: string[], role = "bot") {
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
-      env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", STANDIN_ROLE: role, STANDIN_LOG: log }
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: process.env.HOME ?? "",
+        CARGO_NET_OFFLINE: "true",
+        STANDIN_ROLE: role,
+        STANDIN_LOG: log
+      }
     }
   );
   let text = "";

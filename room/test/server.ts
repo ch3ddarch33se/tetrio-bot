@@ -177,6 +177,9 @@ export class StandIn {
   refuseSockets = false;
   /** No network at all: requests fail, sockets do not open. */
   offline = false;
+  /** A join moves the client to another worker first (`server.migrate`), where the session goes on. */
+  migrate = false;
+  #joining: RoomState | null = null;
   /** Messages sent before the answer to the sign-in. */
   greeting: [command: string, data: any][] = [];
   /** Commands answered with this notification instead, or with nothing (null). */
@@ -356,7 +359,7 @@ export class StandIn {
 
   connect(url: string) {
     const u = new URL(url);
-    if (u.protocol !== "wss:" || u.hostname !== "tetr.io" || u.pathname !== "/ribbon/standin") {
+    if (u.protocol !== "wss:" || u.hostname !== "tetr.io" || !/^\/ribbon\/standin2?$/.test(u.pathname)) {
       this.violations.push(`socket to ${u.hostname}${u.pathname}`);
       throw new Error(`stand-in: no socket at ${url}`);
     }
@@ -401,7 +404,13 @@ export class StandIn {
           c.scoped = this.#game.conn.scoped;
           this.#game.conn = c;
         }
-        return c.push("session", { ribbonid: "standin-ribbon", tokenid: "standin-token" });
+        c.push("session", { ribbonid: "standin-ribbon", tokenid: "standin-token" });
+        if (this.#joining) {
+          c.push("server.migrated", {});
+          this.enter(c, this.#joining);
+          this.#joining = null;
+        }
+        return;
       case "server.authorize": {
         const a = this.accounts.find((x) => x.token === data?.token);
         if (!a) return c.push("server.authorize", { success: false });
@@ -423,6 +432,10 @@ export class StandIn {
       case "room.join": {
         const room = this.rooms.get(String(data));
         if (!room) return c.push("notify", { type: "err", msg: "no such room" });
+        if (this.migrate) {
+          this.#joining = room;
+          return c.push("server.migrate", { endpoint: "/ribbon/standin2", name: "standin2", flag: "XX" });
+        }
         return this.enter(c, room);
       }
       case "room.create": {

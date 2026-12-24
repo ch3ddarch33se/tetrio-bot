@@ -117,7 +117,8 @@ export class Connector {
   #warned = false;
   /** The account may not write in the chat until then (ms); `id` is what lifts it. */
   #silence: { id: string; until: number } | null = null;
-  /** The reason the chat was told last (one line per reason, until the settings are playable again). */
+  /** The reason the terminal was told last (each new one), and the chat (the first one, until they are playable). */
+  #sitLine: string | null = null;
   #told: string | null = null;
   /** `game.ready` was refused under these room options: the lobby may not show the option that is the reason. */
   #refused: { options: string; why: string } | null = null;
@@ -135,7 +136,7 @@ export class Connector {
    *  from its seed, the piece number and the frame; with the program's constant seed every round would repeat them
    *  at the same pieces. Not the game's seed, which no player sees. */
   #seed = 0;
-  #ready: { options: any } | null = null;
+  #ready: { options: any; gameid: number } | null = null;
   #started: any = null;
   /** The round is over; its summary waits for the winner. */
   #overTimer: any = null;
@@ -398,19 +399,18 @@ export class Connector {
       if ((this.#away as string) === "play") return; // "sit" typed meanwhile
       const seated = this.#selfBracket() === "player";
       if (reason) {
-        if (!seated && this.#away) return;
+        const first = !this.#away;
+        if (first) this.#seated = seated;
         this.#away = "settings";
-        if (seated) {
-          this.#seated = true;
-          await this.#switch("spectator");
-        }
-        this.say(`Sitting out: ${reason}.`);
-        this.#tell(reason);
+        if (seated) await this.#switch("spectator");
+        if (this.#sitLine !== reason) this.say(`Sitting out: ${reason}.`);
+        this.#sitLine = reason;
+        if (first) this.#tell(reason);
         return;
       }
       if (this.#away) {
         this.#away = null;
-        this.#told = null;
+        this.#told = this.#sitLine = null;
         if (this.#seated && !seated && (await this.#switch("player")) === null) {
           this.say("The settings are playable again: back in.");
           return;
@@ -532,7 +532,7 @@ export class Connector {
       `Round ${this.#roundNo}: ${o.presets ?? "custom"} rules (${o.kickset}, ${o.spinbonuses}, ` +
         `${o.nextcount} previews, ${players} players), level ${this.level.name}.`
     );
-    this.#ready = { options: o };
+    this.#ready = { options: o, gameid: me.gameid };
     this.#begin();
   }
 
@@ -551,7 +551,8 @@ export class Connector {
     const game = this.client?.game;
     const ready = this.#ready;
     const engine = this.#started;
-    if (!game?.self || !ready || !engine || game.self.engine !== engine || this.#away === "play") return;
+    if (!game?.self || !ready || !engine || this.#away === "play") return;
+    if (game.self.engine !== engine || game.self.gameid !== ready.gameid) return; // one of them is the last round's
     this.#ready = null;
     this.#started = null;
     const opponents = game.opponents;

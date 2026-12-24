@@ -3,7 +3,8 @@ import { afterAll, expect, test } from "bun:test";
 import { HANDLING } from "../src/keys";
 import { buildStart, Reveals } from "../src/observe";
 import { Game } from "@haelp/teto/classes";
-import { bots, startBot } from "./helpers";
+import { startTbp, tbpBinary } from "../src/bot";
+import { ROOT, bots, startBot } from "./helpers";
 import { readyOptions, roomOptions } from "./options";
 
 afterAll(() => bots.splice(0).forEach((b) => b.close()));
@@ -33,4 +34,31 @@ test("stop and rules while a suggestion is open: every reply reaches its own req
   expect((await bot.suggest(start)).type).toBe("suggestion");
   expect((await bot.rules({ tetrio_options: { usebombs: true }, profile: "train-b" })).type).toBe("error");
   expect((await bot.rules({ tetrio_options: options, profile: "train-b" })).type).toBe("ready");
+});
+
+test("a program that does not answer is stopped, and every open request hears that it ended", async () => {
+  const start = Date.now();
+  // answers the first message only, as a program that hangs in a search does
+  const hangs = `const o = (x) => process.stdout.write(JSON.stringify(x) + "\\n"); o({ type: "info" }); for (;;);`;
+  const bot = await startTbp([process.execPath, "-e", hangs], ROOT);
+  const answers = Promise.all([bot.rules({}), bot.suggest({ type: "start" })]);
+  expect((await answers).map((a) => a.reason)).toEqual(["exited", "exited"]);
+  await bot.exited;
+  expect(Date.now() - start).toBeLessThan(6_000);
+  expect(() => process.kill(bot.pid, 0)).toThrow();
+  // closing one that hangs leaves nothing behind either
+  const other = await startTbp([process.execPath, "-e", hangs], ROOT);
+  other.close();
+  await other.exited;
+  expect(() => process.kill(other.pid, 0)).toThrow();
+}, 20_000);
+
+test("no Rust to build the bot with: the message says what to install", async () => {
+  const path = process.env.PATH;
+  process.env.PATH = "/nowhere";
+  try {
+    await expect(tbpBinary("/nowhere", () => {})).rejects.toThrow("needs Rust: install it (https://rustup.rs)");
+  } finally {
+    process.env.PATH = path;
+  }
 });

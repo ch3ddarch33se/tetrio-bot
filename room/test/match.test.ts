@@ -23,7 +23,14 @@ const SPEED = Number(process.env.ROOM_SPEED ?? 1);
 const names = (v: string) => v.split(",").filter(Boolean);
 const LEVELS = names(process.env.ROOM_LEVELS ?? "train-d,train-b,train-s,train-x");
 const CALM_LEVELS = names(process.env.ROOM_CALM_LEVELS ?? "train-x");
-const PRESETS = names(process.env.ROOM_PRESETS ?? "tetra league,tetra league (season 1),default,quickplay,4wide");
+const PRESETS = names(
+  process.env.ROOM_PRESETS ?? "tetra league,tetra league (season 1),default,quickplay,4wide,default without hard drop"
+);
+/** Other rooms than a preset's: the preset and what is changed. `slow`: a piece locks by lock delay, later than the
+ *  level asks. */
+const VARIANTS: Record<string, { preset: string; change: Record<string, any>; slow?: boolean }> = {
+  "default without hard drop": { preset: "default", change: { allow_harddrop: false }, slow: true }
+};
 const OUT = process.env.ROOM_OUT ?? mkdtempSync(join(process.env.ROOM_TMP ?? tmpdir(), "room-replays-"));
 mkdirSync(OUT, { recursive: true });
 
@@ -129,7 +136,7 @@ function ttr(r: RoundRecord, ignored: string[]) {
   };
 }
 
-function account(t: Totals, p: RoundPlayer, r: RoundRecord | undefined) {
+function account(t: Totals, p: RoundPlayer, r: RoundRecord | undefined, timed = true) {
   t.rounds++;
   t.pieces += p.locks.length;
   t.firstPlanFailures += p.firstPlanFailures;
@@ -153,7 +160,7 @@ function account(t: Totals, p: RoundPlayer, r: RoundRecord | undefined) {
       t.lateFrames += rec.late;
     }
     // pace: frames from the previous lock to this one, against the time the bot asked for
-    if (rec.how === "asked" && rec.time !== undefined && prevLock !== null && rec.lockFrame !== undefined) {
+    if (timed && rec.how === "asked" && rec.time !== undefined && prevLock !== null && rec.lockFrame !== undefined) {
       t.timedPieces++;
       t.askedFrames += rec.time;
       t.playedFrames += rec.lockFrame - prevLock;
@@ -191,18 +198,16 @@ for (const preset of PRESETS) {
       const key = `${preset} / ${level}`;
       const t = (totals[key] = zero());
       let ignored: string[] = [];
-      const players: RoundPlayer[] = [];
+      const variant = VARIANTS[preset];
       const s = setup({
-        preset,
+        preset: variant?.preset ?? preset,
         ft: 99,
         level,
         startBot: timed(t.answers),
-        hooks: {
-          onRules: (_o, reply) => (ignored = reply?.ignored ?? []),
-          onRound: (p) => players.push(p)
-        }
+        hooks: { onRules: (_o, reply) => (ignored = reply?.ignored ?? []) }
       });
       const { server, connector, out } = s;
+      Object.assign(server.rooms.get("ABCD")!.options, variant?.change);
       server.seed = 1 + PRESETS.indexOf(preset) * 10 + LEVELS.indexOf(level);
       server.rivalHp = 60;
       // the lowest level gets more garbage, so that some rounds end with the bot topped out
@@ -219,7 +224,7 @@ for (const preset of PRESETS) {
         });
         const rounds = server.rounds.slice();
         server.endGame();
-        connector.rounds.forEach((cr, i) => account(t, cr.player, rounds[i]));
+        connector.rounds.forEach((cr, i) => account(t, cr.player, rounds[i], !variant?.slow));
         failures.push(...connector.rounds.flatMap((r) => r.player.failures).slice(0, 30).map((f) => `${key}: ${f}`));
         for (const r of rounds) {
           const file = join(OUT, `${key.replace(/[^a-z0-9]+/gi, "-")}-${r.round}.ttr`);
@@ -232,12 +237,12 @@ for (const preset of PRESETS) {
         expect(t.wrong).toBe(0);
         expect(t.serverMismatch).toBe(0);
         expect(t.refused).toBe(0);
+        expect(t.unplanned).toBe(0);
         expect(out.filter((l) => l.startsWith("Round ") && l.includes("PPS")).length).toBe(connector.rounds.length);
       } finally {
         slow();
         await cleanup(server, connector);
       }
-      void players;
     }, (PIECES * 3_000) / SPEED + 120_000);
   }
 }
@@ -270,7 +275,7 @@ test("every piece takes the time the bot gave it (within 5 % over all), every in
   let asked = 0;
   let played = 0;
   let late = 0;
-  if (Object.keys(totals).length === 0) return;
+  if (PRESETS.every((p) => VARIANTS[p]?.slow)) return;
   for (const t of Object.values(totals)) {
     asked += t.askedFrames;
     played += t.playedFrames;

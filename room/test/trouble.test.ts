@@ -3,10 +3,10 @@ import { afterEach, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { BotLink } from "../src/bot";
 import { launch } from "../src/main";
-import type { RoundPlayer } from "../src/play";
 import type { Connector } from "../src/room";
-import { ROOT, TBP, cellSet, cleanup, setup, sleep, until } from "./helpers";
+import { ROOT, TBP, cellSet, cleanup, setup, sleep, startBot, until } from "./helpers";
 import { EXPECTED, StandIn } from "./server";
 
 let current: { server: StandIn; connector?: Connector } | null = null;
@@ -48,7 +48,8 @@ test("a moderator's warning: shown in full, the bot stops until the terminal say
   );
   expect(out).toContain('The bot has stopped playing. Read the warning; type "play" here if it may go on.');
   await until(() => bracket() === "spectator", 5_000, "among the spectators");
-  const keys = () => sent(server, "game.replay").flatMap((m) => m.data.frames).filter((f) => f.type === "keydown").length;
+  const frames = () => sent(server, "game.replay").flatMap((m) => m.data.frames);
+  const keys = () => frames().filter((f) => f.type === "keydown").length;
   await sleep(300);
   const pressed = keys();
   await sleep(1_500);
@@ -298,6 +299,22 @@ test("it hangs twice in a round: the bot sits out", async () => {
   await until(() => pieces() >= 2, 30_000, "pieces after play");
 }, 90_000);
 
+test("pieces that lock without a plan are reported after the round", async () => {
+  const silent = async () => {
+    const b = await startBot();
+    return { ...b, suggest: () => new Promise(() => {}) } as BotLink;
+  };
+  const { connector, server, out, start, calm, room } = use({ startBot: silent });
+  calm();
+  room().options.g = 2;
+  await connector.connect();
+  start();
+  await until(() => (connector.player?.unplanned ?? 0) >= 3, 30_000, "three locks");
+  server.endGame();
+  await until(() => connector.rounds.length === 1, 5_000, "the end of the round");
+  expect(out.at(-1)).toMatch(/^Warning: 3 of its [34] pieces locked without a plan\.$/);
+}, 60_000);
+
 // ---- the end of a round
 
 /** The rounds' lines, without the numbers. */
@@ -344,7 +361,7 @@ test("a round without a winner is closed after a moment, or when the next one be
 // ---- the connection
 
 /** `launch` with a token file, as `bun start` does it. */
-async function started(server: StandIn, reconnectPause: number, onRound?: (p: RoundPlayer) => void) {
+async function started(server: StandIn, reconnectPause: number) {
   current = { server };
   const a = server.addAccount("standin-bot", "bot");
   server.addRoom("ABCD", { preset: "tetra league" });
@@ -360,11 +377,10 @@ async function started(server: StandIn, reconnectPause: number, onRound?: (p: Ro
   );
   rmSync(dir, { recursive: true });
   current.connector = c!;
-  void onRound;
   return { connector: c!, out };
 }
 
-test("the connection is lost for a second in mid-round: the keys of the gap are sent, the boards stay the same", async () => {
+test("a connection lost for a second in mid-round: the keys of the gap are sent, the boards stay equal", async () => {
   const server = new StandIn();
   const { connector, out } = await started(server, 600); // back after 1.2 s
   server.rivalHp = Infinity;
@@ -390,6 +406,28 @@ test("the connection is lost for a second in mid-round: the keys of the gap are 
   );
   allExpected(server);
 }, 90_000);
+
+test("TETR.IO moves the bot to another worker while it joins: it joins and plays", async () => {
+  const server = new StandIn();
+  server.migrate = true;
+  const { connector, out } = await started(server, 1000);
+  expect(out).toContain("Joined room ABCD.");
+  expect(server.socketsOpened).toBe(2);
+  server.startGame(server.rooms.get("ABCD")!);
+  await until(() => (connector.player?.locks.length ?? 0) >= 3, 30_000, "three pieces");
+  allExpected(server);
+}, 60_000);
+
+test("no connection at the sign-in: tried again after a pause, not a dozen times in five seconds", async () => {
+  const server = new StandIn();
+  server.refuseSockets = true;
+  const { connector, out } = await started(server, 1000);
+  expect(connector).toBeNull();
+  expect(out.at(-1)).toBe("Stopped: Failed to connect: Connection timeout"); // the library's limit: 5 s
+  expect(server.socketsOpened).toBe(2);
+  await sleep(1_500); // the next try was due 6 s after the first failed: none once the program has stopped
+  expect(server.socketsOpened).toBe(2);
+}, 30_000);
 
 test("no network at all: three tries, then the program stops with a message", async () => {
   const { server, connector, out } = use();
