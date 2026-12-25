@@ -2,6 +2,7 @@
 //! figures of `bench duel`.
 
 use std::io::{BufRead, BufReader};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
@@ -115,7 +116,8 @@ fn a_time_bound_level_plays_on_the_clock_and_nodes_make_it_reproducible() {
 fn bench_alone_writes_nothing_and_the_speed_benchmarks_say_what_they_will_write() {
     let bench = env!("CARGO_BIN_EXE_bench");
     // a project of its own around the current directory: its BENCH.md is the one in question
-    let dir = std::env::temp_dir().join(format!("tb-bench-{}", std::process::id()));
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("bench-alone");
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("Cargo.toml"), "[workspace]\n").unwrap();
     let file = dir.canonicalize().unwrap().join("BENCH.md");
@@ -146,7 +148,6 @@ fn bench_alone_writes_nothing_and_the_speed_benchmarks_say_what_they_will_write(
         assert_eq!(first, want);
         kept();
     }
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// `bench duel` gives a side's PPS, APM and VS twice: over all minutes of its matches, and as the mean of its matches,

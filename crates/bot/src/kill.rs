@@ -325,3 +325,85 @@ pub(crate) fn check(
         nodes: used,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use tb_engine::game::Game;
+    use tb_engine::Board;
+
+    use super::*;
+    use crate::eval::Evaluator;
+
+    /// `Verdict::buried` is judged without the bonus for the present target (NOTES.md §3.6): with one of two opponents
+    /// buried it is the same whatever the present target is, while the target itself follows the bonus.
+    #[test]
+    fn buried_does_not_depend_on_the_present_target() {
+        let rules = RuleConfig::default();
+        let game = Game::new(Arc::new(rules.clone()), 1);
+        let eval = Evaluator::new(&rules);
+        let w = Weights {
+            target_hysteresis: 2.0,
+            ..Weights::default()
+        };
+        // full rows but for the right column, O pieces to come: 19 rows need 3 lines, 18 rows need 4
+        let foe = |rows: usize, pending: u32| OpponentView {
+            board: Board::from_strings(&vec!["XXXXXXXXX."; rows]),
+            queue: vec![Piece::O; 3],
+            pending,
+            ..OpponentView::from_game(&game, 1, false, 3.0)
+        };
+        // the check goes for the higher stack, unless the lower one, a row below, is the present target
+        for (foes, buried) in [
+            ([foe(19, 3), foe(18, 3)], true),
+            ([foe(19, 2), foe(18, 4)], false),
+        ] {
+            let obs = Observation::from_game(&game, 0, foes.to_vec());
+            let sim = Sim::new(&rules, &obs, 20, 0);
+            let out = |o: &OpponentView| o.pending >= sim.need(&o.board, &[Piece::O]);
+            assert_eq!(foes.each_ref().map(out), [buried, !buried]);
+            let (seq, len) = sequence(obs.current.piece, &obs.queue);
+            let p = Params {
+                sim: &sim,
+                eval: &eval,
+                weights: &w,
+                root: State::root(&obs),
+                start: obs.current,
+                seq,
+                len,
+                hold_root: true,
+                hold: true,
+                last_cleared: obs.last_cleared,
+                opts: GenOpts::default(),
+                spins: true,
+                depth: 1,
+                max_width: 0,
+                diversity: 0,
+                bag: [1.0 / 7.0; 7],
+                speculate: false,
+                root_filter: None,
+            };
+            let mut search = Search::new();
+            // (not `safe`: no attack of ours is searched, the stacks alone decide)
+            let mut ask = |current| {
+                let v = check(
+                    &mut search,
+                    &p,
+                    &obs,
+                    &w,
+                    &w,
+                    3.0,
+                    1_000,
+                    current,
+                    false,
+                    &mut || false,
+                );
+                (v.target, v.buried)
+            };
+            assert_eq!(ask(None), (Some(0), buried));
+            assert_eq!(ask(Some(0)), (Some(0), buried));
+            assert_eq!(ask(Some(1)), (Some(1), buried));
+        }
+    }
+}
