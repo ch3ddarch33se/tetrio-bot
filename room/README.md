@@ -21,8 +21,9 @@ the connector, Rust (https://rustup.rs) builds the bot. Each of the two pages sh
 5. In TETR.IO, with your own account, make a room: MULTIPLAYER, CUSTOM GAME, a private room. Its code is what follows
    the `#` in its link: `https://tetr.io/#ABCD` is room ABCD.
 6. In the terminal: `bun start -- --room ABCD --level b`. The first start builds the bot, which takes a minute; that
-   build fetches the Rust packages it needs from crates.io (`Cargo.lock` names 34), once, unless they are cached. When
-   the program says `Joined room ABCD.` the bot is in your room.
+   build fetches the Rust packages it needs from crates.io (`Cargo.lock` names 34), once, unless they are cached. A
+   bot that is already built is used as it is: after a change to the Rust code, run `cargo build --release` again.
+   When the program says `Joined room ABCD.` the bot is in your room.
 7. Press START in the room. After each round the terminal shows how the bot did.
 8. To stop, press Ctrl-C in the terminal: the bot leaves the room. Closing the terminal's window does the same.
 

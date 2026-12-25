@@ -101,7 +101,10 @@ export async function startTbp(cmd: string[], root: string): Promise<BotLink> {
   const info = await next(START_LIMIT);
   if (info?.type !== "info") {
     proc.kill();
-    throw new Error("The bot program did not start (no info message).");
+    throw new Error(
+      "The bot program did not start (no info message). If the Rust code is newer than target/release/tbp, " +
+        "build it again: cargo build --release"
+    );
   }
   // One request at a time: each waits for the reply to the one before, so `inGame` (a `start` was accepted and no
   // `stop` followed) is exact when `rules` or `stop` decide whether to send `stop` (an unneeded `stop` would be
