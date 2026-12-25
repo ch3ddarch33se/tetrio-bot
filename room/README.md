@@ -57,8 +57,8 @@ The token is what the browser keeps to stay signed in. Whoever has it can use th
 
 The program reads `~/.config/tetrio-bot/token`, or the file given with `--token-file`. It refuses a file that others
 can read (and prints the `chmod` command that fixes it) and a file inside the project. It never prints the token, logs
-it, or puts it in an error, an environment variable or a command line, and a token typed in the wrong place is not
-repeated. It has no password sign-in.
+it, or puts it in an error, an environment variable or a command line. A token typed by mistake after `bun start` is not
+repeated; one typed before the word `start` is shown, by bun itself. The program has no password sign-in.
 
 ## Start
 
@@ -94,7 +94,8 @@ Chat from anyone else is ignored. Replies to chat commands go to the chat, at mo
 | `help` | list the commands |
 | `quit` | stop (terminal only) |
 
-Every `game` is complete: nothing of the one before it stays. If the bot sits out, the terminal says why after each.
+Every `game` is complete: nothing of the game before it stays, nor what was set by hand, except the room's own player
+limit and music. If the bot sits out, the terminal says why after each.
 
 Ctrl-C leaves the room and closes the connection; so does closing the terminal's window.
 
@@ -143,7 +144,7 @@ what the bot lets go on purpose. Any other level name of `profile.json` works to
 ## What it does not do
 
 No matchmaking, Tetra League or Quick Play queues; no public rooms of other types (a room that is not custom is left at
-once); no password sign-in; no chat other than command replies and the sit-out line; no options the library does not
+once); no password sign-in; no chat other than command replies and why it sits out; no options the library does not
 send. It uses the JSON transport only.
 
 ## Tests

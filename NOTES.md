@@ -2105,9 +2105,10 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
   message gives the `chmod 600` command), when it resolves (links followed) inside the project, or when it is not three
   base64url parts with a 24-hex `sub`. It is passed to the library only; no message, log, environment variable or
   argument holds it (`--token` is refused). Every printed line and every chat line goes through `hideTokens`: a token
-  typed in the wrong place (as a room, a level, a file name) is not repeated. Nor does bun repeat it: it prints a
-  script's command line before it runs it, which `[run] silent` in `bunfig.toml` turns off (since 2026-12-24). No
-  password sign-in.
+  typed in the wrong place after `bun start` (as a room, a level, a file name) is not repeated. Nor does bun repeat it
+  there: it prints a script's command line before it runs it, which `[run] silent` in `bunfig.toml` turns off (since
+  2026-12-24). Typed before the word `start` it is shown, by bun itself and before any code of ours runs
+  (`bun --token X start`: `File not found "X"`; 1.3.11). No password sign-in.
 - **Network.** `main.ts` wraps `fetch` and `WebSocket`: only https / wss to `tetr.io` and its subdomains, and nothing
   once the connector has stopped (the library keeps retrying for a while after it was shut down, asking for the
   ribbon endpoint each time). `Client` is imported from the package's source path: the package entry point asks
@@ -2155,11 +2156,19 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
   cannot play, a moderator's warning, `sit`, a bot program that keeps stopping), nobody else can bring it back: moved to
   the players it leaves again and says why. `room.update.bracket` does not tell who moved a player, so the owner's own
   move counts as somebody else's. `play` looks at the settings first and answers with the reason if they are not
-  playable; the bot then comes back when they are.
+  playable; the bot then comes back when they are. If they became unplayable during a round the bot has its seat in, it
+  plays that round to its end: `play` names the setting because of which it sits out after the round, and the check
+  after the round leaves the seat.
+- **What came last counts.** A warning or a `sit` is in force from the moment it comes: if a typed `play` still waits
+  then, for its turn behind a check of the lobby, for the bot program to start or for its seat, `play` answers with
+  that reason, and only a `play` typed later brings the bot back. That one waits for TETR.IO's answer (5 s at most) to
+  the request with which `sit` or the warning moved the bot out: until then the library still shows it as a player.
 - **Chat.** At most one line per 2 s, at most 5 waiting (more are dropped). Commands from the chat only from `--owner`,
-  with a leading `!`; any other chat is ignored. Lines: command replies, and one line when the bot sits out for
-  settings. A later reason goes to the terminal only; it is told, as those of `sit` and of a warning, when somebody
-  moves the bot back. Each reason once, until the bot plays again.
+  with a leading `!`; any other chat is ignored. What the bot writes, and nothing else: the replies to these commands;
+  "I sit out: ..." with the reason, when it sits out for settings or cannot play a round that begins; the same line when
+  somebody moves it back while it sits out for a reason of its own (a later setting, `sit` and a warning are told only
+  then); "My bot program stopped; I sit out." when that has stopped twice in a round or does not start again. Each
+  reason once, until the bot plays again.
 - **Games** (`games.ts`). A preset of the library lists only some settings, and the library sends only those
   (`Room.usePreset`): of the 59 that some preset lists 16 are missing in others, and 37 of the 90 ordered pairs gave
   another game than the second alone (`league`, then `quickplay`: B2B charging stayed on). After `royale` the bot could
@@ -2167,8 +2176,10 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
   the library's source has (its presets for league season 1, enforced delays and classic; a garbage cap of 0 is none);
   for `messiness_change`, `garbagequeue`, `garbagetargetbonus`, `garbageare` and `garbageattackcap`, of which it has
   only names and types, those of TETR.IO's own list (§2.8). The player limit and the music, which three presets set,
-  have no default: the next game gives the room its own back. Not known: whether tetr.io resets such options itself;
-  then nothing is lost. After each `game` the terminal says again why the bot sits out, if it does.
+  have no default: the next game gives the room its own back. Its own is what neither the last confirmed `game` nor one
+  since then sent: a `game` whose answer comes after the 5 s is set all the same, and one that was refused leaves the
+  limit of the game before it. Not known: whether tetr.io resets such options itself; then nothing is lost. After each
+  `game` the terminal says again why the bot sits out, if it does.
 - **Handling** (sent at sign-in). DECISION: arr 0, das 2, dcd 0, sdf 20, safelock off, cancel off, may20g on, irs /
   ihs off. arr 0 puts a held shift at the wall at once after das; das 2 fits `das_left` / `das_right` into the
   shortest gap between key times (3 frames); a tap is held 0.1 frame (one cell); sdf 20 makes one soft-drop subframe
@@ -2309,18 +2320,18 @@ Tests (`cd room && bun run test`; plain `bun test` says so and stops, see `troub
 - `account.test.ts`: roles user, anon, banned, halfmod, "Bot", "bots", an unknown account, HTTP 500, no network, answers
   of another shape, a time-out: no socket and no request to tetr.io; a bot signs in and the library files no report;
   token file missing, readable by others, inside the project (also through a link), malformed; the token in no output,
-  wherever it was typed; a room named by its link; no control characters from the server's texts; the cause of a failed
-  connection without addresses, query strings and tokens.
+  wherever it was typed after `bun start`; a room named by its link; no control characters from the server's texts; the
+  cause of a failed connection without addresses, query strings and tokens.
 - `cli.test.ts`: `bun start` as a child process against the stand-in: terminal commands, Ctrl-C, SIGTERM, SIGHUP and a
   closed terminal window leave the room and close the connection, Ctrl-C during the sign-in, `quit`, a user account
   (exit code 1, only the public-API request). A copy without the library, and with another version: one sentence, and a
   registry on 127.0.0.1 is asked for nothing; what loads the library without that check gets bun's error, and the
-  registry is asked for nothing either. A token on the command line is in no output. The safeguard described under
+  registry is asked for nothing either. A token typed after `bun start` is in no output. The safeguard described under
   `trouble.test.ts`: `stale-scope.js`, started as `bun start` starts the program, gives no wrong answer; the program
   started without the switch, or with it in vain, prints the sentence for that and has read and opened nothing.
 - `games.test.ts`: all 90 ordered pairs of games on the library's tables: the second is the same as alone; on the
   stand-in one game after another: each playable one is played, and the reason to sit out is said again after each
-  other.
+  other; the room's own player limit after a `game` that was answered too late, and after a refused one.
 - `room.test.ts`: a room that is not custom is left at once (join, leave, nothing else); unsupported settings: sit
   out, one line, back when they change; an option only `game.ready` shows; each library limit named; unknown options:
   one warning; every command from the owner's chat (as host), the same text from another player and chat without `!`
@@ -2333,7 +2344,9 @@ Tests (`cd room && bun run test`; plain `bun test` says so and stops, see `troub
   with their reasons, a token that is not accepted; joining, hosting and each command refused or not answered; a full
   room, a freed seat, a refused one; moved out and back by somebody else (it plays, also when the round starts at once);
   moved back while it sits out for a reason of its own (it leaves again, one chat line); `play` in a room it cannot
-  play, and a warning that comes while `play` is answered; a bot program that hangs in a round, between two, and twice;
+  play, in the lobby and in a round; a warning and a `sit` that come while `play` waits (for its turn, the settings, the
+  bot program, its seat), and a `play` typed before either was answered; a bot program that hangs in a round, between
+  two, and twice;
   pieces without a plan; the winner with and without `game.advance`, a round whose end was not heard; the connection
   lost twice in a round (same boards on both sides afterwards); a move to another worker while joining; no connection at
   the sign-in, with and without a known cause; no network at all.
