@@ -2158,11 +2158,13 @@ handlers); nothing in it was ever sent to tetr.io. Decisions:
   move counts as somebody else's. `play` looks at the settings first and answers with the reason if they are not
   playable; the bot then comes back when they are. If they became unplayable during a round the bot has its seat in, it
   plays that round to its end: `play` names the setting because of which it sits out after the round, and the check
-  after the round leaves the seat.
+  after the round leaves the seat. `sit` in a round asks for the spectators at once, and the bot plays on only as long
+  as TETR.IO keeps it in that round (the stand-in does, to its end); after a warning it presses no more keys.
 - **What came last counts.** A warning or a `sit` is in force from the moment it comes: if a typed `play` still waits
   then, for its turn behind a check of the lobby, for the bot program to start or for its seat, `play` answers with
   that reason, and only a `play` typed later brings the bot back. That one waits for TETR.IO's answer (5 s at most) to
   the request with which `sit` or the warning moved the bot out: until then the library still shows it as a player.
+  Should the answer come even later, the bot takes the move for somebody else's and says so; `play` brings it back.
 - **Chat.** At most one line per 2 s, at most 5 waiting (more are dropped). Commands from the chat only from `--owner`,
   with a leading `!`; any other chat is ignored. What the bot writes, and nothing else: the replies to these commands;
   "I sit out: ..." with the reason, when it sits out for settings or cannot play a round that begins; the same line when
