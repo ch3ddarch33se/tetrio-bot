@@ -1318,7 +1318,10 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
     `Verdict::buried`), nothing at all is drawn or held: the bot plays its best move and reports nothing, also in the
     middle of a run of 7 pieces in which it holds blows back. A player who cannot cancel is out by then whatever the bot
     does, so a "held back" note there was untrue. With several opponents it is the one the check would pick without the
-    bonus for the present target, so that the rule stays a function of the observation. It changes 0.2 (train-d) to 3 %
+    bonus for the present target, so that the rule stays a function of the observation (test
+    `kill::tests::buried_does_not_depend_on_the_present_target`). Lines the opponent has already taken from the meter
+    and that are still rising (Quick Play, royale; in Tetra League they enter at once) are not counted, so there such a
+    note can still be untrue (§6). The rule changes 0.2 (train-d) to 3 %
     (train-s, -ss) of the moves. Knockouts with such a note in the winner's last 2 s (`tetra-league-s2`, the level
     against itself, 400 at train-d, 160 at -b and -s, seeds from 85300001), before / after: train-d 65 / 13 of 397, -b
     26 / 0 of 160, -s 30 / 5 of 160; before, 48, 24 and 26 of them had enough lines pending already, now none has. On
@@ -1442,7 +1445,8 @@ levels (a refused `profile.json` is a banner, and the built-in levels play).
   2026-12-16T01:00Z, 35 767 ranked players). Asked (DECISION, 2026-12-24): PPS within 5 %, APM within 10 %, of the mean
   per match: TETR.IO averages a player's games, so every match counts once. Pooled over all minutes, two-bot marathons,
   which the arena allows and no two people play, weigh too much (31 of 1 500 matches at train-d took 10 to 50 minutes
-  and lifted its pooled APM from 7.34 to 8.05). Measured on 2026-12-24 with the final rules on seeds nothing else used:
+  and lifted its pooled APM from 7.34 to 8.05: the review's sample of 2026-12-24, from before the last rules, seeds from
+  86300001). Measured on 2026-12-24 with the final rules on seeds nothing else used:
   the level against itself on `tetra-league-s2` with the shipped `weights.json`, matches played to their end, `bench
   duel --preset tetra-league-s2 --a level=<level> --b level=<level> --games <N> --max-pieces 20000 --seed 64000001` with
   N = 3 000 at train-d, 2 000 at -c, 1 200 at -b, 900 at -a and 800 from -s up. It plays every seed from both sides,
@@ -1929,7 +1933,8 @@ time left at the session's measured pace (+25 %). Pitfalls:
   2 000 nodes), 9 and 4 for train-b; the mean hardly changes (0.36 and 0.32 frames, 4.13 and 4.09, 0.04 and 0.02). With
   answers in time the games are the same (arena-loop.test.mjs "a bot asked again while it thinks …").
   The bot's one memory, the last open well (§3.6), is kept by the worker's session, by piece number, so a bot that is
-  asked again says the same. Checked with the final bot and the shipped weights (2026-12-24), lock for lock against
+  asked again says the same. Checked on the morning of 2026-12-24 with the shipped weights and the bot of that time,
+  from before the rules on buried opponents and 40 Lines (§3.6), lock for lock against
   `match_run`: 24 League duels each at `train-d` (8 973 locks, half of the requests for a piece asked for before, 1 114
   rows of garbage taken, 15 wells let go) and `train-b` (8 449 locks, 1 876 rows, 12 wells), 24 each in which every
   other well is let go (65 and 71 wells), 6 Quick Play games of four each, and 3 such games each with workers that take
@@ -1938,8 +1943,9 @@ time left at the session's measured pace (+25 %). Pitfalls:
   before every request only 4 and 7 of the 24 with many wells are; `arena-loop.test.mjs` keeps three such games.
   One exception to "realtime = turbo": with three or more seats a level with kill logic remembers its last target
   (`target_hysteresis`, 3.5), and the realtime loop asks it more often than turbo does, so it may aim elsewhere. Royale,
-  8 seats, seeds 40–47, 1 500 frames, final bot: another game in 5 of 8 for train-b and in 5 of 8 for hard (2 000
-  nodes); in none for either with `target_hysteresis` 0. With two seats there is one target, and nothing differs.
+  8 seats, seeds 40–47, 1 500 frames, measured on the same morning with the same bot: another game in 5 of 8 for train-b
+  and in 5 of 8 for hard (2 000 nodes); in none for either with `target_hysteresis` 0. With two seats there is one
+  target, and nothing differs.
 - **A match ended while its workers load** (Reset, R or a mode switch right after Start): a new worker gets `{hello}`
   and answers `{up}` once loaded (`bot-worker.js`); until then the pool (`BotPool`, `arena/js/game.js`) holds its
   messages to it. At the match's end a worker that has answered ends; one still loading goes on a list the next pool
@@ -2067,14 +2073,16 @@ time left at the session's measured pace (+25 %). Pitfalls:
   the kill check saw such an attack and it was not played. Whether it would have ended the game is another matter: in
   358 of 845 such decisions (42 %, the bot's review of 2026-12-24) the bot without mistakes would not have had the
   opponent out within 8 s either.
-  Measured through that path with the final bot and the shipped weights (2026-12-24: `game.js`, its workers,
+  Measured through that path on the morning of 2026-12-24 with the shipped weights and the bot of that time, from before
+  the rules on buried opponents and 40 Lines of §3.6 (`game.js`, its workers,
   `match_tick`, the snapshots, `missedText`; 180 League duels each at `train-d`, `-c` and `-b`, seeds from 1001, 185 152
   moves) against the same bot without deliberate mistakes on the same position: every move with a note is another move
   than its, every move without one the same. "Held back a finishing attack": 69, 138 and 103 notes over 140, 199 and 143
   moves. In 2 of the 540 knockouts the last attack carried it: two lines, after which the opponent played seven more
   pieces and topped out (`train-d`, seed 1028), and one line that blocked the spawn together with the opponent's own
   next piece (`train-c`, seed 1050). The bot goes by the boards as they stand (§3.6). In 74 others the note of an
-  earlier move was still up. "Cleared a line early": 25 743 moves, 62 of them in danger at `train-d` and 673 at
+  earlier move was still up; since the rule on buried opponents that happens less often (§3.6).
+  "Cleared a line early": 25 743 moves, 62 of them in danger at `train-d` and 673 at
   `train-c`; each cleared one line without a spin and sent nothing, where the bot without mistakes cleared nothing.
 - **The large board's side column** (queue, then the objective) could be taller than the board (Quick Play at
   1280 × 720), which pushed the other seats below the window. The queue now takes the room the objective leaves
@@ -2563,6 +2571,12 @@ ShouldFallFaster (rotation resets > lock resets + 15), input during a lost life.
 - Kill check: an opponent's `last_cleared` is unknown and taken as false (their root hold spawn is not
   clutch-raised); `emergency()` and the opponent's next spawns ignore the clutch raise; the opener phase is assumed
   from our own piece count.
+- Buried opponents (3.6): lines an opponent has already taken from the meter and that are still rising into the board
+  (Quick Play and royale let them in one by one) are neither pending nor on the board the bot sees, so the rule does not
+  count them, and "Held back a finishing attack" can still be said of an opponent whom they put out. Measured on
+  2026-12-24 with that rule in force, matches of four train-c seats, seeds from 91560001: 2 of 156 moves with such a
+  note in 40 royale matches, 2 of 181 in 25 of Quick Play. The fix, not made yet: `OpponentView` carries the number of
+  rising lines and only `buried` adds it, so that the kill check, and with it the standard levels, stays as it is.
 - Quick Play weights: `quick-play` plays the `quick-play` run's set (TUNING.md *Results*), which beats the seed 0.9367
   [0.9143, 0.9535] over 600 games and the `default` set 0.5900 [0.5208, 0.6558] over 200; that run lowered `cancel`
   from 0.8 to 0.5533764 (its section in TUNING.md). These are pairwise altitude orders in a same-piece race to the
