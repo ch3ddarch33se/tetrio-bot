@@ -5,7 +5,7 @@ import { GAMES, gameSettings } from "../src/games";
 import type { Connector } from "../src/room";
 import { cleanup, setup, sleep, until } from "./helpers";
 import { ENGINE_DEFAULTS, PRESETS, roomOptions } from "./options";
-import type { StandIn } from "./server";
+import { StandIn } from "./server";
 
 let current: { server: StandIn; connector?: Connector } | null = null;
 afterEach(async () => {
@@ -95,6 +95,34 @@ test("one game after another in a room: each playable one is played, the others 
   expect(seat()).toBe("player");
   expect(server.chats.length).toBe(1);
   expect(server.violations).toEqual([]);
+}, 30_000);
+
+test("an answer to `game` that comes too late, or a refusal: the room's own limit is still known", async () => {
+  const s = setup({ host: true, wait: { answer: 200 } });
+  current = s;
+  const { server, connector } = s;
+  await connector.connect();
+  const room = server.rooms.get(connector.room!.id)!;
+  const game = (name: string) => connector.command(`game ${name}`, "terminal");
+  // league's limit is set, but the answer comes after the wait
+  server.handle = (c, msg) => {
+    const answer = () => StandIn.prototype.handle.call(server, c, msg);
+    if (msg.command === "room.setconfig") setTimeout(answer, 300);
+    else answer();
+  };
+  expect(await game("league")).toBe("The game was not changed: TETR.IO did not answer.");
+  await until(() => connector.room!.userLimit === 2, 5_000, "league's limit");
+  server.handle = StandIn.prototype.handle;
+  expect(await game("quickplay")).toBe("Game set to quickplay.");
+  expect(room.userLimit).toBe(10);
+  // refused: league's limit stays in the room, and it is not the room's own either
+  expect(await game("league")).toBe("Game set to tetra league.");
+  server.refuse["room.setconfig"] = { type: "err", msg: "You are doing that too often." };
+  expect(await game("quickplay")).toBe("The game was not changed: You are doing that too often.");
+  expect(room.userLimit).toBe(2);
+  server.refuse = {};
+  expect(await game("quickplay")).toBe("Game set to quickplay.");
+  expect(room.userLimit).toBe(10);
 }, 30_000);
 
 test("told to sit out: every `game` says so again", async () => {

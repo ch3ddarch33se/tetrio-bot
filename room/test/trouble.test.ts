@@ -15,7 +15,9 @@ afterEach(async () => {
   current = null;
 });
 function use(opts: Parameters<typeof setup>[0] = {}) {
-  const s = setup({ preset: "tetra league", ...opts });
+  /** How the next starts of the bot program go, if not as usual. */
+  const starts: (() => Promise<BotLink>)[] = [];
+  const s = setup({ preset: "tetra league", startBot: () => (starts.shift() ?? startBot)(), ...opts });
   current = s;
   const room = () => s.server.rooms.get("ABCD")!;
   const push = (command: string, data?: any) => s.server.conns.forEach((c) => c.push(command, data));
@@ -25,7 +27,7 @@ function use(opts: Parameters<typeof setup>[0] = {}) {
   const start = () => s.server.startGame(room());
   /** Garbage and the rival leave the bot alone. */
   const calm = () => Object.assign(s.server, { rivalHp: Infinity, garbageEvery: [1e9, 1e9] });
-  return { ...s, room, push, said, bracket, pieces, start, calm };
+  return { ...s, starts, room, push, said, bracket, pieces, start, calm };
 }
 const sent = (server: StandIn, command: string) => server.fromClient.filter((m) => m.command === command);
 /** A condition for `until`: `n` lines that start so were printed. Made here and not in the loop that waits for it: in
@@ -360,6 +362,121 @@ test("a moderator's warning that comes while `play` is being answered stays in f
   expect(connector.player).toBeNull();
   expect(await connector.command("play", "terminal")).toBe("Playing.");
 }, 30_000);
+
+/** The stand-in keeps the requests for a seat (`asked`) until `answer` is called. */
+function holdSeats(server: StandIn) {
+  const asked: (() => void)[] = [];
+  const handle = StandIn.prototype.handle;
+  server.handle = (c, msg) => {
+    if (msg.command === "room.bracket.switch") asked.push(() => handle.call(server, c, msg));
+    else handle.call(server, c, msg);
+  };
+  const answer = () => {
+    server.handle = handle;
+    for (const f of asked.splice(0)) f();
+  };
+  return { asked, answer };
+}
+/** Where a typed `play` may have to wait; each returns it waiting there, and what lets it go on. */
+const WAITS = {
+  "for its turn, behind a check of the lobby": async ({ server, connector, bracket }: ReturnType<typeof use>) => {
+    server.setOptions("ABCD", { are: 7 });
+    await until(() => bracket() === "spectator", 5_000, "sitting out");
+    const seats = holdSeats(server);
+    server.setOptions("ABCD", { are: 0 });
+    await until(() => seats.asked.length === 1, 5_000, "the check that asks for the seat");
+    return { play: connector.command("play", "terminal"), go: seats.answer };
+  },
+  "for the bot program, which had stopped": async ({ connector, starts, said }: ReturnType<typeof use>) => {
+    starts.push(() => Promise.reject(new Error("not this time")));
+    process.kill(connector.bot!.pid, "SIGKILL");
+    await until(() => said("The bot program stopped again: sitting out."), 5_000, "sitting out");
+    let go!: () => void;
+    const gate = new Promise<void>((r) => (go = r));
+    starts.push(() => gate.then(startBot));
+    return { play: connector.command("play", "terminal"), go };
+  },
+  "for its seat": async ({ server, connector }: ReturnType<typeof use>) => {
+    await connector.command("sit", "terminal");
+    const seats = holdSeats(server);
+    const play = connector.command("play", "terminal");
+    await until(() => seats.asked.length === 1, 5_000, "the request");
+    return { play, go: seats.answer };
+  }
+};
+for (const [where, waiting] of Object.entries(WAITS)) {
+  for (const what of ["warning", "sit"] as const) {
+    test(`${what} while \`play\` waits ${where}: the later one counts, and \`play\` says so`, async () => {
+      const t = use();
+      const { server, connector, push, said, bracket, start } = t;
+      await connector.connect();
+      const { play, go } = await waiting(t);
+      if (what === "sit") void connector.command("sit", "terminal");
+      else push("staff.warn", { banid: "w4", msg: "Stop." });
+      await until(() => what === "sit" || said("has warned"), 5_000, "the warning");
+      go();
+      expect(await play).toBe(`Sitting out: ${OWN[what].terminal}.`);
+      await sleep(200);
+      expect(bracket()).toBe("spectator");
+      server.setOptions("ABCD", {});
+      await sleep(100);
+      start();
+      await sleep(100);
+      expect(bracket()).toBe("spectator");
+      expect(connector.player).toBeNull();
+      expect(said("back in")).toBe(false);
+      // typed after it: this one counts
+      expect(await connector.command("play", "terminal")).toBe("Playing.");
+      await sleep(100);
+      expect(bracket()).toBe("player");
+      allExpected(server);
+    }, 30_000);
+  }
+}
+
+for (const what of ["warning", "sit"] as const) {
+  test(`\`play\` typed before TETR.IO has moved the bot out after ${what}: the later one counts`, async () => {
+    const { server, connector, push, said, bracket } = use();
+    await connector.connect();
+    const seats = holdSeats(server);
+    if (what === "sit") void connector.command("sit", "terminal");
+    else push("staff.warn", { banid: "w5", msg: "Stop." });
+    await until(() => seats.asked.length === 1, 5_000, "the request");
+    const play = connector.command("play", "terminal");
+    await sleep(50);
+    seats.answer();
+    expect(await play).toBe("Playing.");
+    await sleep(200);
+    expect(bracket()).toBe("player");
+    expect(said("was moved to the spectators")).toBe(false);
+    allExpected(server);
+  });
+}
+
+test("`play` in a round whose room the bot can no longer play: no seat request before the round is over", async () => {
+  const { server, connector, out, bracket, pieces, start, calm } = use({ ft: 9 });
+  calm();
+  await connector.connect();
+  start();
+  await until(() => pieces() >= 2, 30_000, "two pieces");
+  server.setOptions("ABCD", { are: 7 });
+  await sleep(100);
+  expect(await connector.command("play", "terminal")).toBe(`Sitting out after this round: ${ENTRY_DELAY}.`);
+  const before = pieces();
+  await until(() => pieces() >= before + 2, 30_000, "two more pieces");
+  expect(bracket()).toBe("player");
+  expect(sent(server, "room.bracket.switch")).toEqual([]);
+  expect(server.chats).toEqual([]);
+  // after it: it leaves, and the setting is named
+  server.endGame();
+  server.setOptions("ABCD", {});
+  await until(() => bracket() === "spectator", 5_000, "among the spectators");
+  await until(() => out.at(-1) === `Sitting out: ${ENTRY_DELAY}.`, 5_000, "the reason");
+  await until(() => server.chats.length === 1, 5_000, "the chat line");
+  expect(server.chats[0].content).toBe(`I sit out: ${ENTRY_DELAY}.`);
+  expect(sent(server, "room.bracket.switch").map((m) => m.data)).toEqual(["spectator"]);
+  allExpected(server);
+}, 60_000);
 
 test("somebody comes and goes in mid-round: the bot program keeps the round's rules", async () => {
   const rules: any[] = [];

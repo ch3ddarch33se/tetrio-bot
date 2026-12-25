@@ -129,13 +129,16 @@ export class Connector {
    *  bot is back in the game). */
   #sitLine: string | null = null;
   #told = new Set<string>();
-  /** The room's own player limit and music, and all that the last `game` set: a limit that is not from there is the
-   *  room's own. */
+  /** The room's own player limit and music, and what `game` sent: the last that TETR.IO confirmed and all since then,
+   *  which may be set although the answer was late. A limit that is in none of them is the room's own. */
   #own: RoomSettings = {};
-  #set: Record<string, unknown> = {};
+  #sent: Record<string, unknown>[] = [];
   /** `game.ready` was refused under these room options: the lobby may not show the option that is the reason. */
   #refused: { options: string; why: string } | null = null;
   #lobby: Promise<void> = Promise.resolve();
+  /** The last request of "sit" or a warning to leave the players. "play" waits for its end: until TETR.IO has answered,
+   *  the room shows the bot among them. */
+  #leaving: Promise<unknown> = Promise.resolve();
   #restartsThisRound = 0;
   #restarting: Promise<void> | null = null;
   #chatQueue: string[] = [];
@@ -444,7 +447,7 @@ export class Connector {
         this.#back();
         const seated = this.#selfBracket() === "player";
         if (this.#seated && !seated && (await this.#switch("player")) === null) {
-          this.say("The settings are playable again: back in.");
+          if (!this.#away) this.say("The settings are playable again: back in."); // no "sit" or warning meanwhile
           return;
         }
         this.#seated = false;
@@ -552,15 +555,19 @@ export class Connector {
   async #halt(reason: string, chat: string) {
     this.#goAway("play", reason, chat);
     this.player?.finish();
-    await this.#switch("spectator");
+    await (this.#leaving = this.#switch("spectator"));
   }
 
-  /** The command "play": back into the game, or why not. */
-  async #play(from: "terminal" | "chat"): Promise<string> {
+  /** The command "play": back into the game, or why not. `asked` is what kept the bot out when it was typed: a
+   *  warning, "sit" or a stopped bot program that came later, while it waited, stays in force. */
+  async #play(from: "terminal" | "chat", asked: Away | null): Promise<string> {
+    await this.#leaving;
     const room = this.room;
     if (!room) return "The bot is in no room.";
-    this.#refused = null; // the lobby may not show what was changed: the next round will tell
     const away = this.#away;
+    if (away !== asked && away?.until === "play") return `Sitting out: ${away.reason}.`;
+    this.#warned = false;
+    this.#refused = null; // the lobby may not show what was changed: the next round will tell
     // in a round only the library is asked: the bot program has the round's rules
     const before = away?.until === "playable" ? away.reason : null;
     const reason = this.#inLobby() ? await this.#unsupported(room.options) : (libraryReason(room.options) ?? before);
@@ -568,6 +575,9 @@ export class Connector {
     this.#away = null;
     this.#seated = false;
     this.#seatRefused = -1;
+    if (reason && !this.#inLobby() && this.#selfBracket() === "player") {
+      return `Sitting out after this round: ${reason}.`; // the check after it leaves the seat and names the setting
+    }
     if (reason) {
       // the answer says it where the command came from
       if (from === "terminal") this.#sitLine = reason;
@@ -578,6 +588,8 @@ export class Connector {
     }
     this.#back();
     const why = await this.#switch("player");
+    const stopped = this.#away as Away | null;
+    if (stopped) return `Sitting out: ${stopped.reason}.`; // as above; the next check leaves the seat
     if (why !== null) return `No seat among the players: ${why}`;
     this.#seated = true;
     return "Playing.";
@@ -790,10 +802,12 @@ export class Connector {
         if (!preset) return `Unknown game "${arg}". Games: ${Object.keys(GAMES).join(", ")}.`;
         if (!room?.isHost) return "Only the room's host can change the game.";
         if (room.state !== "lobby") return "Wait for the round to end.";
-        for (const key of ROOM_SETTINGS) if (room[key] !== this.#set[key]) this.#own[key] = room[key];
+        for (const key of ROOM_SETTINGS) if (!this.#sent.some((g) => g[key] === room[key])) this.#own[key] = room[key];
         const settings = gameSettings(preset, this.#own);
+        const sent = Object.fromEntries(settings.map((i) => [i.index, i.value]));
+        this.#sent.push(sent);
         const why = await this.#ask(room.update(...(settings as any[])));
-        if (why === null) this.#set = Object.fromEntries(settings.map((i) => [i.index, i.value]));
+        if (why === null) this.#sent = [sent];
         // the terminal is told again why the bot sits out, if it does
         this.#sitLine = null;
         void this.#checkLobby();
@@ -806,17 +820,17 @@ export class Connector {
       }
       case "sit": {
         this.#goAway("play", 'it was told to ("sit"); "play" brings it back', "my owner told me to");
-        const why = await this.#switch("spectator");
+        const why = await (this.#leaving = this.#switch("spectator"));
         return why === null ? "Sitting out." : `Still among the players: ${why}`;
       }
       case "play": {
         if (this.#warned && from === "chat") return 'The bot stopped after a warning: type "play" in its terminal.';
+        const asked = this.#away;
         if (!this.bot) {
           this.bot = await this.cfg.startBot();
           this.#watchBot();
         }
-        this.#warned = false;
-        return this.#inTurn(() => this.#play(from));
+        return this.#inTurn(() => this.#play(from, asked));
       }
       case "leave":
         void this.stop(0, "Leaving the room.");
