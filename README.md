@@ -4,17 +4,18 @@ New here? `START_HERE.md` explains step by step how to set it up and play. To ch
 `development/DEVELOPMENT.md`.
 
 A TETR.IO-rules Tetris engine (Rust, bitboards, every rule in one JSON `RuleConfig`), a bot (beam search, TBP protocol),
-a self-play SPSA tuner, a browser arena running the engine and the bot as WebAssembly, and `room/`, which plays TETR.IO
-custom rooms with a TETR.IO bot account (`room/README.md`; tested against a local stand-in only). Every command runs
-from the project root; its path may contain spaces. More: `NOTES.md` (rule sources and decisions, the bot's design, open
-items), `BENCH.md` (measurements), `TUNING.md` (tuner method and results); every binary answers `--help`.
+a self-play SPSA tuner, a browser arena running the engine and the bot as WebAssembly (also packed as a Firefox
+extension, `extension/`), and `room/`, which plays TETR.IO custom rooms with a TETR.IO bot account (`room/README.md`;
+tested against a local stand-in only). Every command runs from the project root; its path may contain spaces. More:
+`NOTES.md` (rule sources and decisions, the bot's design, open items), `BENCH.md` (measurements), `TUNING.md` (tuner
+method and results); every binary answers `--help`.
 
 ## Prerequisites
 
 - Rust 1.94 or newer with the WebAssembly target: `rustup target add wasm32-unknown-unknown`. The first build fetches
   the Rust packages it needs from crates.io, once (`Cargo.lock` names 34).
-- For the browser tests only: Node.js with npm, and Playwright's browsers (once per machine:
-  `cd e2e && npm ci && npx playwright install chromium firefox webkit`).
+- For the browser tests and the test of the Firefox extension only: Node.js with npm, and Playwright's browsers (once
+  per machine: `cd e2e && npm ci && npx playwright install chromium firefox webkit`).
 - For TETR.IO rooms only: bun, and before the first `bun start` step 3 of `room/README.md`, which fetches the client
   library, once. Nothing else is fetched unasked but those Rust packages, by the first build.
 
@@ -85,6 +86,37 @@ A missing `keys` object or a missing `handling` field takes these defaults; a `k
 all eight actions. Limits: DAS 1–20, ARR 0–5, SDF 5–41, DCD 0–20; `irs` / `ihs` are `off`, `tap` or `hold`. An invalid
 file is reported in a banner, one line per error (`controls.json: handling.das: 30 is out of range (allowed: 1..=20)`),
 and the defaults are used. `profile.json` and `weights.json` are served and reported the same way.
+
+## Firefox extension: `extension/`
+
+The arena without its server: a button in Firefox's toolbar opens the page in a tab, at **Human vs bot**. It works
+offline, keeps what you set under **Controls**, and needs Firefox 140 or newer.
+
+```sh
+sh extension/build.sh              # makes extension/tetrio-bot.xpi
+node --test extension/test.mjs     # tries that file in Playwright's Firefox (Prerequisites), 15 seconds
+```
+
+**For now**, until you quit Firefox: open `about:debugging#/runtime/this-firefox`, press **Load Temporary Add-on** and
+choose `extension/tetrio-bot.xpi`. Your keys are still there when you load it again.
+
+**For good**, Mozilla has to sign the file, because Firefox keeps no unsigned extension. This is free and needs an
+account there.
+
+1. On https://addons.mozilla.org/developers/ press **Submit a New Add-on**, choose **On your own** and upload
+   `extension/tetrio-bot.xpi`.
+2. Asked about source code, say yes: `tb.wasm` is compiled from Rust. `git archive -o source.zip HEAD` packs the source
+   as last committed (without git, take the ZIP from GitHub); it is built with `sh extension/build.sh`.
+3. When Mozilla has signed it, download the file from **My Add-ons** and open it in Firefox.
+
+Every further upload needs a higher `version` in `extension/manifest.json`. If Mozilla says that the `id` in that file
+is taken, put in a new one: `uuidgen` makes one, and the braces around it stay.
+
+Levels and weights are packed from `profile.json` and `weights.json`: after a change, build and load it again. The same
+goes for `controls.json`, but only until you press **Apply** under **Controls** for the first time. From then on the
+extension keeps your own keys, and a changed file comes in with **Load file…** and **Apply** there.
+
+The extension cannot read or change any website, so it does not play on TETR.IO. That is what `room/` is for.
 
 ## Difficulty: `profile.json`
 

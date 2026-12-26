@@ -23,6 +23,7 @@ The reasons behind the code are in `NOTES.md` in the project folder: 1 sources, 
 | `crates/bot` | The bot: search, levels, mistakes on purpose |
 | `crates/cli`, `crates/tuner` | The programs `arena`, `bench` and `tbp`; the self-training program `tune` |
 | `crates/wasm`, `arena`, `e2e` | Engine and bot for the browser, the web page, the browser tests |
+| `extension` | The web page packed as a Firefox extension |
 | `room` | Everything that knows TETR.IO's servers |
 | `tools/refgen` | Makes the reference files the engine is compared with, from the same library that `room` uses |
 | `profile.json`, `weights.json`, `controls.json` | Levels, trained weights, keys |
@@ -40,6 +41,7 @@ Work in a copy of the project folder. Run the checks for the part you are going 
 | `crates/engine`, `crates/bot`, `crates/wasm` | `sh arena/build.sh` puts the change into the web page, `cargo build --release` into the programs. `room` goes on using the old `tbp` until you do | 1 minute each |
 | `room` | `cargo build --release -p tb-cli --bin tbp`, `sh arena/build.sh`, then `cd room && bun run test` (162 tests) | 30 minutes |
 | The web page | `cd e2e && npm ci && npx playwright install` once, then `WORKERS=3 npm test` in `e2e`. Run nothing else meanwhile, it needs much memory | 15 minutes |
+| The web page or `extension` | `sh extension/build.sh && node --test extension/test.mjs`. It uses the Firefox that the row above installs, not yours | half a minute |
 
 For one file of the room tests: `bun run test test/account.test.ts`. `match.test.ts` alone takes 22 minutes, all the others together 7. Always type `bun run test`, never `bun test`: the first one sets the switch that bun needs. A test that fails can leave a bot program running; `pgrep -fl tbp` shows it.
 
@@ -148,6 +150,7 @@ After a round the program says how many pieces "locked without a plan". A few un
 ## What should stay as it is
 
 - **Bot accounts only, custom rooms only.** TETR.IO allows automated play with an official bot account and nothing else. The check in `account.ts` protects your account and other players' games.
+- **The Firefox extension reaches no website.** Its only permission is its own storage. An extension that presses the keys on TETR.IO was the first idea, and it was dropped: it would play from a normal account, which TETR.IO does not allow, against people who think they play a person.
 - **The token** is never printed, never on a command line, never inside the project folder.
 - **The bot sees what a player sees:** no hidden pieces, no seed (`room/src/observe.ts`, `crates/bot/src/obs.rs`).
 - **Commands from the chat** only from the player named with `--owner`, and at most one chat line every two seconds.
@@ -164,7 +167,7 @@ After a round the program says how many pieces "locked without a plan". A few un
 - Duo in Quick Play is missing, and bombs, special pieces and starting boards in rooms are not played.
 - "Held back a finishing attack" is wrong now and then when garbage is just rising into the opponent's board.
 - Safari itself was not tested, only the browser engine it uses.
-- A browser extension that presses the keys was the first idea for playing on TETR.IO. It was dropped in favour of the bot account, because TETR.IO does not allow automated play on a normal one.
+- The Firefox extension was tried with Firefox 159 and 162, and never sent to Mozilla for signing.
 
 ## Sources
 

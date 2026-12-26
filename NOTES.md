@@ -2094,6 +2094,18 @@ time left at the session's measured pace (+25 %). Pitfalls:
   0–20) plus a check that key names are `KeyboardEvent.code` values; an invalid file is reported in a banner and the
   defaults are used. Handling changed in the page applies from the next game (the engine fixes it at the start, as
   TETR.IO).
+- **Firefox extension** (`extension/`, 2026-12-26). The same page, packed by `build.sh`, which only puts the tab's icon
+  in; of its code, only the Controls know about the extension (`controls.js`, one call in `main.js`). DECISION: it has
+  no access to any website. Pressing keys on TETR.IO would be automated play from a normal account, which TETR.IO does
+  not allow (§5b). Its one permission is `storage`, and the page's policy (`default-src 'self'`) lets it load and fetch
+  only what is packed (`extension/test.mjs`). The button goes back to an arena that is already open: a second one would
+  play on with the keys it had read before, and write them back over newer ones. What the storage cannot keep or give
+  back, a full disk for one, is reported on the page. Manifest V3 needs `'wasm-unsafe-eval'` for WebAssembly (src: MDN,
+  manifest.json/content_security_policy). The keys are in `storage.local`, because Firefox clears an extension's
+  `localStorage` along with the browsing data (src: MDN, storage.local); they also outlive a temporary installation
+  (tried with Firefox 162: restarted, loaded again). New extensions have to declare what data they collect (src:
+  blog.mozilla.org/addons, 2025-10-23), and Firefox reads that from version 140 on (src: Extension Workshop,
+  firefox-builtin-data-consent), hence `strict_min_version`.
 
 ## 5b. The room connector (`room/`, bun + TypeScript, client library `@haelp/teto` 4.2.8)
 

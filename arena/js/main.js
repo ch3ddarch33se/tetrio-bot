@@ -26,7 +26,7 @@ import { load } from './wasm.js';
 import { Game } from './game.js';
 import { Input } from './input.js';
 import { Renderer } from './render.js';
-import { ControlsPanel, loadControls, words } from './controls.js';
+import { ControlsPanel, keepControls, loadControls, words } from './controls.js';
 import { RuleEditor } from './editor.js';
 import { GAMES, MORE_MINUTES, climbText, climbingOn, goalText, rankOf, roundResult } from './versus.js';
 
@@ -216,7 +216,7 @@ async function main() {
   const presets = Object.fromEntries(info.presets.map((name) => [name, engine.call({ op: 'preset', name }).rules]));
   const params = new URLSearchParams(location.search);
 
-  const loaded = await loadControls(engine);
+  const loaded = await loadControls(engine, report);
   let controls = loaded.controls;
   let controlsSource = loaded.source;
   if (loaded.errors.length) {
@@ -944,7 +944,7 @@ async function main() {
       showNotice('the new handling applies from the next game (R or Reset); the key binds apply now');
     }
     controls = edited;
-    controlsSource = 'edited in this panel';
+    keepControls(edited, report).then((source) => (controlsSource = source));
     input.setBinds(controls.keys);
     help();
   });

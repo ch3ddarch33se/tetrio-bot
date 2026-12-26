@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Tetrio Bot Arena",
+  "version": "1.0",
+  "description": "Play against a bot that follows TETR.IO's rules, at the rank you pick. Works offline and touches no website.",
+  "icons": { "96": "icon.svg" },
+  "action": { "default_title": "Play against the bot", "default_icon": "icon.svg", "default_area": "navbar" },
+  "background": { "scripts": ["background.js"] },
+  "permissions": ["storage"],
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data:"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "{c3d6302d-12e6-4943-abcc-2e354b6ff2b8}",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  }
+}

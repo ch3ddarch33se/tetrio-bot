@@ -1,10 +1,26 @@
 // controls.json (NOTES.md §5): loaded from the server, validated by the engine (validate_controls), the defaults
 // on any error (shown verbatim by the caller); and the Controls panel: binds (rebinding by key press) and handling,
-// live validation, load from a file, export (download).
+// live validation, load from a file, export (download). In the Firefox extension (extension/) nobody can replace that
+// file, so the extension's own storage keeps what the panel applies.
+
+/** `browser.storage.local`; undefined everywhere but in the extension. */
+const store = globalThis.browser?.storage?.local;
+const KEPT = 'kept by the extension';
 
 /** `{controls, errors, source}`: the controls to play with, the messages to show and where they came from. */
-export async function loadControls(engine) {
+export async function loadControls(engine, report) {
   const defaults = engine.call({ op: 'default_controls' }).controls;
+  try {
+    const kept = (await store?.get('controls'))?.controls;
+    if (kept) {
+      const { errors, controls } = engine.call({ op: 'validate_controls', controls: kept });
+      if (errors.length) throw new Error(errors.join('; ')); // by a later version, which no longer accepts them
+      return { controls, errors, source: KEPT };
+    }
+  } catch (e) {
+    // the packed controls.json goes on
+    report(`cannot use the controls kept by the extension (Apply under Controls replaces them): ${e.message}`);
+  }
   const fail = (msg) => ({ controls: defaults, errors: [`controls.json: ${msg}`], source: 'defaults (controls.json is invalid)' });
   let res;
   try {
@@ -24,6 +40,17 @@ export async function loadControls(engine) {
   const { errors, controls } = engine.call({ op: 'validate_controls', controls: data });
   if (errors.length) return { ...fail(''), errors: errors.map((e) => `controls.json: ${e}`) };
   return { controls, errors: [], source: 'controls.json' };
+}
+
+/** Keeps the controls for the next visit where the page can; returns their source, for the panel. */
+export async function keepControls(controls, report) {
+  try {
+    await store?.set({ controls });
+    if (store) return KEPT;
+  } catch (e) {
+    report(`the extension cannot keep these controls for the next time: ${e.message}`); // a full disk, for one
+  }
+  return 'edited in this panel';
 }
 
 export function download(name, text) {
