@@ -237,5 +237,5 @@ test -p tb-cli --test arena`; the room connector: `cd room && bun run test` (`ro
 ## License
 
 MIT (`LICENSE`): anyone may use, change and share this project, also as part of something else, but has to keep the
-notice that names its original creator, [Die4Bacon](https://github.com/ch3ddarch33se). `THIRD_PARTY.md` names the work
-of others in it. This project is not connected with TETR.IO.
+notice that names its original creator, [ch3ddarCh33se](https://github.com/ch3ddarch33se). `THIRD_PARTY.md` names the
+work of others in it. This project is not connected with TETR.IO.
