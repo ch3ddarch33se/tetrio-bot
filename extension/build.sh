@@ -8,7 +8,7 @@ dir=$(mktemp -d)
 trap 'rm -rf -- "$dir"' EXIT
 cd -- "$root"
 cp -R arena/style.css arena/js arena/tb.wasm profile.json weights.json controls.json \
-  extension/manifest.json extension/background.js extension/icon.svg "$dir/"
+  extension/manifest.json extension/background.js extension/icon.svg LICENSE THIRD_PARTY.md "$dir/"
 # the tab shows the extension's icon; the page's own `data:,` only spares its local server a request
 sed 's|href="data:,"|href="icon.svg"|' arena/index.html > "$dir/index.html"
 (cd -- "$dir" && find . -type f ! -name '.*' | LC_ALL=C sort | zip -q -X -@ tetrio-bot.xpi)

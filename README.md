@@ -233,3 +233,9 @@ cd e2e && npm run test:wasm                          # the node tests of arena/t
 `npm test` builds `tb.wasm`, the release server and the I5 fixture (`e2e/.generated/i5.json`), then runs the node tests
 (NOTES.md §5) and Playwright with `WORKERS=<n>` in parallel. The arena's Rust side: `cargo test -p tb-wasm` and `cargo
 test -p tb-cli --test arena`; the room connector: `cd room && bun run test` (`room/README.md`).
+
+## License
+
+MIT (`LICENSE`): anyone may use, change and share this project, also as part of something else, but has to keep the
+notice that names its original creator, [Die4Bacon](https://github.com/ch3ddarch33se). `THIRD_PARTY.md` names the work
+of others in it. This project is not connected with TETR.IO.

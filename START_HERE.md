@@ -106,4 +106,5 @@ To see all options of a program, put `-- --help` after its name, as in `cargo ru
 - In the browser, the bot's piece does not fall while the bot waits. At Rank D and C you can see it hang at the top from about the fourth minute of a round. That is a known limit, not a crash. In a TETR.IO room pieces always fall, so these two levels speed up there late in a round.
 - `arena/` holds the web page, `room/` the TETR.IO connection, `crates/` the Rust code, `weights.json` how the bot judges a position, `e2e/` tests of the web page, `tuning/` records of past training.
 - In the project folder, `README.md` and `room/README.md` tell more about everything above. `NOTES.md` says why things are the way they are.
+- You may use, change and share this project, as long as you keep the notice that names its original creator, Die4Bacon (the file `LICENSE`).
 - The folder `development` next to this file is for whoever changes the program later, for example when TETR.IO changes something and the bot no longer gets into a room. You do not need it to play.
