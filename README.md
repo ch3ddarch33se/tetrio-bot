@@ -1,5 +1,8 @@
 # Tetrio Bot
 
+New here? `START_HERE.md` explains step by step how to set it up and play. To change the program, read
+`development/DEVELOPMENT.md`.
+
 A TETR.IO-rules Tetris engine (Rust, bitboards, every rule in one JSON `RuleConfig`), a bot (beam search, TBP protocol),
 a self-play SPSA tuner, a browser arena running the engine and the bot as WebAssembly, and `room/`, which plays TETR.IO
 custom rooms with a TETR.IO bot account (`room/README.md`; tested against a local stand-in only). Every command runs
